@@ -1,0 +1,108 @@
+# ==============================================================================
+# SECURITY ARCHITECTURE: ENVIRONMENT SECRETS & HUMAN APPROVAL GATE
+# To prevent autonomous agents from borrowing or exfiltrating signing credentials,
+# GPG_PRIVATE_KEY and GPG_PASSPHRASE MUST be configured as Environment Secrets
+# exclusively under the protected environment 'governance-approval'.
+#
+# Environment Settings Required in GitHub Repository:
+# 1. Required Reviewers: only authorized human maintainers can approve workflow runs.
+# 2. Deployment branches: restricted to 'main'.
+# ==============================================================================
+
+name: Approve Specification
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Reason or Release Milestone for Approval"
+        required: true
+        default: "Manual human verification of acceptance criteria"
+
+permissions:
+  contents: write
+
+jobs:
+  approve:
+    name: Human Spec Approval Boundary
+    runs-on: ubuntu-latest
+    environment: governance-approval
+
+    steps:
+      - name: Checkout Repository with Tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Node.js Runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify GitHub Actor Authorization
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const approversFile = ".governance/authorized-approvers.json";
+            if (!fs.existsSync(approversFile)) {
+              console.error("[FAIL] Missing .governance/authorized-approvers.json");
+              process.exit(1);
+            }
+            const config = JSON.parse(fs.readFileSync(approversFile, "utf8"));
+            const allowed = config.allowedGitHubActors || [];
+            const actor = process.env.ACTOR;
+            if (!allowed.some(a => a.toLowerCase() === actor.toLowerCase())) {
+              console.error(`[FAIL] Security Violation: GitHub Actor "${actor}" is not authorized to approve specifications!`);
+              process.exit(1);
+            }
+            console.log(`[PASS] GitHub Actor "${actor}" verified and authorized.`);
+          '
+
+      - name: Configure GPG Signing Key & Ultimate Ownertrust (if environment secret provided)
+        env:
+          GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -n "$GPG_KEY" ]; then
+            echo "$GPG_KEY" | gpg --batch --import
+            KEY_ID=$(gpg --list-secret-keys --keyid-format=long | grep sec | head -1 | awk '{print $2}' | cut -d'/' -f2)
+            FINGERPRINT=$(gpg --list-secret-keys --with-colons | grep fpr | head -1 | cut -d':' -f10)
+            
+            # Set ultimate ownertrust (level 6) so git verify-commit sees %G? as 'G' instead of 'U' (untrusted key)
+            if [ -n "$FINGERPRINT" ]; then
+              echo "${FINGERPRINT}:6:" | gpg --import-ownertrust
+            fi
+
+            git config --global user.signingkey "$KEY_ID"
+            git config --global commit.gpgsign true
+            echo "[PASS] GPG Key configured with ultimate ownertrust: $KEY_ID (fpr: $FINGERPRINT)"
+          else
+            echo "[INFO] No GPG_PRIVATE_KEY secret configured in governance-approval environment."
+          fi
+
+      - name: Configure Git Committer Identity
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          git config user.name "$ACTOR (via GitHub Actions)"
+          git config user.email "$ACTOR@users.noreply.github.com"
+
+      - name: Cryptographically Lock Acceptance Criteria
+        env:
+          ACTOR: ${{ github.actor }}
+          APPROVAL_REASON: ${{ inputs.reason }}
+        run: |
+          node bin/governance.mjs approve:spec "$ACTOR <$ACTOR@users.noreply.github.com>" --actor="$ACTOR"
+
+      - name: Commit State and Push Immutable Tag
+        env:
+          ACTOR: ${{ github.actor }}
+          APPROVAL_REASON: ${{ inputs.reason }}
+        run: |
+          git add .governance/state.json
+          git commit -m "chore(spec): lock acceptance criteria approved by $ACTOR - $APPROVAL_REASON" || echo "No state changes"
+          git push origin HEAD:main
+          git push origin --tags

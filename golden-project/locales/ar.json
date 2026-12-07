@@ -1,0 +1,8 @@
+{
+  "booking.slots.count": "{count, plural, one {One available slot} other {{count} available slots}}",
+  "booking.cancel.done": "Your appointment has been cancelled successfully.",
+  "booking.cancel.late": "Your appointment was cancelled less than 24 hours in advance.",
+  "booking.error.notCancellable": "This appointment cannot be cancelled.",
+  "booking.error.notOwner": "You can only cancel your own appointments.",
+  "booking.book.requested": "Booking requested. We will confirm shortly."
+}

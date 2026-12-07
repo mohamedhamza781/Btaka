@@ -1,0 +1,98 @@
+import type { Request, Response } from "express";
+
+export type NotificationChannel = "customer" | "courier" | "ops" | "admin";
+
+export interface RealtimeNotificationEvent {
+  id: string;
+  channel: NotificationChannel;
+  targetId?: string | null;
+  eventType: string;
+  titleAr: string;
+  bodyAr: string;
+  orderId?: string;
+  trackingNumber?: string;
+  createdAt: string;
+}
+
+interface Subscriber {
+  id: string;
+  channel: NotificationChannel;
+  targetId: string | null;
+  res: Response;
+}
+
+const subscribers = new Map<string, Subscriber>();
+const notificationHistory: RealtimeNotificationEvent[] = [];
+let seq = 0;
+
+/**
+ * Lists recent notifications for a channel (and optional targetId) so users
+ * can view missed notifications inside the in-app bell drawer.
+ */
+export function listNotificationHistory(
+  channel: NotificationChannel,
+  targetId?: string | null,
+): RealtimeNotificationEvent[] {
+  return notificationHistory.filter((ev) => {
+    if (ev.channel !== channel) return false;
+    if (ev.targetId && targetId && ev.targetId !== targetId) return false;
+    return true;
+  });
+}
+
+/**
+ * Registers a Server-Sent Events (SSE) client for real-time order and dispatch push notifications.
+ */
+export function registerNotificationStream(req: Request, res: Response): void {
+  const channel = String(req.query.channel ?? "ops") as NotificationChannel;
+  const targetId =
+    typeof req.query.targetId === "string" && req.query.targetId.trim()
+      ? req.query.targetId.trim()
+      : null;
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+
+  const subId = `sub_${++seq}_${Date.now()}`;
+  subscribers.set(subId, { id: subId, channel, targetId, res });
+
+  res.write(`data: ${JSON.stringify({ type: "CONNECTED", channel, subId })}\n\n`);
+
+  const heartbeat = setInterval(() => {
+    res.write(": ping\n\n");
+  }, 25_000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    subscribers.delete(subId);
+  });
+}
+
+/**
+ * Broadcasts a real-time notification event to matching connected SSE subscribers.
+ */
+export function publishNotification(
+  input: Omit<RealtimeNotificationEvent, "id" | "createdAt">,
+): void {
+  const event: RealtimeNotificationEvent = {
+    ...input,
+    id: `ntf_${++seq}_${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  };
+
+  notificationHistory.unshift(event);
+  if (notificationHistory.length > 200) {
+    notificationHistory.length = 200;
+  }
+
+  const payload = `data: ${JSON.stringify(event)}\n\n`;
+  for (const sub of subscribers.values()) {
+    if (sub.channel !== event.channel) continue;
+    if (event.targetId && sub.targetId && sub.targetId !== event.targetId) {
+      continue;
+    }
+    sub.res.write(payload);
+  }
+}

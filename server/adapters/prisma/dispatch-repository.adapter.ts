@@ -1,0 +1,314 @@
+import type {
+  CourierRepository,
+  CourierRequestRepository,
+  CourierTaskRepository,
+  IdempotencyStorePort,
+} from "../../modules/dispatch/ports.ts";
+import type {
+  CourierAccount,
+  CourierOrderRecord,
+  LeaveOrShiftRequest,
+  MaintenanceReport,
+} from "../../modules/dispatch/types.ts";
+import type { Address } from "../../shared/types.ts";
+import { prisma } from "./client.ts";
+
+/**
+ * PostgreSQL / Prisma adapter implementing Courier, Task, Idempotency & Request Ports.
+ */
+export class PrismaDispatchRepository
+  implements
+    CourierRepository,
+    CourierTaskRepository,
+    IdempotencyStorePort,
+    CourierRequestRepository
+{
+  async findById(courierId: string): Promise<CourierAccount | null> {
+    const row = await prisma.courier.findUnique({ where: { id: courierId } });
+    if (!row) return null;
+    return {
+      courierId: row.id,
+      name: row.name,
+      phone: row.phone,
+      zone: row.zone,
+      vehicleType: row.vehicleType,
+      maxWeightKg: row.maxWeightKg,
+      isActive: row.isActive,
+      isAvailable: row.isAvailable,
+    };
+  }
+
+  async findByCourierId(courierId: string): Promise<CourierOrderRecord[]> {
+    const rows = await prisma.order.findMany({
+      where: { courierId },
+      include: { payment: true },
+    });
+    return rows.map((row) => ({
+      orderId: row.id,
+      trackingNumber: row.trackingNumber,
+      assignedCourierId: row.courierId,
+      status: row.status,
+      pickupAddress: row.senderAddress as unknown as Address,
+      deliveryAddress: row.recipientAddress as unknown as Address,
+      recipientName: row.recipientName,
+      recipientPhone: row.recipientPhone,
+      parcelBrief: row.parcelBrief,
+      feeAmount: row.feeAmount,
+      paymentMethod: row.payment?.method ?? "BANK_CARD",
+      courierRating: null,
+    }));
+  }
+
+  async findOrderById(orderId: string): Promise<CourierOrderRecord | null> {
+    const row = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { payment: true },
+    });
+    if (!row) return null;
+    return {
+      orderId: row.id,
+      trackingNumber: row.trackingNumber,
+      assignedCourierId: row.courierId,
+      status: row.status,
+      pickupAddress: row.senderAddress as unknown as Address,
+      deliveryAddress: row.recipientAddress as unknown as Address,
+      recipientName: row.recipientName,
+      recipientPhone: row.recipientPhone,
+      parcelBrief: row.parcelBrief,
+      feeAmount: row.feeAmount,
+      paymentMethod: row.payment?.method ?? "BANK_CARD",
+      courierRating: null,
+    };
+  }
+
+  async saveOrder(order: CourierOrderRecord): Promise<void> {
+    await prisma.order.update({
+      where: { id: order.orderId },
+      data: {
+        status: order.status,
+        timeline: {
+          create: { status: order.status },
+        },
+      },
+    });
+  }
+
+  async hasProcessed(idempotencyKey: string): Promise<boolean> {
+    const existing = await prisma.idempotencyKey.findUnique({
+      where: { key: idempotencyKey },
+    });
+    return existing !== null;
+  }
+
+  async markProcessed(idempotencyKey: string): Promise<void> {
+    await prisma.idempotencyKey.upsert({
+      where: { key: idempotencyKey },
+      update: {},
+      create: { key: idempotencyKey, orderId: "synced" },
+    });
+  }
+
+  async saveMaintenanceReport(report: MaintenanceReport): Promise<void> {
+    await prisma.maintenanceReport.create({
+      data: {
+        id: report.reportId,
+        courierId: report.courierId,
+        description: report.description,
+        status: report.status,
+        createdAt: report.createdAt,
+      },
+    });
+  }
+
+  async saveLeaveOrShiftRequest(request: LeaveOrShiftRequest): Promise<void> {
+    await prisma.leaveRequest.create({
+      data: {
+        id: request.requestId,
+        courierId: request.courierId,
+        requestType: request.requestType,
+        details: request.details,
+        status: request.status,
+        adminNote: request.adminNote,
+        createdAt: request.createdAt,
+      },
+    });
+  }
+
+  async getDriverDashboard(courierId: string) {
+    const [courier, assignedRows, availableRows] = await Promise.all([
+      prisma.courier.findUnique({ where: { id: courierId } }),
+      prisma.order.findMany({
+        where: { courierId },
+        orderBy: { createdAt: "desc" },
+        include: { payment: true },
+      }),
+      prisma.order.findMany({
+        where: {
+          courierId: null,
+          opsStatus: "APPROVED",
+          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT"] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
+
+    if (!courier) return null;
+
+    const mapOrder = (row: (typeof assignedRows)[number] | (typeof availableRows)[number]) => {
+      const driverFee = row.driverFee ?? Math.round(row.feeAmount * 0.75 * 100) / 100;
+      const isCod = row.feePayer === "CUSTOMER" && !("payment" in row && row.payment);
+      return {
+        orderId: row.id,
+        trackingNumber: row.trackingNumber,
+        status: row.status,
+        courierAccept: row.courierAccept,
+        parcelBrief: row.parcelBrief,
+        serviceType: row.serviceType,
+        feeAmount: row.feeAmount,
+        driverFee,
+        feePayer: row.feePayer,
+        codAmount: isCod ? row.feeAmount : 0,
+        failureReason: row.failureReason,
+        createdAt: row.createdAt,
+        sender: {
+          name: row.senderName,
+          phone: row.senderPhone,
+          address: row.senderAddress as unknown as Address,
+        },
+        recipient: {
+          name: row.recipientName,
+          phone: row.recipientPhone,
+          address: row.recipientAddress as unknown as Address,
+        },
+      };
+    };
+
+    const activeStatuses = new Set(["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"]);
+    const activeOrders = assignedRows.filter((r) => activeStatuses.has(r.status)).map(mapOrder);
+    const historyOrders = assignedRows.filter((r) => !activeStatuses.has(r.status)).map(mapOrder);
+    const availableOrders = availableRows.map(mapOrder);
+
+    const delivered = historyOrders.filter((o) => o.status === "DELIVERED");
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayDelivered = delivered.filter((o) => new Date(o.createdAt) >= todayStart);
+
+    const earningsBalance = delivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
+    const todayEarnings = todayDelivered.reduce((sum, o) => sum + o.driverFee, 0);
+
+    return {
+      courier: {
+        courierId: courier.id,
+        name: courier.name,
+        phone: courier.phone,
+        zone: courier.zone,
+        vehicleType: courier.vehicleType,
+        maxWeightKg: courier.maxWeightKg,
+        isAvailable: courier.isAvailable,
+        isActive: courier.isActive,
+        rating: 4.9,
+        plateNumber: "G-4028-PS",
+        completedCount: delivered.length,
+      },
+      activeOrders,
+      availableOrders,
+      historyOrders,
+      wallet: {
+        earningsBalance,
+        codCustody,
+        todayEarnings,
+        todayDeliveredCount: todayDelivered.length,
+      },
+    };
+  }
+
+  async acceptOrder(courierId: string, orderId: string) {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order || (order.courierId && order.courierId !== courierId)) {
+      return { ok: false as const, messageAr: "الطلب غير متاح أو تم قبوله من مندوب آخر" };
+    }
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        courierId,
+        status: "COURIER_ASSIGNED",
+        courierAccept: "ACCEPTED",
+        timeline: {
+          create: { status: "COURIER_ASSIGNED", note: "Accepted by courier" },
+        },
+      },
+    });
+    return { ok: true as const };
+  }
+
+  async respondToAssignment(
+    courierId: string,
+    orderId: string,
+    decision: "ACCEPTED" | "REJECTED",
+    reason?: string,
+  ) {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order || order.courierId !== courierId) {
+      return { ok: false as const, messageAr: "الطلب غير مسند لهذا السائق" };
+    }
+    if (decision === "ACCEPTED") {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          courierAccept: "ACCEPTED",
+          timeline: {
+            create: {
+              status: "COURIER_ASSIGNED",
+              note: "تم قبول الطلب من السائق وبدأت مراحل التوصيل",
+            },
+          },
+        },
+      });
+      return { ok: true as const };
+    }
+
+    const note = reason?.trim() || "اعتذر السائق عن الطلب — بانتظار اختيار سائق بديل";
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        courierId: null,
+        courierAccept: "REJECTED",
+        status: "AWAITING_COURIER_ASSIGNMENT",
+        timeline: {
+          create: {
+            status: "AWAITING_COURIER_ASSIGNMENT",
+            note,
+          },
+        },
+      },
+    });
+    return { ok: true as const };
+  }
+
+  async updateAvailability(courierId: string, isAvailable: boolean) {
+    await prisma.courier.update({
+      where: { id: courierId },
+      data: { isAvailable },
+    });
+  }
+
+  async failOrder(courierId: string, orderId: string, reason: string) {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order || order.courierId !== courierId) {
+      return { ok: false as const, messageAr: "الطلب غير مسند لهذا المندوب" };
+    }
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        status: "DELIVERY_FAILED",
+        failureReason: reason,
+        timeline: {
+          create: { status: "DELIVERY_FAILED", note: reason },
+        },
+      },
+    });
+    return { ok: true as const };
+  }
+}

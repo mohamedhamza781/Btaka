@@ -1,0 +1,595 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  FormControl,
+  Grid2,
+  InputAdornment,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import {
+  AddCircleOutline as AddCircleOutlineIcon,
+  ChatBubbleOutline as ChatIcon,
+  CheckCircleOutline as ReadyIcon,
+  CloudUploadOutlined as UploadIcon,
+  Inventory2Outlined as Inventory2Icon,
+  LocalShippingOutlined as ShippingIcon,
+  Schedule as PendingIcon,
+  Search as SearchIcon,
+} from "@mui/icons-material";
+import { DashboardShell } from "../../components/DashboardShell.tsx";
+import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
+import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
+import { useNotify } from "../../components/NotificationProvider.tsx";
+import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
+import type { StaffAuthPayload } from "../auth/LoginView.tsx";
+
+interface MerchantOrderItem {
+  orderId: string;
+  trackingNumber: string;
+  customer: { name: string; phone: string };
+  status: string;
+  readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
+  feeAmount: number;
+  feePayer: string;
+  assignedCourier: { name: string; phone: string } | null;
+}
+
+interface ChatMessage {
+  id: string;
+  sender: "MERCHANT" | "ADMIN";
+  text: string;
+  at: string;
+}
+
+export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null } = {}) {
+  const merchantId = merchant?.userId || "merch_1";
+  const [orders, setOrders] = useState<MerchantOrderItem[]>([]);
+  const [chats, setChats] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<"orders" | "create" | "chat">("orders");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [readinessFilter, setReadinessFilter] = useState("ALL");
+  const [customerName, setCustomerName] = useState("طارق حسن");
+  const [customerPhone, setCustomerPhone] = useState("0599111222");
+  const [parcelBrief, setParcelBrief] = useState("طرد ملابس");
+  const [pickupArea, setPickupArea] = useState("الرمال");
+  const [pickupDetails, setPickupDetails] = useState("مقر المتجر الرئيسي");
+  const [deliveryArea, setDeliveryArea] = useState("تل الهوا");
+  const [deliveryDetails, setDeliveryDetails] = useState("شارع 8");
+  const [readinessStatus, setReadinessStatus] = useState<
+    "READY_FOR_PICKUP" | "NEEDS_PREPARATION"
+  >("NEEDS_PREPARATION");
+  const [paymentMethod, setPaymentMethod] = useState<"BANK_CARD" | "E_WALLET">("BANK_CARD");
+  const [receiptFileName, setReceiptFileName] = useState("");
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
+  const [intakeStatus, setIntakeStatus] = useState<{ accepting: boolean; pauseMessageAr?: string }>({
+    accepting: true,
+  });
+  const { showDialog, showToast } = useNotify();
+  const [chatInput, setChatInput] = useState("");
+
+  async function loadOrders() {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/b2b/orders?merchantId=${encodeURIComponent(merchantId)}`);
+      const data = await res.json();
+      if (data.ok) {
+        setOrders(data.orders);
+        if (Array.isArray(data.chats)) setChats(data.chats);
+      }
+    } catch {
+      showDialog({
+        kind: "error",
+        title: "تعذر تحميل الطلبات",
+        message: "حدث خطأ أثناء جلب قائمة طلبات المتجر، يرجى المحاولة مرة أخرى.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadOrders();
+    void (async () => {
+      try {
+        const res = await fetch("/api/b2c/payment-settings");
+        const data = await res.json();
+        if (data.ok && data.intake) {
+          setIntakeStatus(data.intake);
+        }
+      } catch {
+        // Fallback to accepting
+      }
+    })();
+  }, []);
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/b2b/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        merchantId,
+        customer: { name: customerName, phone: customerPhone },
+        recipient: {
+          name: customerName,
+          phone: customerPhone,
+          address: {
+            governorate: "GAZA",
+            city: "غزة",
+            area: deliveryArea.trim() || "تل الهوا",
+            neighborhood: deliveryArea.trim() || "تل الهوا",
+            details: deliveryDetails.trim() || "تفاصيل عنوان التسليم",
+          },
+        },
+        pickupAddress: {
+          governorate: "GAZA",
+          city: "غزة",
+          area: pickupArea.trim() || "الرمال",
+          neighborhood: pickupArea.trim() || "الرمال",
+          details: pickupDetails.trim() || "نقطة الاستلام من المتجر",
+        },
+        parcelBrief,
+        serviceType: "STANDARD",
+        readinessStatus,
+        expectedReadyAt:
+          readinessStatus === "NEEDS_PREPARATION"
+            ? new Date(Date.now() + 3600_000).toISOString()
+            : null,
+        paymentMethod,
+        receiptUrl: receiptPreviewUrl || null,
+      }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showDialog({
+        kind: "error",
+        title: "تعذر إنشاء الطلب",
+        message: data.messageAr ?? "حدث خطأ أثناء إنشاء طلب المتجر، يرجى التحقق من البيانات.",
+      });
+      return;
+    }
+    setReceiptFileName("");
+    setReceiptPreviewUrl("");
+    setTab("orders");
+    await loadOrders();
+    showDialog({
+      kind: "success",
+      title: "تم إنشاء طلب المتجر بنجاح",
+      message: "تم تسجيل الطلب وإرساله للمتابعة والتوصيل.",
+      referenceLabel: "رقم التتبع",
+      referenceValue: data.order.trackingNumber,
+      primaryActionLabel: "عرض قائمة الطلبات",
+      onPrimaryAction: () => setTab("orders"),
+    });
+  }
+
+  async function handleMarkReady(orderId: string) {
+    const res = await fetch(`/api/b2b/orders/${orderId}/ready`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ merchantId }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      showToast("تم تأكيد جاهزية الطرد وإشعار الإدارة للتعيين", "success");
+      await loadOrders();
+    }
+  }
+
+  async function handleSendChat(e: FormEvent) {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    const res = await fetch("/api/b2b/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: chatInput }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setChatInput("");
+      await loadOrders();
+    }
+  }
+
+  const readyCount = orders.filter((o) => o.readinessStatus === "READY_FOR_PICKUP").length;
+  const prepCount = orders.filter((o) => o.readinessStatus === "NEEDS_PREPARATION").length;
+  const filteredOrders = orders.filter((o) => {
+    const matchesSearch =
+      o.trackingNumber.toLowerCase().includes(orderSearch.trim().toLowerCase()) ||
+      o.customer.name.includes(orderSearch.trim());
+    const matchesReadiness =
+      readinessFilter === "ALL" || o.readinessStatus === readinessFilter;
+    return matchesSearch && matchesReadiness;
+  });
+
+  return (
+    <DashboardShell
+      portalTitle="لوحة المتجر"
+      pageTitle="بوابة المتاجر والمنشآت (B2B)"
+      pageSubtitle="إدارة طلبات الزبائن وحالة الجاهزية وفق اتفاقية المتجر"
+      navItems={[
+        { id: "orders", label: "طلباتي الحالية", icon: <Inventory2Icon fontSize="small" /> },
+        { id: "create", label: "إنشاء طلب توصيل", icon: <AddCircleOutlineIcon fontSize="small" /> },
+        { id: "chat", label: "محادثة الإدارة", icon: <ChatIcon fontSize="small" /> },
+      ]}
+      activeNavId={tab}
+      onSelectNav={(id) => setTab(id as "orders" | "create" | "chat")}
+      userTitle="متجر العائلة"
+      userSubtitle="حساب تجاري موحد · اتفاقية فعّالة"
+      logoutHref="/login/merchant"
+      headerAction={
+        <Button
+          variant="contained"
+          size="small"
+          onClick={() => setTab("create")}
+          sx={{ borderRadius: 999, px: 2.5, fontWeight: 700 }}
+        >
+          + طلب توصيل جديد
+        </Button>
+      }
+    >
+      {loading && <LinearProgress sx={{ mb: 3, borderRadius: 1 }} />}
+
+      {/* Standardized KPI Strip */}
+      <KpiGrid columns={{ xs: 1, sm: 3 }} sx={{ mb: 3 }}>
+        <KpiStatCard
+          title="إجمالي الطلبات الحالية"
+          value={orders.length}
+          icon={<ShippingIcon color="primary" />}
+        />
+        <KpiStatCard
+          title="جاهز للاستلام"
+          value={readyCount}
+          valueColor="success.main"
+          icon={<ReadyIcon color="success" />}
+        />
+        <KpiStatCard
+          title="بانتظار التجهيز"
+          value={prepCount}
+          valueColor="warning.main"
+          icon={<PendingIcon color="warning" />}
+        />
+      </KpiGrid>
+
+      {tab === "create" && (
+        <Card sx={{ maxWidth: 820, borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="h6" fontWeight={700} gutterBottom>
+              إنشاء طلب توصيل لزبون خارج المنصة
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+              تُحتسب الرسوم تلقائياً حسب اتفاقية المتجر المعتمدة.
+            </Typography>
+            {!intakeStatus.accepting && (
+              <Alert severity="warning" sx={{ mb: 2.5, borderRadius: 2 }}>
+                {intakeStatus.pauseMessageAr || "تم إيقاف استقبال الطلبات الجديدة مؤقتاً."}
+              </Alert>
+            )}
+            <Box component="form" onSubmit={handleCreate}>
+              <Grid2 container spacing={2}>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="اسم الزبون"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="هاتف الزبون"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="وصف الطرد"
+                    value={parcelBrief}
+                    onChange={(e) => setParcelBrief(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="منطقة الاستلام (يدوي)"
+                    value={pickupArea}
+                    onChange={(e) => setPickupArea(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="تفاصيل نقطة الاستلام"
+                    value={pickupDetails}
+                    onChange={(e) => setPickupDetails(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="منطقة التسليم (يدوي)"
+                    value={deliveryArea}
+                    onChange={(e) => setDeliveryArea(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="تفاصيل نقطة التسليم للزبون"
+                    value={deliveryDetails}
+                    onChange={(e) => setDeliveryDetails(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <FormControl fullWidth>
+                    <InputLabel>حالة الجاهزية</InputLabel>
+                    <Select
+                      label="حالة الجاهزية"
+                      value={readinessStatus}
+                      onChange={(e) =>
+                        setReadinessStatus(
+                          e.target.value as "READY_FOR_PICKUP" | "NEEDS_PREPARATION",
+                        )
+                      }
+                    >
+                      <MenuItem value="READY_FOR_PICKUP">جاهز للاستلام الآن</MenuItem>
+                      <MenuItem value="NEEDS_PREPARATION">يحتاج إلى تجهيز</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <FormControl fullWidth>
+                    <InputLabel>طريقة الدفع</InputLabel>
+                    <Select
+                      label="طريقة الدفع"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as "BANK_CARD" | "E_WALLET")}
+                    >
+                      <MenuItem value="BANK_CARD">تحويل بنكي / بطاقة</MenuItem>
+                      <MenuItem value="E_WALLET">محفظة إلكترونية</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <Box
+                    component="label"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1.5,
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: "1px dashed #1241B0",
+                      bgcolor: "#F8FAFC",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          setReceiptFileName(file.name);
+                          try {
+                            const dataUrl = await readReceiptFileAsDataUrl(file);
+                            setReceiptPreviewUrl(dataUrl);
+                          } catch {
+                            showDialog({
+                              kind: "error",
+                              title: "ملف غير صالح",
+                              message: "يرجى اختيار صورة صالحة لإشعار التحويل.",
+                            });
+                          }
+                        }
+                      }}
+                    />
+                    <UploadIcon color="primary" />
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography variant="body2" fontWeight={700} color="primary" noWrap>
+                        {receiptFileName ? `تم إرفاق: ${receiptFileName}` : "إرفاق صورة إشعار التحويل"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        تظهر للعمليات والإدارة للتحقق من الدفع
+                      </Typography>
+                    </Box>
+                    {receiptPreviewUrl && (
+                      <Box
+                        component="img"
+                        src={receiptPreviewUrl}
+                        alt="إشعار التحويل"
+                        sx={{ width: 44, height: 44, objectFit: "cover", borderRadius: 1, border: "1px solid #E2E8F0" }}
+                      />
+                    )}
+                  </Box>
+                </Grid2>
+              </Grid2>
+              <Button type="submit" variant="contained" disabled={!intakeStatus.accepting} sx={{ mt: 3 }}>
+                تأكيد الطلب والدفع الإلكتروني
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "orders" && (
+        <Card sx={{ borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={2}
+              sx={{ mb: 2.5 }}
+            >
+              <Typography variant="h6" fontWeight={700}>
+                الطلبات الحالية (الحالة الحالية فقط)
+              </Typography>
+
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                <TextField
+                  size="small"
+                  placeholder="بحث برقم التتبع أو الزبون..."
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon fontSize="small" color="action" />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+                <FormControl size="small" sx={{ minWidth: 160 }}>
+                  <InputLabel>الجاهزية</InputLabel>
+                  <Select
+                    label="الجاهزية"
+                    value={readinessFilter}
+                    onChange={(e) => setReadinessFilter(e.target.value)}
+                  >
+                    <MenuItem value="ALL">الكل</MenuItem>
+                    <MenuItem value="READY_FOR_PICKUP">جاهز للاستلام</MenuItem>
+                    <MenuItem value="NEEDS_PREPARATION">يحتاج تجهيز</MenuItem>
+                  </Select>
+                </FormControl>
+              </Stack>
+            </Stack>
+
+            <TableContainer>
+              <Table sx={{ minWidth: 780 }}>
+                <colgroup>
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "15%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "12%" }} />
+                </colgroup>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>رقم التتبع</TableCell>
+                    <TableCell>الزبون</TableCell>
+                    <TableCell>الحالة الحالية</TableCell>
+                    <TableCell>الجاهزية</TableCell>
+                    <TableCell>المندوب المعين</TableCell>
+                    <TableCell>الرسوم</TableCell>
+                    <TableCell align="left">إجراء</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredOrders.map((o) => (
+                    <TableRow key={o.orderId} hover>
+                      <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                        {o.trackingNumber}
+                      </TableCell>
+                      <TableCell>{o.customer.name}</TableCell>
+                      <TableCell>
+                        <Chip label={o.status} size="small" color="primary" variant="outlined" />
+                      </TableCell>
+                      <TableCell>{o.readinessStatus}</TableCell>
+                      <TableCell>
+                        {o.assignedCourier
+                          ? `${o.assignedCourier.name} · ${o.assignedCourier.phone}`
+                          : "—"}
+                      </TableCell>
+                      <TableCell>
+                        <CurrencyText amount={o.feeAmount} />
+                      </TableCell>
+                      <TableActionsCell align="left">
+                        {o.readinessStatus === "NEEDS_PREPARATION" ? (
+                          <Button
+                            variant="contained"
+                            color="primary"
+                            size="small"
+                            onClick={() => void handleMarkReady(o.orderId)}
+                            sx={{ borderRadius: 999, fontWeight: 700 }}
+                          >
+                            جاهز للاستلام
+                          </Button>
+                        ) : (
+                          <Chip label="جاهز" size="small" color="success" />
+                        )}
+                      </TableActionsCell>
+                    </TableRow>
+                  ))}
+                  {filteredOrders.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                        لا توجد طلبات مطابقة للبحث.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "chat" && (
+        <Card sx={{ maxWidth: 720, borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="h6" fontWeight={700} gutterBottom>
+              المحادثة المحفوظة مع إدارة بتكه
+            </Typography>
+            <Stack spacing={1.5} sx={{ mb: 2.5 }}>
+              {chats.map((c) => (
+                <Box
+                  key={c.id}
+                  sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}
+                >
+                  <Typography variant="caption" color="primary" fontWeight={700}>
+                    {c.sender === "MERCHANT" ? "المتجر" : "الإدارة"}
+                  </Typography>
+                  <Typography variant="body2">{c.text}</Typography>
+                </Box>
+              ))}
+            </Stack>
+            <Box component="form" onSubmit={handleSendChat} sx={{ display: "flex", gap: 1.5 }}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="اكتب رسالة للإدارة..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+              />
+              <Button type="submit" variant="contained">
+                إرسال
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
+    </DashboardShell>
+  );
+}

@@ -1,0 +1,222 @@
+{
+  "1": {
+    "storyNumber": "1",
+    "status": "PARTIALLY_VERIFIED",
+    "hasSpec": true,
+    "isApproved": true,
+    "isDeprecated": false,
+    "deprecationReason": null,
+    "supersededBy": null,
+    "hasThreatModel": true,
+    "threatModelPath": "docs/lifecycle/threat-model/story-1.md",
+    "implementations": [
+      "golden-project\\src\\modules\\scheduling\\available.ts"
+    ],
+    "tests": [
+      "tests\\core\\governance-core.test.mjs"
+    ],
+    "criteriaHash": "ccd36a3896b6b977a8f622d20239796e7f45647e996dc10e1b05c0047c4f402d",
+    "criteriaTraceability": {
+      "totalCriteria": 4,
+      "referencedCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "boundCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "referenceCoveragePercent": 50,
+      "boundCoveragePercent": 50,
+      "fullyBound": false,
+      "testedCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "coveragePercent": 50,
+      "fullyVerified": false
+    },
+    "semanticVerification": {
+      "totalCriteria": 4,
+      "referencedCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "boundCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "referenceCoveragePercent": 50,
+      "boundCoveragePercent": 50,
+      "fullyBound": false,
+      "testedCriteria": [
+        "1.1",
+        "1.2"
+      ],
+      "coveragePercent": 50,
+      "fullyVerified": false
+    }
+  },
+  "2": {
+    "storyNumber": "2",
+    "status": "PARTIALLY_VERIFIED",
+    "hasSpec": true,
+    "isApproved": true,
+    "isDeprecated": false,
+    "deprecationReason": null,
+    "supersededBy": null,
+    "hasThreatModel": true,
+    "threatModelPath": "docs/lifecycle/threat-model/story-2.md",
+    "implementations": [
+      "golden-project\\src\\modules\\booking\\book.ts"
+    ],
+    "tests": [
+      "tests\\core\\governance-core.test.mjs"
+    ],
+    "criteriaHash": "ae1065e609022924809f3bba5a7520b090ae7fb43bdd1ffc07eefd81c2113199",
+    "criteriaTraceability": {
+      "totalCriteria": 4,
+      "referencedCriteria": [
+        "2.1"
+      ],
+      "boundCriteria": [
+        "2.1"
+      ],
+      "referenceCoveragePercent": 25,
+      "boundCoveragePercent": 25,
+      "fullyBound": false,
+      "testedCriteria": [
+        "2.1"
+      ],
+      "coveragePercent": 25,
+      "fullyVerified": false
+    },
+    "semanticVerification": {
+      "totalCriteria": 4,
+      "referencedCriteria": [
+        "2.1"
+      ],
+      "boundCriteria": [
+        "2.1"
+      ],
+      "referenceCoveragePercent": 25,
+      "boundCoveragePercent": 25,
+      "fullyBound": false,
+      "testedCriteria": [
+        "2.1"
+      ],
+      "coveragePercent": 25,
+      "fullyVerified": false
+    }
+  },
+  "3": {
+    "storyNumber": "3",
+    "status": "APPROVED",
+    "hasSpec": true,
+    "isApproved": true,
+    "isDeprecated": false,
+    "deprecationReason": null,
+    "supersededBy": null,
+    "hasThreatModel": true,
+    "threatModelPath": "docs/lifecycle/threat-model/story-3.md",
+    "implementations": [],
+    "tests": [],
+    "criteriaHash": "bcd0e0b819dd169bad0d2e3649f91bb5b0c7f2139b0526eeadc49572fe49b085",
+    "criteriaTraceability": {
+      "totalCriteria": 4,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    },
+    "semanticVerification": {
+      "totalCriteria": 4,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    }
+  },
+  "4": {
+    "storyNumber": "4",
+    "status": "IMPLEMENTED",
+    "hasSpec": true,
+    "isApproved": true,
+    "isDeprecated": false,
+    "deprecationReason": null,
+    "supersededBy": null,
+    "hasThreatModel": true,
+    "threatModelPath": "docs/lifecycle/threat-model/story-4.md",
+    "implementations": [
+      "golden-project\\src\\modules\\booking\\cancel.ts"
+    ],
+    "tests": [],
+    "criteriaHash": "1f225a8e3b9fac181e3a97bfe1e9ebe3607d20c5ff853b9b311b78ce0d20ffce",
+    "criteriaTraceability": {
+      "totalCriteria": 3,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    },
+    "semanticVerification": {
+      "totalCriteria": 3,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    }
+  },
+  "5": {
+    "storyNumber": "5",
+    "status": "APPROVED",
+    "hasSpec": true,
+    "isApproved": true,
+    "isDeprecated": false,
+    "deprecationReason": null,
+    "supersededBy": null,
+    "hasThreatModel": true,
+    "threatModelPath": "docs/lifecycle/threat-model/story-5.md",
+    "implementations": [],
+    "tests": [],
+    "criteriaHash": "ef360833923e1a69956d13560844ac93296a81017f99f6506d2c6202077a090a",
+    "criteriaTraceability": {
+      "totalCriteria": 4,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    },
+    "semanticVerification": {
+      "totalCriteria": 4,
+      "referencedCriteria": [],
+      "boundCriteria": [],
+      "referenceCoveragePercent": 0,
+      "boundCoveragePercent": 0,
+      "fullyBound": false,
+      "testedCriteria": [],
+      "coveragePercent": 0,
+      "fullyVerified": false
+    }
+  }
+}

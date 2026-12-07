@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>بتكه (Batka) — واجهات المنصة</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand-mark" href="./index.html">
+        <span class="brand-badge">BATKA</span>
+        <span>بتكه لتوصيل الطرود</span>
+      </a>
+      <span class="pill pill-info">MVP v1.0 · قطاع غزة · RTL Light</span>
+    </header>
+
+    <main class="container">
+      <section class="card" style="margin-block-end: 1.5rem">
+        <h1 style="margin-block-start: 0">واجهات منصة بتكه (Batka)</h1>
+        <p style="color: var(--color-graphite); margin-block-end: 0">
+          جميع الواجهات الأربع مبنية بالهوية البصرية المعتمدة (الأزرق الملكي والذهبي على أسطح
+          فاتحة وفق قاعدة 70-20-10) ومتوافقة بالكامل مع المواصفات المقفلة في
+          <code>docs/foundation/02-spec.md</code>.
+        </p>
+      </section>
+
+      <section class="grid grid-4">
+        <article class="card">
+          <span class="pill pill-info">B2C · PWA</span>
+          <h2>واجهة العميل</h2>
+          <p style="color: var(--color-graphite)">
+            إنشاء طلب (زائر أو مسجل)، تسعير حسب المسافة، دفع إلكتروني فقط، وتتبع السجل الزمني.
+          </p>
+          <a class="btn btn-primary" href="./customer.html">فتح واجهة العميل</a>
+        </article>
+
+        <article class="card">
+          <span class="pill pill-warning">B2B · Portal</span>
+          <h2>لوحة المتجر</h2>
+          <p style="color: var(--color-graphite)">
+            حساب تجاري موحد، إرسال طلبات الزبائن، تأكيد الجاهزية للاستلام، ومتابعة الحالة الحالية.
+          </p>
+          <a class="btn btn-primary" href="./merchant.html">فتح لوحة المتجر</a>
+        </article>
+
+        <article class="card">
+          <span class="pill pill-success">Courier · Offline PWA</span>
+          <h2>تطبيق المندوب</h2>
+          <p style="color: var(--color-graphite)">
+            مهام اليوم النشطة فقط، أزرار تحديث الحالة مع العمل دون اتصال، وبلاغات الصيانة والإجازات.
+          </p>
+          <a class="btn btn-primary" href="./courier.html">فتح تطبيق المندوب</a>
+        </article>
+
+        <article class="card">
+          <span class="pill pill-info">Operations · RBAC</span>
+          <h2>لوحة الإدارة</h2>
+          <p style="color: var(--color-graphite)">
+            التعيين اليدوي للمندوبين، التسعير وإيقاف الطلبات، الشكاوى والاسترداد، وسجل التدقيق.
+          </p>
+          <a class="btn btn-primary" href="./admin.html">فتح لوحة الإدارة</a>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

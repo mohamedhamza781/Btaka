@@ -1,0 +1,329 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GazaGovernorate {
+  NORTH_GAZA
+  GAZA
+  MIDDLE_AREA
+  KHAN_YUNIS
+  RAFAH
+}
+
+enum OrderStatus {
+  CREATED
+  AWAITING_COURIER_ASSIGNMENT
+  COURIER_ASSIGNED
+  PARCEL_PICKED_UP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  DELIVERY_FAILED
+  CANCELLED
+}
+
+enum ServiceType {
+  STANDARD
+  EXPRESS
+}
+
+enum ScheduleType {
+  IMMEDIATE
+  SCHEDULED
+}
+
+enum ReadinessStatus {
+  READY_FOR_PICKUP
+  NEEDS_PREPARATION
+}
+
+enum FeePayer {
+  MERCHANT
+  CUSTOMER
+  SPLIT
+}
+
+enum ElectronicPaymentMethod {
+  BANK_CARD
+  E_WALLET
+}
+
+enum VehicleType {
+  BICYCLE
+  CAR
+  VAN
+  PICKUP_TRUCK
+}
+
+enum ComplaintStatus {
+  NEW
+  IN_PROGRESS
+  AWAITING_CUSTOMER
+  CLOSED
+}
+
+model OperationsConfig {
+  id                  String   @id @default("singleton")
+  acceptingOrders     Boolean  @default(true)
+  pauseMessageAr      String   @default("تم إيقاف استقبال الطلبات مؤقتاً للصيانة")
+  blackoutEnabled     Boolean  @default(false)
+  blackoutStart       String   @default("22:00")
+  blackoutEnd         String   @default("08:00")
+  baseFee             Float    @default(10)
+  perKmRate           Float    @default(2)
+  expressMult         Float    @default(1.5)
+  minFee              Float    @default(10)
+  driverCommissionPct Float    @default(75)
+  paymentBeneficiary  String   @default("شركة بتكه لتوصيل الطرود")
+  bankName            String   @default("بنك فلسطين — حساب جاري")
+  bankAccountNumber   String   @default("PS92PALS04581234567890")
+  walletName          String   @default("محفظة PalPay الإلكترونية")
+  walletNumber        String   @default("0599-800-900")
+  paymentNoteAr       String   @default("يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع")
+  bankTransferEnabled Boolean  @default(true)
+  eWalletEnabled      Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+}
+
+model Customer {
+  id           String         @id @default(cuid())
+  phone        String         @unique
+  name         String?
+  email        String?
+  passwordHash String?
+  isActive     Boolean        @default(true)
+  addresses    SavedAddress[]
+  orders       Order[]
+  complaints   Complaint[]
+  createdAt    DateTime       @default(now())
+}
+
+model SavedAddress {
+  id           String          @id @default(cuid())
+  customerId   String
+  customer     Customer        @relation(fields: [customerId], references: [id])
+  label        String
+  governorate  GazaGovernorate
+  city         String
+  area         String
+  neighborhood String
+  details      String
+  isDefault    Boolean         @default(false)
+}
+
+model Merchant {
+  id          String             @id @default(cuid())
+  name        String
+  email       String             @unique
+  passwordHash String
+  isActive    Boolean            @default(true)
+  agreement   MerchantAgreement?
+  orders      Order[]
+  createdAt   DateTime           @default(now())
+}
+
+model MerchantAgreement {
+  id                String   @id @default(cuid())
+  merchantId        String   @unique
+  merchant          Merchant @relation(fields: [merchantId], references: [id])
+  baseFee           Float
+  perKmRate         Float
+  expressMultiplier Float    @default(1.5)
+  feePayer          FeePayer @default(MERCHANT)
+  isActive          Boolean  @default(true)
+}
+
+model Courier {
+  id                 String              @id @default(cuid())
+  name               String
+  phone              String              @unique
+  passwordHash       String
+  zone               String
+  vehicleType        VehicleType
+  maxWeightKg        Float
+  isActive           Boolean             @default(true)
+  isAvailable        Boolean             @default(true)
+  shiftStart         String              @default("08:00")
+  shiftEnd           String              @default("16:00")
+  orders             Order[]
+  maintenanceReports MaintenanceReport[]
+  leaveRequests      LeaveRequest[]
+  createdAt          DateTime            @default(now())
+}
+
+model Order {
+  id              String          @id @default(cuid())
+  trackingNumber  String          @unique
+  isB2B           Boolean         @default(false)
+  customerId      String?
+  customer        Customer?       @relation(fields: [customerId], references: [id])
+  merchantId      String?
+  merchant        Merchant?       @relation(fields: [merchantId], references: [id])
+  courierId       String?
+  courier         Courier?        @relation(fields: [courierId], references: [id])
+  isGuest         Boolean         @default(false)
+  senderName      String
+  senderPhone     String
+  senderAddress   Json
+  recipientName   String
+  recipientPhone  String
+  recipientAddress Json
+  parcelBrief     String
+  serviceType     ServiceType     @default(STANDARD)
+  scheduleType    ScheduleType    @default(IMMEDIATE)
+  scheduledAt     DateTime?
+  readinessStatus ReadinessStatus?
+  expectedReadyAt DateTime?
+  readyConfirmedAt DateTime?
+  feeAmount       Float
+  driverFee       Float?
+  feePayer        FeePayer        @default(CUSTOMER)
+  currency        String          @default("ILS")
+  status          OrderStatus     @default(CREATED)
+  opsStatus       String          @default("PENDING")
+  opsNote         String?
+  courierAccept   String          @default("NONE")
+  failureReason   String?
+  retryFeeAmount  Float           @default(0)
+  timeline        OrderTimelineEvent[]
+  payment         PaymentTransaction?
+  refunds         RefundRequest[]
+  complaints      Complaint[]
+  createdAt       DateTime        @default(now())
+}
+
+model OrderTimelineEvent {
+  id         String      @id @default(cuid())
+  orderId    String
+  order      Order       @relation(fields: [orderId], references: [id])
+  status     OrderStatus
+  note       String?
+  occurredAt DateTime    @default(now())
+}
+
+model PaymentTransaction {
+  id            String                  @id @default(cuid())
+  orderId       String                  @unique
+  order         Order                   @relation(fields: [orderId], references: [id])
+  transactionId String                  @unique
+  amount        Float
+  currency      String                  @default("ILS")
+  method        ElectronicPaymentMethod
+  receiptUrl    String?
+  paidAt        DateTime                @default(now())
+}
+
+model RefundRequest {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id])
+  amount    Float
+  method    String
+  status    String   @default("PENDING_REVIEW")
+  adminNote String?
+  createdAt DateTime @default(now())
+}
+
+model IdempotencyKey {
+  key         String   @id
+  orderId     String
+  processedAt DateTime @default(now())
+}
+
+model MaintenanceReport {
+  id          String   @id @default(cuid())
+  courierId   String
+  courier     Courier  @relation(fields: [courierId], references: [id])
+  description String
+  status      String   @default("NEW")
+  createdAt   DateTime @default(now())
+}
+
+model LeaveRequest {
+  id          String   @id @default(cuid())
+  courierId   String
+  courier     Courier  @relation(fields: [courierId], references: [id])
+  requestType String
+  details     String
+  status      String   @default("PENDING")
+  adminNote   String?
+  createdAt   DateTime @default(now())
+}
+
+model Complaint {
+  id         String           @id @default(cuid())
+  customerId String
+  customer   Customer         @relation(fields: [customerId], references: [id])
+  orderId    String?
+  order      Order?           @relation(fields: [orderId], references: [id])
+  message    String
+  status     ComplaintStatus  @default(NEW)
+  replies    ComplaintReply[]
+  createdAt  DateTime         @default(now())
+}
+
+model ComplaintReply {
+  id          String    @id @default(cuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id])
+  authorRole  String
+  message     String
+  createdAt   DateTime  @default(now())
+}
+
+model StaffUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  roleName     String
+  permissions  String[]
+  isActive     Boolean  @default(true)
+  shiftStart   String   @default("08:00")
+  shiftEnd     String   @default("16:00")
+  createdAt    DateTime @default(now())
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  actorId        String
+  actionType     String
+  targetEntityId String
+  beforeState    Json?
+  afterState     Json
+  occurredAt     DateTime @default(now())
+}
+
+model AdBanner {
+  id        String   @id @default(cuid())
+  title     String
+  imageData String
+  linkUrl   String?
+  objectPos String   @default("center")
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model ServiceZone {
+  id          String          @id @default(cuid())
+  name        String          @unique
+  governorate GazaGovernorate @default(GAZA)
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+}
+
+model ZonePricingRule {
+  id         String   @id @default(cuid())
+  fromZone   String
+  toZone     String
+  fixedFee   Float
+  expressFee Float?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@unique([fromZone, toZone])
+}

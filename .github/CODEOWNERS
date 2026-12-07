@@ -1,0 +1,11 @@
+# ==============================================================================
+# CODEOWNERS for AI Governance Engine
+# Enforces mandatory human approval from the repository lead architect
+# on all root-of-trust files, governance state, policies, workflows, and standards.
+# ==============================================================================
+
+*                       @mohamedhamza781
+.governance/            @mohamedhamza781
+.github/workflows/      @mohamedhamza781
+docs/foundation/        @mohamedhamza781
+docs/standards/         @mohamedhamza781

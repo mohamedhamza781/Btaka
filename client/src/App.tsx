@@ -1,0 +1,208 @@
+import { useEffect, useState } from "react";
+import { CssBaseline, ThemeProvider } from "@mui/material";
+import { batkaTheme } from "./theme/batkaTheme.ts";
+import { LoginView, type LoginRole, type StaffAuthPayload } from "./modules/auth/LoginView.tsx";
+import { CustomerLoginView, type CustomerSession } from "./modules/auth/CustomerLoginView.tsx";
+import { CustomerView } from "./modules/customer/CustomerView.tsx";
+import { MerchantView } from "./modules/merchant/MerchantView.tsx";
+import { CourierView } from "./modules/courier/CourierView.tsx";
+import { AdminView } from "./modules/admin/AdminView.tsx";
+import { OpsMonitorView } from "./modules/admin/OpsMonitorView.tsx";
+import { SplashLoader } from "./components/SplashLoader.tsx";
+import { NotificationProvider } from "./components/NotificationProvider.tsx";
+
+type RoutePath =
+  | "/"
+  | "/customer"
+  | "/merchant"
+  | "/courier"
+  | "/admin"
+  | "/ops"
+  | "/login/customer"
+  | "/login/merchant"
+  | "/login/courier"
+  | "/login/admin"
+  | "/login/ops";
+
+function normalizePath(pathname: string): RoutePath {
+  if (pathname.startsWith("/login/customer")) return "/login/customer";
+  if (pathname.startsWith("/login/merchant")) return "/login/merchant";
+  if (pathname.startsWith("/login/courier")) return "/login/courier";
+  if (pathname.startsWith("/login/admin")) return "/login/admin";
+  if (pathname.startsWith("/login/ops")) return "/login/ops";
+  if (pathname.startsWith("/customer")) return "/customer";
+  if (pathname.startsWith("/merchant")) return "/merchant";
+  if (pathname.startsWith("/courier")) return "/courier";
+  if (pathname.startsWith("/admin")) return "/admin";
+  if (pathname.startsWith("/ops")) return "/ops";
+  return "/";
+}
+
+const CUSTOMER_SESSION_KEY = "batka_customer_session";
+
+function loadStoredCustomerSession(): CustomerSession | null {
+  try {
+    const raw = window.localStorage.getItem(CUSTOMER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CustomerSession;
+    return parsed?.customerId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function App() {
+  const [loading, setLoading] = useState(true);
+  const [customerSession, setCustomerSession] = useState<CustomerSession | null>(() =>
+    loadStoredCustomerSession(),
+  );
+  const [route, setRoute] = useState<RoutePath>(() => {
+    const initial = normalizePath(window.location.pathname);
+    if ((initial === "/" || initial === "/login/customer") && loadStoredCustomerSession()) {
+      window.history.replaceState({}, "", "/customer");
+      return "/customer";
+    }
+    return initial;
+  });
+  const [authedRoles, setAuthedRoles] = useState<Record<LoginRole, boolean>>(() => ({
+    customer: Boolean(loadStoredCustomerSession()),
+    merchant: false,
+    courier: false,
+    admin: false,
+    ops: false,
+  }));
+  const [staffAuth, setStaffAuth] = useState<StaffAuthPayload | null>(null);
+  const [merchantAuth, setMerchantAuth] = useState<StaffAuthPayload | null>(null);
+  const [courierAuth, setCourierAuth] = useState<StaffAuthPayload | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLoading(false), 1100);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(normalizePath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  function navigate(path: RoutePath) {
+    window.history.pushState({}, "", path);
+    setRoute(path);
+  }
+
+  function handleLoginSuccess(
+    role: LoginRole,
+    target: "/customer" | "/merchant" | "/courier" | "/admin" | "/ops",
+  ) {
+    setAuthedRoles((prev) => ({ ...prev, [role]: true }));
+    navigate(target);
+  }
+
+  function handleCustomerAuthSuccess(customer: CustomerSession) {
+    try {
+      window.localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(customer));
+    } catch {
+      // Ignore storage quota errors
+    }
+    setCustomerSession(customer);
+    handleLoginSuccess("customer", "/customer");
+  }
+
+  function handleCustomerLogout() {
+    try {
+      window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setCustomerSession(null);
+    setAuthedRoles((prev) => ({ ...prev, customer: false }));
+    navigate("/");
+  }
+
+  return (
+    <ThemeProvider theme={batkaTheme}>
+      <CssBaseline />
+      <NotificationProvider>
+
+      {loading ? (
+        <SplashLoader />
+      ) : (
+        <>
+          {/* Root "/" and "/login/customer" open CustomerLoginView unless already signed in */}
+          {(route === "/" || route === "/login/customer") && !customerSession && (
+            <CustomerLoginView
+              onSuccess={handleCustomerAuthSuccess}
+              onGuest={() => navigate("/customer")}
+            />
+          )}
+          {(route === "/customer" ||
+            ((route === "/" || route === "/login/customer") && Boolean(customerSession))) && (
+            <CustomerView
+              customer={customerSession}
+              onCustomerUpdated={handleCustomerAuthSuccess}
+              onLogout={handleCustomerLogout}
+            />
+          )}
+
+          {/* Merchant: dedicated login gate -> Merchant Portal */}
+          {(route === "/login/merchant" ||
+            (route === "/merchant" && !authedRoles.merchant)) && (
+            <LoginView
+              role="merchant"
+              onSuccess={(target, auth) => {
+                if (auth) setMerchantAuth(auth);
+                handleLoginSuccess("merchant", target);
+              }}
+            />
+          )}
+          {route === "/merchant" && authedRoles.merchant && (
+            <MerchantView merchant={merchantAuth} />
+          )}
+
+          {/* Courier: dedicated login gate -> Courier PWA */}
+          {(route === "/login/courier" ||
+            (route === "/courier" && !authedRoles.courier)) && (
+            <LoginView
+              role="courier"
+              onSuccess={(target, auth) => {
+                if (auth) setCourierAuth(auth);
+                handleLoginSuccess("courier", target);
+              }}
+            />
+          )}
+          {route === "/courier" && authedRoles.courier && (
+            <CourierView courier={courierAuth} />
+          )}
+
+          {/* Admin: dedicated login gate -> Admin Dashboard */}
+          {(route === "/login/admin" ||
+            (route === "/admin" && !authedRoles.admin)) && (
+            <LoginView
+              role="admin"
+              onSuccess={(target, auth) => {
+                if (auth) setStaffAuth(auth);
+                handleLoginSuccess("admin", target);
+              }}
+            />
+          )}
+          {route === "/admin" && authedRoles.admin && <AdminView />}
+
+          {/* Operations Monitor: dedicated login gate -> Ops & Monitoring Dashboard */}
+          {(route === "/login/ops" ||
+            (route === "/ops" && !authedRoles.ops)) && (
+            <LoginView
+              role="ops"
+              onSuccess={(target, auth) => {
+                if (auth) setStaffAuth(auth);
+                handleLoginSuccess("ops", target);
+              }}
+            />
+          )}
+          {route === "/ops" && authedRoles.ops && <OpsMonitorView staff={staffAuth} />}
+        </>
+      )}
+      </NotificationProvider>
+    </ThemeProvider>
+  );
+}
