@@ -1,0 +1,1514 @@
+import { useEffect, useState } from "react";
+import {
+  Alert,
+  Avatar,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Drawer,
+  FormControl,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from "@mui/material";
+import {
+  AccountBalanceWalletOutlined as WalletIcon,
+  ArrowBack as ArrowBackIcon,
+  BuildOutlined as MaintIcon,
+  CallOutlined as CallIcon,
+  CameraAltOutlined as CameraIcon,
+  CheckCircleOutline as CheckIcon,
+  CloudOffOutlined as OfflineIcon,
+  DirectionsCarOutlined as CarIcon,
+  DrawOutlined as SignatureIcon,
+  ErrorOutline as FailIcon,
+  HistoryOutlined as HistoryIcon,
+  HomeOutlined as HomeIcon,
+  Inventory2Outlined as ParcelIcon,
+  LocalShippingOutlined as DeliveryIcon,
+  LocationOnOutlined as LocationIcon,
+  Logout as LogoutIcon,
+  MapOutlined as MapIcon,
+  NotificationsActiveOutlined as SoundIcon,
+  PersonOutline as ProfileIcon,
+  Star as StarIcon,
+  SupportAgentOutlined as SupportIcon,
+  WarningAmberOutlined as WarningIcon,
+} from "@mui/icons-material";
+import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
+import type { StaffAuthPayload } from "../auth/LoginView.tsx";
+import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
+import { useNotify } from "../../components/NotificationProvider.tsx";
+
+type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
+type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
+type MapsProvider = "GOOGLE_MAPS" | "ORGANIC_MAPS";
+
+interface AddressInfo {
+  governorate?: string;
+  city?: string;
+  area?: string;
+  neighborhood?: string;
+  details?: string;
+}
+
+interface DriverOrder {
+  orderId: string;
+  trackingNumber: string;
+  status: string;
+  courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
+  parcelBrief: string;
+  serviceType: string;
+  feeAmount: number;
+  driverFee: number;
+  feePayer: string;
+  codAmount: number;
+  failureReason?: string | null;
+  createdAt: string;
+  sender: { name: string; phone: string; address: AddressInfo };
+  recipient: { name: string; phone: string; address: AddressInfo };
+}
+
+interface DriverProfile {
+  courierId: string;
+  name: string;
+  phone: string;
+  zone: string;
+  vehicleType: string;
+  maxWeightKg: number;
+  isAvailable: boolean;
+  isActive: boolean;
+  rating: number;
+  plateNumber: string;
+  completedCount: number;
+}
+
+interface DriverDashboardData {
+  courier: DriverProfile;
+  activeOrders: DriverOrder[];
+  availableOrders: DriverOrder[];
+  historyOrders: DriverOrder[];
+  wallet: {
+    earningsBalance: number;
+    codCustody: number;
+    todayEarnings: number;
+    todayDeliveredCount: number;
+  };
+}
+
+interface OfflineItem {
+  idempotencyKey: string;
+  orderId: string;
+  targetStatus: "PARCEL_PICKED_UP" | "OUT_FOR_DELIVERY" | "DELIVERED";
+  clientTimestamp: string;
+}
+
+const VEHICLE_LABELS: Record<string, string> = {
+  BICYCLE: "دراجة توصيل",
+  CAR: "سيارة",
+  VAN: "فان مغلق",
+  PICKUP_TRUCK: "بيك أب",
+};
+
+const STATUS_LABELS: Record<string, { label: string; color: "primary" | "warning" | "success" | "error" | "default" }> = {
+  CREATED: { label: "جديد", color: "default" },
+  AWAITING_COURIER_ASSIGNMENT: { label: "جاهز للقبول", color: "primary" },
+  COURIER_ASSIGNED: { label: "تم القبول — بانتظار الاستلام", color: "primary" },
+  PARCEL_PICKED_UP: { label: "تم الاستلام من المرسل", color: "warning" },
+  OUT_FOR_DELIVERY: { label: "في الطريق للتسليم", color: "warning" },
+  DELIVERED: { label: "تم التسليم", color: "success" },
+  DELIVERY_FAILED: { label: "مرتجع / تعذر التسليم", color: "error" },
+  CANCELLED: { label: "ملغي", color: "error" },
+};
+
+const FEE_PAYER_LABELS: Record<string, string> = {
+  MERCHANT: "مدفوع من التاجر / المرسل",
+  CUSTOMER: "على المستلم عند التسليم",
+  SPLIT: "مقسم بين المرسل والمستلم",
+};
+
+const FAIL_REASONS = [
+  "المستلم لا يرد",
+  "العنوان خاطئ أو غير واضح",
+  "رفض الاستلام",
+  "تأجيل بناءً على طلب المستلم",
+];
+
+const CACHE_KEY_PREFIX = "batka_driver_cache_";
+
+export function CourierView({ courier: authCourier }: { courier?: StaffAuthPayload | null } = {}) {
+  const courierId = authCourier?.userId || "drv_1";
+
+  const [tab, setTab] = useState<DriverTab>("home");
+  const [dashboard, setDashboard] = useState<DriverDashboardData | null>(null);
+  const [availability, setAvailability] = useState<AvailabilityMode>("AVAILABLE");
+  const [activeParcel, setActiveParcel] = useState<DriverOrder | null>(null);
+
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [queue, setQueue] = useState<OfflineItem[]>([]);
+  const [mapsProvider, setMapsProvider] = useState<MapsProvider>("GOOGLE_MAPS");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  const [walletPeriod, setWalletPeriod] = useState<"TODAY" | "WEEK" | "MONTH">("TODAY");
+  const [historyFilter, setHistoryFilter] = useState<"ALL" | "DELIVERED" | "FAILED">("ALL");
+
+  const [podOpen, setPodOpen] = useState(false);
+  const [podMode, setPodMode] = useState<"OTP" | "PHOTO" | "SIGN">("OTP");
+  const [podOtp, setPodOtp] = useState("");
+  const [podFileName, setPodFileName] = useState("");
+
+  const [failOpen, setFailOpen] = useState(false);
+  const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
+
+  const { showDialog, showToast } = useNotify();
+  const [maintText, setMaintText] = useState("");
+  const [leaveText, setLeaveText] = useState("");
+
+  async function loadDashboard() {
+    if (offlineMode) {
+      try {
+        const cached = window.localStorage.getItem(`${CACHE_KEY_PREFIX}${courierId}`);
+        if (cached) {
+          setDashboard(JSON.parse(cached) as DriverDashboardData);
+        }
+      } catch {
+        // Ignore cache read error
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/courier/dashboard?courierId=${encodeURIComponent(courierId)}`);
+      const data = await res.json();
+      if (data.ok) {
+        const next: DriverDashboardData = {
+          courier: data.courier,
+          activeOrders: data.activeOrders ?? [],
+          availableOrders: data.availableOrders ?? [],
+          historyOrders: data.historyOrders ?? [],
+          wallet: data.wallet,
+        };
+        setDashboard(next);
+        setAvailability(data.courier.isAvailable ? "AVAILABLE" : "BUSY");
+        try {
+          window.localStorage.setItem(`${CACHE_KEY_PREFIX}${courierId}`, JSON.stringify(next));
+        } catch {
+          // Ignore quota error
+        }
+        if (activeParcel) {
+          const updated = next.activeOrders.find((o) => o.orderId === activeParcel.orderId) ?? null;
+          setActiveParcel(updated);
+        }
+      }
+    } catch {
+      const cached = window.localStorage.getItem(`${CACHE_KEY_PREFIX}${courierId}`);
+      if (cached) {
+        setDashboard(JSON.parse(cached) as DriverDashboardData);
+        showToast("تعذر الاتصال — يتم عرض البيانات المحفوظة مؤقتاً", "warning");
+      }
+    }
+  }
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [courierId]);
+
+  const { permission: pushPermission, requestPushPermission } = useRealtimeNotifications(
+    "courier",
+    courierId,
+    (ev) => {
+      showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
+      void loadDashboard();
+    },
+  );
+
+  function openMap(address: AddressInfo) {
+    const query = encodeURIComponent(
+      `${address.area || "Gaza"} ${address.details || ""} Gaza Strip`,
+    );
+    const url =
+      mapsProvider === "GOOGLE_MAPS"
+        ? `https://www.google.com/maps/search/?api=1&query=${query}`
+        : `https://omaps.app/search?query=${query}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleAvailabilityChange(mode: AvailabilityMode) {
+    setAvailability(mode);
+    if (offlineMode) return;
+    await fetch("/api/courier/availability", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ courierId, isAvailable: mode === "AVAILABLE" }),
+    });
+    showToast(
+      mode === "AVAILABLE"
+        ? "الحالة الآن: متاح لاستقبال الطرود"
+        : mode === "BUSY"
+          ? "الحالة الآن: مشغول"
+          : "الحالة الآن: غير متاح",
+      "info",
+    );
+  }
+
+  async function handleAcceptOrder(orderId: string) {
+    const res = await fetch("/api/courier/accept", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ courierId, orderId }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showDialog({
+        kind: "error",
+        title: "تعذر قبول الطلب",
+        message: data.messageAr ?? "حدث خطأ أثناء قبول الطرد.",
+      });
+      return;
+    }
+    showDialog({
+      kind: "success",
+      title: "تم قبول الطرد بنجاح",
+      message: "تمت إضافة الطرد إلى قائمة مهامك النشطة.",
+    });
+    await loadDashboard();
+    setTab("home");
+  }
+
+  async function handleLifecycleStep(
+    orderId: string,
+    targetStatus: OfflineItem["targetStatus"],
+  ) {
+    const item: OfflineItem = {
+      idempotencyKey: `idem_${orderId}_${targetStatus}_${Date.now()}`,
+      orderId,
+      targetStatus,
+      clientTimestamp: new Date().toISOString(),
+    };
+
+    if (offlineMode) {
+      setQueue((prev) => [...prev, item]);
+      showToast(`تم حفظ التحديث محلياً (${STATUS_LABELS[targetStatus]?.label}) بانتظار عودة الاتصال`, "warning");
+      return;
+    }
+
+    const res = await fetch("/api/courier/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ courierId, mutations: [item] }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      if (targetStatus === "DELIVERED") {
+        setPodOpen(false);
+        setActiveParcel(null);
+        showDialog({
+          kind: "success",
+          title: "تم تسليم الطرد بنجاح",
+          message: "تم توثيق التسليم وإضافته إلى سجل التوصيلات المكتملة.",
+        });
+      } else {
+        showToast(`تم تحديث حالة الطرد: ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}`, "success");
+      }
+      await loadDashboard();
+    }
+  }
+
+  async function handleSyncQueue() {
+    if (queue.length === 0) return;
+    const res = await fetch("/api/courier/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ courierId, mutations: queue }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setQueue([]);
+      showDialog({
+        kind: "success",
+        title: "تمت المزامنة بنجاح",
+        message: `تمت مزامنة ${data.outcomes.length} تحديثات محفوظة مع الخادم.`,
+      });
+      await loadDashboard();
+    }
+  }
+
+  async function handleConfirmPod() {
+    if (!activeParcel) return;
+    if (podMode === "OTP" && podOtp.trim().length < 4) {
+      showDialog({
+        kind: "warning",
+        title: "رمز التأكيد مطلوب",
+        message: "يرجى إدخال رمز التأكيد (4 أرقام) من المستلم لإتمام التسليم.",
+      });
+      return;
+    }
+    if (podMode === "PHOTO" && !podFileName) {
+      showDialog({
+        kind: "warning",
+        title: "إثبات التسليم مطلوب",
+        message: "يرجى إرفاق صورة إثبات التسليم قبل التأكيد.",
+      });
+      return;
+    }
+    await handleLifecycleStep(activeParcel.orderId, "DELIVERED");
+    setPodOtp("");
+    setPodFileName("");
+  }
+
+  async function handleConfirmFail() {
+    if (!activeParcel) return;
+    const tn = activeParcel.trackingNumber;
+    const res = await fetch("/api/courier/fail", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        courierId,
+        orderId: activeParcel.orderId,
+        reason: failReason,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setFailOpen(false);
+      setActiveParcel(null);
+      showDialog({
+        kind: "warning",
+        title: "تم تسجيل تعذر التسليم",
+        message: `تم تحويل الطرد إلى مرتجع للمُرسِل (${failReason}).`,
+        referenceLabel: "رقم التتبع",
+        referenceValue: tn,
+      });
+      await loadDashboard();
+    }
+  }
+
+  async function handleRespondAssignment(
+    orderId: string,
+    decision: "ACCEPTED" | "REJECTED",
+  ) {
+    const res = await fetch("/api/courier/respond", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ courierId, orderId, decision }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      showDialog({
+        kind: decision === "ACCEPTED" ? "success" : "info",
+        title: decision === "ACCEPTED" ? "تم قبول المهمة" : "تم رفض المهمة",
+        message: data.messageAr,
+      });
+      if (decision === "REJECTED") {
+        setActiveParcel(null);
+      }
+      await loadDashboard();
+    }
+  }
+
+  const profile = dashboard?.courier;
+  const activeOrders = dashboard?.activeOrders ?? [];
+  const primaryActive = activeOrders[0] ?? null;
+  const availableOrders = dashboard?.availableOrders ?? [];
+  const historyOrders = dashboard?.historyOrders ?? [];
+  const wallet = dashboard?.wallet ?? {
+    earningsBalance: 0,
+    codCustody: 0,
+    todayEarnings: 0,
+    todayDeliveredCount: 0,
+  };
+
+  const filteredHistory = historyOrders.filter((o) => {
+    if (historyFilter === "DELIVERED") return o.status === "DELIVERED";
+    if (historyFilter === "FAILED") return o.status === "DELIVERY_FAILED" || o.status === "CANCELLED";
+    return true;
+  });
+
+  const periodOrders = historyOrders.filter((o) => {
+    if (o.status !== "DELIVERED") return false;
+    const dt = new Date(o.createdAt).getTime();
+    const now = Date.now();
+    if (walletPeriod === "TODAY") return now - dt <= 86_400_000;
+    if (walletPeriod === "WEEK") return now - dt <= 7 * 86_400_000;
+    return now - dt <= 30 * 86_400_000;
+  });
+  const periodEarnings = periodOrders.reduce((s, o) => s + o.driverFee, 0);
+  const periodAvg = periodOrders.length > 0 ? Math.round((periodEarnings / periodOrders.length) * 10) / 10 : 0;
+
+  return (
+    <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: primaryActive ? 20 : 12 }}>
+      <Container maxWidth="xs" sx={{ pt: 2, px: 2 }}>
+        {queue.length > 0 && !offlineMode && (
+          <Button
+            fullWidth
+            variant="contained"
+            color="warning"
+            onClick={() => void handleSyncQueue()}
+            sx={{ mb: 2, borderRadius: 2, py: 1.25, fontWeight: 800 }}
+          >
+            مزامنة {queue.length} عمليات محفوظة دون اتصال
+          </Button>
+        )}
+
+        {/* TAB 1: HOME */}
+        {tab === "home" && (
+          <Stack spacing={2}>
+            {/* Driver Header Card */}
+            <Card sx={{ borderRadius: 2.5, bgcolor: "#1D41A1", color: "#FFFFFF", border: "none" }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Avatar sx={{ width: 48, height: 48, bgcolor: "#FFFFFF", color: "#1D41A1", fontWeight: 800 }}>
+                      {profile?.name?.slice(0, 2) || "ك"}
+                    </Avatar>
+                    <Box>
+                      <Typography variant="subtitle1" fontWeight={800}>
+                        {profile?.name || "كابتن التوصيل"}
+                      </Typography>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <StarIcon sx={{ fontSize: 16, color: "#FFC700" }} />
+                        <Typography variant="caption" fontWeight={700}>
+                          {profile?.rating ?? 4.9} · {profile?.completedCount ?? 0} توصيلة مكتملة
+                        </Typography>
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Stack>
+
+                <Stack direction="row" spacing={1}>
+                  {[
+                    { id: "AVAILABLE" as const, label: "متاح" },
+                    { id: "BUSY" as const, label: "مشغول" },
+                    { id: "OFFLINE" as const, label: "غير متاح" },
+                  ].map((mode) => (
+                    <Button
+                      key={mode.id}
+                      fullWidth
+                      size="small"
+                      onClick={() => void handleAvailabilityChange(mode.id)}
+                      sx={{
+                        borderRadius: 999,
+                        fontWeight: 700,
+                        bgcolor: availability === mode.id ? "#FFFFFF" : "rgba(255,255,255,0.16)",
+                        color: availability === mode.id ? "#1D41A1" : "#FFFFFF",
+                        "&:hover": {
+                          bgcolor: availability === mode.id ? "#F8FAFC" : "rgba(255,255,255,0.24)",
+                        },
+                      }}
+                    >
+                      {mode.label}
+                    </Button>
+                  ))}
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Quick Today Summary */}
+            <KpiGrid columns={{ xs: 2 }}>
+              <KpiStatCard
+                compact
+                title="أرباح اليوم"
+                value={wallet.todayEarnings}
+                unit="₪"
+                valueColor="primary.main"
+                icon={<WalletIcon color="primary" fontSize="small" />}
+              />
+              <KpiStatCard
+                compact
+                title="طرود اليوم المكتملة"
+                value={wallet.todayDeliveredCount}
+                icon={<CheckIcon color="success" fontSize="small" />}
+              />
+            </KpiGrid>
+
+            {/* Pending Assigned Orders Awaiting Driver Acceptance */}
+            {activeOrders.filter((o) => o.courierAccept === "PENDING").length > 0 && (
+              <Stack spacing={1.5}>
+                <Typography variant="subtitle1" fontWeight={800} color="primary">
+                  طلبات موجهة إليك بانتظار موافقتك ({activeOrders.filter((o) => o.courierAccept === "PENDING").length})
+                </Typography>
+                {activeOrders
+                  .filter((o) => o.courierAccept === "PENDING")
+                  .map((ord) => (
+                    <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2.5, borderColor: "warning.main" }}>
+                      <CardContent sx={{ p: 2 }}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                          <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                          <Chip
+                            size="small"
+                            color="primary"
+                            label={`أجرتك: ${ord.driverFee} ₪`}
+                            sx={{ fontWeight: 800 }}
+                          />
+                        </Stack>
+
+                        <Box sx={{ p: 1.25, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0", mb: 1.25 }}>
+                          <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
+                            الغرض: {ord.parcelBrief}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            نوع الخدمة: {ord.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي"}
+                            {ord.codAmount > 0 ? ` · تحصيل نقدي: ${ord.codAmount} ₪` : " · مدفوع مسبقاً"}
+                          </Typography>
+                        </Box>
+
+                        <Stack spacing={0.75} sx={{ mb: 1.5 }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center">
+                            <Box>
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                <strong>طالب الطلب / الاستلام:</strong> {ord.sender.name} ({ord.sender.phone})
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {ord.sender.address?.area} {ord.sender.address?.details ? `— ${ord.sender.address.details}` : ""}
+                              </Typography>
+                            </Box>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<CallIcon />}
+                              href={`tel:${ord.sender.phone}`}
+                            >
+                              اتصال
+                            </Button>
+                          </Stack>
+                          <Divider />
+                          <Box>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              <strong>المستلم / التسليم:</strong> {ord.recipient.name} ({ord.recipient.phone})
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {ord.recipient.address?.area} {ord.recipient.address?.details ? `— ${ord.recipient.address.details}` : ""}
+                            </Typography>
+                          </Box>
+                        </Stack>
+
+                        <Stack direction="row" spacing={1}>
+                          <Button
+                            fullWidth
+                            variant="contained"
+                            color="primary"
+                            onClick={() => void handleRespondAssignment(ord.orderId, "ACCEPTED")}
+                            sx={{ fontWeight: 800 }}
+                          >
+                            قبول الطلب وبدء التوصيل
+                          </Button>
+                          <Button
+                            variant="outlined"
+                            color="error"
+                            onClick={() => void handleRespondAssignment(ord.orderId, "REJECTED")}
+                            sx={{ fontWeight: 700 }}
+                          >
+                            رفض
+                          </Button>
+                        </Stack>
+                      </CardContent>
+                    </Card>
+                  ))}
+              </Stack>
+            )}
+
+            {/* Current Active Parcel Card */}
+            {primaryActive ? (
+              <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "primary.main" }}>
+                <CardContent sx={{ p: 2.25 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <Typography fontWeight={800}>{primaryActive.trackingNumber}</Typography>
+                    <Chip
+                      size="small"
+                      label={STATUS_LABELS[primaryActive.status]?.label ?? primaryActive.status}
+                      color={STATUS_LABELS[primaryActive.status]?.color ?? "primary"}
+                    />
+                  </Stack>
+                  <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
+                    {primaryActive.sender.address?.area || "الاستلام"} ←{" "}
+                    {primaryActive.recipient.address?.area || "التسليم"}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    طالب الطلب: <strong>{primaryActive.sender.name}</strong> ({primaryActive.sender.phone})
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                    {primaryActive.parcelBrief} · أجرتك: <strong>{primaryActive.driverFee} ₪</strong>
+                  </Typography>
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="contained"
+                    onClick={() => setActiveParcel(primaryActive)}
+                    sx={{ borderRadius: 2, py: 1.25, fontWeight: 800 }}
+                  >
+                    الدخول لتفاصيل الطرد النشط
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 2.5, textAlign: "center" }}>
+                  <ParcelIcon color="primary" sx={{ fontSize: 36, mb: 1 }} />
+                  <Typography fontWeight={800} gutterBottom>
+                    لا يوجد طرد نشط حالياً
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    تصفح الطلبات المتاحة لقبول طرد جديد والبدء بالتوصيل.
+                  </Typography>
+                  <Button
+                    fullWidth
+                    variant="contained"
+                    onClick={() => setTab("available")}
+                    sx={{ borderRadius: 2, fontWeight: 700 }}
+                  >
+                    عرض الطلبات المتاحة ({availableOrders.length})
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+          </Stack>
+        )}
+
+        {/* TAB 2: AVAILABLE PARCELS */}
+        {tab === "available" && (
+          <Stack spacing={2}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="h6" fontWeight={800}>
+                الطرود المتاحة للقبول
+              </Typography>
+              <Chip
+                size="small"
+                icon={<CarIcon fontSize="small" />}
+                label={VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"}
+                variant="outlined"
+              />
+            </Stack>
+
+            {availableOrders.map((ord) => (
+              <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 2.25 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                    <Typography fontWeight={800} color="primary">
+                      {ord.driverFee} ₪
+                    </Typography>
+                  </Stack>
+
+                  <Typography variant="body2" fontWeight={700} sx={{ mb: 0.75 }}>
+                    {ord.sender.address?.area || "غزة"} ← {ord.recipient.address?.area || "غزة"}
+                  </Typography>
+
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.75 }}>
+                    <Chip size="small" label={ord.parcelBrief} variant="outlined" />
+                    {ord.codAmount > 0 ? (
+                      <Chip size="small" label={`تحصيل COD: ${ord.codAmount} ₪`} color="warning" />
+                    ) : (
+                      <Chip size="small" label="مدفوع مسبقاً" color="success" variant="outlined" />
+                    )}
+                  </Stack>
+
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="contained"
+                    onClick={() => void handleAcceptOrder(ord.orderId)}
+                    sx={{ borderRadius: 2, py: 1.25, fontWeight: 800 }}
+                  >
+                    قبول الطلب
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+
+            {availableOrders.length === 0 && (
+              <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 3, textAlign: "center" }}>
+                  <Typography color="text.secondary">
+                    لا توجد طرود متاحة في منطقتك حالياً.
+                  </Typography>
+                </CardContent>
+              </Card>
+            )}
+          </Stack>
+        )}
+
+        {/* TAB 3: WALLET */}
+        {tab === "wallet" && (
+          <Stack spacing={2}>
+            <Typography variant="h6" fontWeight={800}>
+              أرباحي والمحفظة
+            </Typography>
+
+            <Card sx={{ borderRadius: 2.5, bgcolor: "#1D41A1", color: "#FFFFFF", border: "none" }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Typography variant="caption" sx={{ opacity: 0.9 }}>
+                  رصيد أرباح السائق (مستحقاتك الصافية)
+                </Typography>
+                <Typography variant="h4" fontWeight={800} sx={{ my: 0.75 }}>
+                  {wallet.earningsBalance} ₪
+                </Typography>
+                <Button
+                  fullWidth
+                  variant="contained"
+                  onClick={() => {
+                    void (async () => {
+                      const res = await fetch("/api/courier/payout", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ courierId, amount: wallet.earningsBalance }),
+                      });
+                      const d = await res.json();
+                      showDialog({
+                        kind: d.ok ? "success" : "error",
+                        title: d.ok ? "تم إرسال طلب الصرف" : "تعذر إرسال الطلب",
+                        message: d.messageAr ?? "تم إرسال طلب صرف الأرباح للإدارة",
+                      });
+                    })();
+                  }}
+                  sx={{
+                    bgcolor: "#FFFFFF",
+                    color: "#1D41A1",
+                    fontWeight: 800,
+                    borderRadius: 2,
+                    "&:hover": { bgcolor: "#F8FAFC" },
+                  }}
+                >
+                  طلب صرف الأرباح
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#F59E0B" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                      العهدة النقدية (COD) المطلوب توريدها للشركة
+                    </Typography>
+                    <Typography variant="h5" fontWeight={800} color="warning.main">
+                      {wallet.codCustody} ₪
+                    </Typography>
+                  </Box>
+                  <WarningIcon color="warning" />
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Stack direction="row" spacing={1}>
+              {[
+                { id: "TODAY" as const, label: "اليوم" },
+                { id: "WEEK" as const, label: "الأسبوع" },
+                { id: "MONTH" as const, label: "الشهر" },
+              ].map((p) => (
+                <Chip
+                  key={p.id}
+                  label={p.label}
+                  clickable
+                  onClick={() => setWalletPeriod(p.id)}
+                  color={walletPeriod === p.id ? "primary" : "default"}
+                  variant={walletPeriod === p.id ? "filled" : "outlined"}
+                  sx={{ flex: 1, fontWeight: 700 }}
+                />
+              ))}
+            </Stack>
+
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
+                  <Typography variant="body2" color="text.secondary">إجمالي الأرباح</Typography>
+                  <Typography fontWeight={800}>{periodEarnings} ₪</Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
+                  <Typography variant="body2" color="text.secondary">عدد الطرود</Typography>
+                  <Typography fontWeight={800}>{periodOrders.length}</Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">متوسط الأجر للطلب</Typography>
+                  <Typography fontWeight={800}>{periodAvg} ₪</Typography>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Stack>
+        )}
+
+        {/* TAB 4: HISTORY */}
+        {tab === "history" && (
+          <Stack spacing={2}>
+            <Typography variant="h6" fontWeight={800}>
+              سجل التوصيلات
+            </Typography>
+
+            <Stack direction="row" spacing={1}>
+              {[
+                { id: "ALL" as const, label: "الكل" },
+                { id: "DELIVERED" as const, label: "تم تسليمها" },
+                { id: "FAILED" as const, label: "مرتجعة وملغاة" },
+              ].map((f) => (
+                <Chip
+                  key={f.id}
+                  label={f.label}
+                  clickable
+                  onClick={() => setHistoryFilter(f.id)}
+                  color={historyFilter === f.id ? "primary" : "default"}
+                  variant={historyFilter === f.id ? "filled" : "outlined"}
+                  sx={{ fontWeight: 700 }}
+                />
+              ))}
+            </Stack>
+
+            {filteredHistory.map((ord) => (
+              <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 2 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                    <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                    <Chip
+                      size="small"
+                      label={STATUS_LABELS[ord.status]?.label ?? ord.status}
+                      color={STATUS_LABELS[ord.status]?.color ?? "default"}
+                    />
+                  </Stack>
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>
+                    {ord.sender.address?.area || "غزة"} ← {ord.recipient.address?.area || "غزة"}
+                  </Typography>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Typography variant="caption" color="text.secondary">
+                      {new Date(ord.createdAt).toLocaleString("ar-EG")}
+                    </Typography>
+                    <Typography fontWeight={800} color="primary">
+                      {ord.driverFee} ₪
+                    </Typography>
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+
+            {filteredHistory.length === 0 && (
+              <Typography variant="body2" color="text.secondary" align="center" sx={{ py: 4 }}>
+                لا توجد طلبات سابقة ضمن هذا الفلتر.
+              </Typography>
+            )}
+          </Stack>
+        )}
+
+        {/* TAB 5: PROFILE & SETTINGS */}
+        {tab === "profile" && (
+          <Stack spacing={2}>
+            <Typography variant="h6" fontWeight={800}>
+              حسابي والإعدادات الميدانية
+            </Typography>
+
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Typography fontWeight={800} gutterBottom>
+                  بيانات السائق والمركبة
+                </Typography>
+                <Typography variant="body2">الاسم: {profile?.name || "—"}</Typography>
+                <Typography variant="body2">الهاتف: {profile?.phone || "—"}</Typography>
+                <Typography variant="body2">منطقة العمل: {profile?.zone || "غزة"}</Typography>
+                <Typography variant="body2">
+                  المركبة: {VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"} · لوحة:{" "}
+                  {profile?.plateNumber || "G-4028-PS"}
+                </Typography>
+              </CardContent>
+            </Card>
+
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Stack spacing={2}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>تطبيق الخرائط المفضل</InputLabel>
+                    <Select
+                      label="تطبيق الخرائط المفضل"
+                      value={mapsProvider}
+                      onChange={(e) => setMapsProvider(e.target.value as MapsProvider)}
+                    >
+                      <MenuItem value="GOOGLE_MAPS">Google Maps</MenuItem>
+                      <MenuItem value="ORGANIC_MAPS">Organic Maps</MenuItem>
+                    </Select>
+                  </FormControl>
+
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <SoundIcon color="primary" fontSize="small" />
+                      <Typography variant="body2" fontWeight={700}>
+                        إشعارات الجهاز الفورية (PWA Push)
+                      </Typography>
+                    </Stack>
+                    <Button
+                      size="small"
+                      variant={pushPermission === "granted" ? "contained" : "outlined"}
+                      onClick={() => void requestPushPermission()}
+                    >
+                      {pushPermission === "granted" ? "مفعّلة" : "تفعيل"}
+                    </Button>
+                  </Stack>
+
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <SoundIcon color="primary" fontSize="small" />
+                      <Typography variant="body2" fontWeight={700}>
+                        صوت إشعار الطلب الجديد
+                      </Typography>
+                    </Stack>
+                    <Switch
+                      checked={soundEnabled}
+                      onChange={(e) => setSoundEnabled(e.target.checked)}
+                    />
+                  </Stack>
+
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <OfflineIcon color="warning" fontSize="small" />
+                      <Typography variant="body2" fontWeight={700}>
+                        وضع عدم الاتصال (Offline Mode)
+                      </Typography>
+                    </Stack>
+                    <Switch
+                      checked={offlineMode}
+                      onChange={(e) => setOfflineMode(e.target.checked)}
+                    />
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Stack spacing={1.25}>
+                  <Typography fontWeight={800}>بلاغات الصيانة والإجازة</Typography>
+                  <Stack direction="row" spacing={1}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      placeholder="وصف عطل المركبة..."
+                      value={maintText}
+                      onChange={(e) => setMaintText(e.target.value)}
+                    />
+                    <Button
+                      variant="outlined"
+                      startIcon={<MaintIcon />}
+                      onClick={() => {
+                        if (!maintText.trim()) return;
+                        void (async () => {
+                          const r = await fetch("/api/courier/maintenance", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ courierId, description: maintText }),
+                          });
+                          const d = await r.json();
+                          if (d.ok) {
+                            setMaintText("");
+                            showDialog({
+                              kind: "success",
+                              title: "تم إرسال البلاغ",
+                              message: "تم إرسال بلاغ الصيانة إلى فريق الإدارة بنجاح.",
+                            });
+                          }
+                        })();
+                      }}
+                    >
+                      صيانة
+                    </Button>
+                  </Stack>
+                  <Stack direction="row" spacing={1}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      placeholder="طلب إجازة أو تغيير دوام..."
+                      value={leaveText}
+                      onChange={(e) => setLeaveText(e.target.value)}
+                    />
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        if (!leaveText.trim()) return;
+                        void (async () => {
+                          const r = await fetch("/api/courier/leave", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ courierId, requestType: "LEAVE", details: leaveText }),
+                          });
+                          const d = await r.json();
+                          if (d.ok) {
+                            setLeaveText("");
+                            showDialog({
+                              kind: "success",
+                              title: "تم إرسال الطلب",
+                              message: "تم إرسال طلب الإجازة / تعديل الدوام إلى الإدارة بنجاح.",
+                            });
+                          }
+                        })();
+                      }}
+                    >
+                      إرسال
+                    </Button>
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Button
+              fullWidth
+              variant="outlined"
+              startIcon={<SupportIcon />}
+              href="tel:0599000000"
+              sx={{ borderRadius: 2, py: 1.25, fontWeight: 700 }}
+            >
+              التواصل مع الدعم الفني للعمليات
+            </Button>
+
+            <Button
+              fullWidth
+              variant="outlined"
+              color="error"
+              startIcon={<LogoutIcon />}
+              href="/login/courier"
+              sx={{ borderRadius: 2, py: 1.25, fontWeight: 700 }}
+            >
+              تسجيل الخروج
+            </Button>
+          </Stack>
+        )}
+      </Container>
+
+      {/* Floating Active Order Bar (above Bottom Navigation) */}
+      {primaryActive && !activeParcel && (
+        <Paper
+          elevation={6}
+          onClick={() => setActiveParcel(primaryActive)}
+          sx={{
+            position: "fixed",
+            bottom: 92,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: "min(416px, calc(100% - 24px))",
+            bgcolor: "#1D41A1",
+            color: "#FFFFFF",
+            borderRadius: 2,
+            px: 2,
+            py: 1.25,
+            cursor: "pointer",
+            zIndex: 29,
+          }}
+        >
+          <Stack direction="row" justifyContent="space-between" alignItems="center">
+            <Box>
+              <Typography variant="caption" fontWeight={800} sx={{ color: "#FFC700", display: "block" }}>
+                طرد نشط · {primaryActive.trackingNumber}
+              </Typography>
+              <Typography variant="body2" fontWeight={700}>
+                {primaryActive.sender.address?.area || "الاستلام"} ←{" "}
+                {primaryActive.recipient.address?.area || "التسليم"}
+              </Typography>
+            </Box>
+            <Box sx={{ textAlign: "left" }}>
+              <Typography variant="subtitle2" fontWeight={800}>
+                {primaryActive.driverFee} ₪
+              </Typography>
+              <Typography variant="caption" sx={{ opacity: 0.9 }}>
+                {primaryActive.codAmount > 0 ? `COD ${primaryActive.codAmount}₪` : "مدفوع"}
+              </Typography>
+            </Box>
+          </Stack>
+        </Paper>
+      )}
+
+      {/* Floating Pill 5-Tab Bottom Navigation */}
+      <Paper
+        elevation={0}
+        sx={{
+          position: "fixed",
+          bottom: 14,
+          left: "50%",
+          transform: "translateX(-50%)",
+          width: "min(416px, calc(100% - 24px))",
+          borderRadius: 999,
+          bgcolor: "#FFFFFF",
+          border: "1px solid #E2E8F0",
+          boxShadow: "0 10px 28px rgba(15, 23, 42, 0.12)",
+          px: 1,
+          py: 0.75,
+          display: "grid",
+          gridTemplateColumns: "repeat(5, 1fr)",
+          zIndex: 30,
+        }}
+      >
+        {[
+          { key: "home" as const, label: "الرئيسية", icon: <HomeIcon fontSize="small" /> },
+          { key: "available" as const, label: "المتاحة", icon: <DeliveryIcon fontSize="small" /> },
+          { key: "wallet" as const, label: "أرباحي", icon: <WalletIcon fontSize="small" /> },
+          { key: "history" as const, label: "السجل", icon: <HistoryIcon fontSize="small" /> },
+          { key: "profile" as const, label: "حسابي", icon: <ProfileIcon fontSize="small" /> },
+        ].map((item) => {
+          const active = tab === item.key;
+          return (
+            <Box
+              key={item.key}
+              onClick={() => setTab(item.key)}
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                cursor: "pointer",
+              }}
+            >
+              <Box
+                sx={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  bgcolor: active ? "primary.main" : "transparent",
+                  color: active ? "#FFFFFF" : "#334155",
+                  transition: "all 0.2s ease",
+                }}
+              >
+                {item.icon}
+              </Box>
+              <Typography
+                variant="caption"
+                fontWeight={active ? 800 : 600}
+                sx={{ fontSize: "0.7rem", mt: 0.25, color: active ? "#0F172A" : "#334155" }}
+              >
+                {item.label}
+              </Typography>
+            </Box>
+          );
+        })}
+      </Paper>
+
+      {/* Active Parcel Flow Drawer */}
+      <Drawer
+        anchor="bottom"
+        open={Boolean(activeParcel)}
+        onClose={() => setActiveParcel(null)}
+        PaperProps={{
+          sx: {
+            maxWidth: 440,
+            mx: "auto",
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            maxHeight: "92vh",
+            p: 2.5,
+          },
+        }}
+      >
+        {activeParcel && (
+          <Stack spacing={2}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Stack direction="row" spacing={1} alignItems="center">
+                <IconButton size="small" onClick={() => setActiveParcel(null)}>
+                  <ArrowBackIcon />
+                </IconButton>
+                <Typography variant="h6" fontWeight={800}>
+                  {activeParcel.trackingNumber}
+                </Typography>
+              </Stack>
+              <Chip
+                size="small"
+                label={STATUS_LABELS[activeParcel.status]?.label ?? activeParcel.status}
+                color={STATUS_LABELS[activeParcel.status]?.color ?? "primary"}
+              />
+            </Stack>
+
+            {/* Parcel Info */}
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  معلومات الطرد
+                </Typography>
+                <Typography variant="body2" fontWeight={700}>
+                  {activeParcel.parcelBrief}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  نوع الخدمة: {activeParcel.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي"}
+                </Typography>
+              </CardContent>
+            </Card>
+
+            {/* Pickup Point */}
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+                  <LocationIcon color="primary" fontSize="small" />
+                  <Typography variant="subtitle2" fontWeight={800}>
+                    نقطة الاستلام (المُرسِل)
+                  </Typography>
+                </Stack>
+                <Typography variant="body2" fontWeight={700}>
+                  {activeParcel.sender.name} — {activeParcel.sender.phone}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                  {activeParcel.sender.address?.area} · {activeParcel.sender.address?.details}
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CallIcon />}
+                    href={`tel:${activeParcel.sender.phone}`}
+                  >
+                    اتصال
+                  </Button>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<MapIcon />}
+                    onClick={() => openMap(activeParcel.sender.address)}
+                  >
+                    فتح الخريطة
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Delivery Point */}
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+                  <LocationIcon color="warning" fontSize="small" />
+                  <Typography variant="subtitle2" fontWeight={800}>
+                    نقطة التسليم (المستلِم)
+                  </Typography>
+                </Stack>
+                <Typography variant="body2" fontWeight={700}>
+                  {activeParcel.recipient.name} — {activeParcel.recipient.phone}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                  {activeParcel.recipient.address?.area} · {activeParcel.recipient.address?.details}
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CallIcon />}
+                    href={`tel:${activeParcel.recipient.phone}`}
+                  >
+                    اتصال
+                  </Button>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<MapIcon />}
+                    onClick={() => openMap(activeParcel.recipient.address)}
+                  >
+                    فتح الخريطة
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Financial & COD */}
+            <Card variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  التفاصيل المالية والتحصيل (COD)
+                </Typography>
+                <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                  <Typography variant="body2">أجرتك المحددة للتوصيل</Typography>
+                  <Typography fontWeight={800} color="primary">{activeParcel.driverFee} ₪</Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  جهة الدفع: {FEE_PAYER_LABELS[activeParcel.feePayer] ?? activeParcel.feePayer}
+                </Typography>
+                <Divider sx={{ my: 1 }} />
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography fontWeight={800}>المطلوب تحصيله نقداً (COD)</Typography>
+                  <Typography variant="h6" fontWeight={800} color={activeParcel.codAmount > 0 ? "warning.main" : "success.main"}>
+                    {activeParcel.codAmount} ₪
+                  </Typography>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Sequential Lifecycle Buttons */}
+            <Stack spacing={1.25}>
+              {activeParcel.courierAccept === "PENDING" ? (
+                <>
+                  <Alert severity="info" sx={{ borderRadius: 2 }}>
+                    تم إسناد هذا الطرد إليك من العمليات — يرجى القبول لبدء مراحل التوصيل أو الاعتذار ليتم إسناده لسائق آخر.
+                  </Alert>
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="contained"
+                    color="primary"
+                    onClick={() => void handleRespondAssignment(activeParcel.orderId, "ACCEPTED")}
+                    sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                  >
+                    قبول الطلب وبدء التوصيل
+                  </Button>
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="outlined"
+                    color="error"
+                    onClick={() => void handleRespondAssignment(activeParcel.orderId, "REJECTED")}
+                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
+                  >
+                    رفض / اعتذار عن الطلب
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {activeParcel.status === "COURIER_ASSIGNED" && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      1. تم الاستلام من المُرسِل
+                    </Button>
+                  )}
+                  {activeParcel.status === "PARCEL_PICKED_UP" && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "OUT_FOR_DELIVERY")}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      2. في الطريق للتسليم
+                    </Button>
+                  )}
+                  {activeParcel.status === "OUT_FOR_DELIVERY" && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      color="success"
+                      startIcon={<CheckIcon />}
+                      onClick={() => setPodOpen(true)}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      3. تم التسليم (إثبات التسليم POD)
+                    </Button>
+                  )}
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    color="error"
+                    startIcon={<FailIcon />}
+                    onClick={() => setFailOpen(true)}
+                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
+                  >
+                    تعذر التسليم (مرتجع للمُرسِل)
+                  </Button>
+                </>
+              )}
+            </Stack>
+          </Stack>
+        )}
+      </Drawer>
+
+      {/* Proof of Delivery (POD) Dialog */}
+      <Dialog open={podOpen} onClose={() => setPodOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>إثبات التسليم (POD)</DialogTitle>
+        <DialogContent>
+          <Stack direction="row" spacing={1} sx={{ mb: 2, mt: 0.5 }}>
+            <Chip
+              label="كود OTP"
+              clickable
+              color={podMode === "OTP" ? "primary" : "default"}
+              onClick={() => setPodMode("OTP")}
+            />
+            <Chip
+              icon={<CameraIcon fontSize="small" />}
+              label="صورة الطرد"
+              clickable
+              color={podMode === "PHOTO" ? "primary" : "default"}
+              onClick={() => setPodMode("PHOTO")}
+            />
+            <Chip
+              icon={<SignatureIcon fontSize="small" />}
+              label="توقيع إلكتروني"
+              clickable
+              color={podMode === "SIGN" ? "primary" : "default"}
+              onClick={() => setPodMode("SIGN")}
+            />
+          </Stack>
+
+          {podMode === "OTP" && (
+            <TextField
+              fullWidth
+              label="كود التأكيد من المستلم (4 أرقام)"
+              placeholder="1234"
+              value={podOtp}
+              onChange={(e) => setPodOtp(e.target.value)}
+              inputProps={{ dir: "ltr", maxLength: 6 }}
+            />
+          )}
+
+          {podMode === "PHOTO" && (
+            <Button component="label" fullWidth variant="outlined" startIcon={<CameraIcon />}>
+              {podFileName ? `تم إرفاق: ${podFileName}` : "التقاط / اختيار صورة الطرد"}
+              <input
+                type="file"
+                hidden
+                accept="image/*"
+                onChange={(e) => setPodFileName(e.target.files?.[0]?.name || "")}
+              />
+            </Button>
+          )}
+
+          {podMode === "SIGN" && (
+            <Alert severity="info" sx={{ borderRadius: 2 }}>
+              بالضغط على تأكيد، يقرّ المستلم باستلام الطرد بحالة سليمة إلكترونياً.
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setPodOpen(false)}>إلغاء</Button>
+          <Button variant="contained" onClick={() => void handleConfirmPod()}>
+            تأكيد التسليم
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Delivery Failed Reasons Dialog */}
+      <Dialog open={failOpen} onClose={() => setFailOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>سبب تعذر التسليم</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            {FAIL_REASONS.map((reason) => (
+              <Button
+                key={reason}
+                fullWidth
+                variant={failReason === reason ? "contained" : "outlined"}
+                color={failReason === reason ? "error" : "inherit"}
+                onClick={() => setFailReason(reason)}
+                sx={{ justifyContent: "flex-start", py: 1.25 }}
+              >
+                {reason}
+              </Button>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setFailOpen(false)}>رجوع</Button>
+          <Button variant="contained" color="error" onClick={() => void handleConfirmFail()}>
+            تحويل لمرتجع
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}

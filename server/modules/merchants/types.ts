@@ -1,0 +1,76 @@
+import type {
+  Address,
+  ElectronicPaymentMethod,
+  OrderStatus,
+  PaymentReceipt,
+  ServiceType,
+} from "../../shared/types.ts";
+
+export type ReadinessStatus = "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
+
+export type FeePayer = "MERCHANT" | "CUSTOMER" | "SPLIT";
+
+export interface MerchantAgreement {
+  merchantId: string;
+  merchantName: string;
+  baseFee: number;
+  perKmRate: number;
+  expressMultiplier: number;
+  feePayer: FeePayer;
+  isActive: boolean;
+}
+
+export interface B2BParty {
+  name: string;
+  phone: string;
+  address: Address;
+}
+
+export interface B2BOrder {
+  orderId: string;
+  trackingNumber: string;
+  merchantId: string;
+  customer: { name: string; phone: string };
+  recipient: B2BParty;
+  pickupAddress: Address;
+  parcelBrief: string;
+  serviceType: ServiceType;
+  readinessStatus: ReadinessStatus;
+  expectedReadyAt: Date | null;
+  readyConfirmedAt: Date | null;
+  feeAmount: number;
+  feePayer: FeePayer;
+  currency: "ILS";
+  status: OrderStatus;
+  assignedCourier: { name: string; phone: string } | null;
+  receipt: PaymentReceipt | null;
+  createdAt: Date;
+}
+
+/**
+ * Projection exposed to the Merchant Portal (AC 2.4):
+ * current status, readiness, and assigned courier name + phone only (no timeline).
+ */
+export interface MerchantOrderView {
+  orderId: string;
+  trackingNumber: string;
+  status: OrderStatus;
+  readinessStatus: ReadinessStatus;
+  expectedReadyAt: Date | null;
+  feeAmount: number;
+  feePayer: FeePayer;
+  assignedCourier: { name: string; phone: string } | null;
+}
+
+export interface CreateB2BOrderInput {
+  merchantId: string;
+  customer: { name: string; phone: string };
+  recipient: B2BParty;
+  pickupAddress: Address;
+  parcelBrief: string;
+  serviceType: ServiceType;
+  readinessStatus: ReadinessStatus;
+  expectedReadyAt?: Date | null;
+  paymentMethod: ElectronicPaymentMethod;
+  receiptUrl?: string | null;
+}

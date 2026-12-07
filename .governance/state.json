@@ -1,0 +1,181 @@
+{
+  "version": "1.0.0",
+  "specVersion": "1.0.0",
+  "storyHashes": {
+    "1": "ccd36a3896b6b977a8f622d20239796e7f45647e996dc10e1b05c0047c4f402d",
+    "2": "ae1065e609022924809f3bba5a7520b090ae7fb43bdd1ffc07eefd81c2113199",
+    "3": "bcd0e0b819dd169bad0d2e3649f91bb5b0c7f2139b0526eeadc49572fe49b085",
+    "4": "1f225a8e3b9fac181e3a97bfe1e9ebe3607d20c5ff853b9b311b78ce0d20ffce",
+    "5": "ef360833923e1a69956d13560844ac93296a81017f99f6506d2c6202077a090a"
+  },
+  "deprecatedStories": {},
+  "auditLog": [
+    {
+      "index": 0,
+      "timestamp": "2026-11-26T17:36:43.872Z",
+      "action": "APPROVE_SPEC",
+      "author": "Muath R Abu Ouda",
+      "previousHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "details": {
+        "addedStories": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "updatedStories": [],
+        "prunedStories": [],
+        "totalActiveStories": 4,
+        "specHash": "be74fcce54a1c92933531767db158ff2b41b7f62cdd126717c1120e0a7ff3708"
+      },
+      "hash": "acb853186056b1a9ffda0610f123761ac4971dabfacb03dddd8077e4743e07fd"
+    },
+    {
+      "index": 1,
+      "timestamp": "2026-11-26T18:30:41.639Z",
+      "action": "APPROVE_SPEC",
+      "author": "Muath R Abu Ouda",
+      "previousHash": "acb853186056b1a9ffda0610f123761ac4971dabfacb03dddd8077e4743e07fd",
+      "attestation": {
+        "isGit": true,
+        "userName": "Muath R Abu Ouda",
+        "userEmail": "muathrabuouda@hotmail.com",
+        "commitSha": "87a4b1409c771cb6d09a1740c0f10f7dfad3254e",
+        "treeHash": "0000000000000000000000000000000000000000"
+      },
+      "details": {
+        "addedStories": [],
+        "updatedStories": [],
+        "prunedStories": [],
+        "totalActiveStories": 4,
+        "specHash": "be74fcce54a1c92933531767db158ff2b41b7f62cdd126717c1120e0a7ff3708"
+      },
+      "hash": "797f75db84fb5b37b033f7dadeb16a556e4efeb029ed61f84e59bcb161b26d13"
+    },
+    {
+      "index": 2,
+      "timestamp": "2026-11-26T19:39:31.384Z",
+      "action": "APPROVE_SPEC",
+      "author": "Muath R Abu Ouda",
+      "previousHash": "797f75db84fb5b37b033f7dadeb16a556e4efeb029ed61f84e59bcb161b26d13",
+      "attestation": {
+        "isGit": true,
+        "userName": "Muath R Abu Ouda",
+        "userEmail": "muathrabuouda@hotmail.com",
+        "commitSha": "ea7f1d332c8b86b0639079306facd89903d1c0d9",
+        "treeHash": "069f3ed6772b2d265895e450ea0c976bb243a447",
+        "signatureStatus": "N",
+        "signerName": "",
+        "signerKey": ""
+      },
+      "details": {
+        "addedStories": [],
+        "updatedStories": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "prunedStories": [],
+        "totalActiveStories": 4,
+        "specHash": "e336a4d73b8d170425806794677965f09310a17086d20c14ff550c0beb40479f"
+      },
+      "hash": "2fa8d2bfc182f4b3e61e3b386b5f3a110c9b79357dc740ed10e67324c6875f6d"
+    },
+    {
+      "index": 3,
+      "timestamp": "2026-11-26T19:42:08.133Z",
+      "action": "APPROVE_SPEC",
+      "author": "Muath R Abu Ouda",
+      "previousHash": "2fa8d2bfc182f4b3e61e3b386b5f3a110c9b79357dc740ed10e67324c6875f6d",
+      "attestation": {
+        "isGit": true,
+        "userName": "Muath R Abu Ouda",
+        "userEmail": "muathrabuouda@hotmail.com",
+        "commitSha": "65d25165eeabbcffbd9fab05f2d9ff8459c7d837",
+        "treeHash": "bb005339bf51cada2489084f63139b5e6c603591",
+        "signatureStatus": "N",
+        "signerName": "",
+        "signerKey": ""
+      },
+      "details": {
+        "addedStories": [],
+        "updatedStories": [],
+        "prunedStories": [],
+        "totalActiveStories": 4,
+        "specHash": "e336a4d73b8d170425806794677965f09310a17086d20c14ff550c0beb40479f"
+      },
+      "hash": "3d921ed93bfdae22d87e74a7d59ad80dbeb701bdd5d598362b79403fa2a83f1f"
+    },
+    {
+      "index": 4,
+      "timestamp": "2026-11-27T17:46:32.938Z",
+      "action": "RE_BASELINE",
+      "author": "Muath R Abu Ouda <muathrabuouda@hotmail.com>",
+      "previousHash": "3d921ed93bfdae22d87e74a7d59ad80dbeb701bdd5d598362b79403fa2a83f1f",
+      "attestation": {
+        "isGit": true,
+        "userName": "Muath R Abu Ouda",
+        "userEmail": "muathrabuouda@hotmail.com",
+        "commitSha": "4034c7db12227f408b73c0e274313f91473af35a",
+        "treeHash": "d27c0d57cbca530efcfeb77139b168a2abbf2aea",
+        "signatureStatus": "G",
+        "signerName": "Muath R Abu Ouda <muathrabuouda@hotmail.com>",
+        "signerKey": "173E65E275BE3CD344241ECC0F2E74E6E851065E",
+        "tagAnchor": {
+          "tag": "governance/spec-v4",
+          "commitSha": "4034c7db12227f408b73c0e274313f91473af35a",
+          "treeHash": "d27c0d57cbca530efcfeb77139b168a2abbf2aea"
+        }
+      },
+      "details": {
+        "reason": "Migration baseline: establishing cryptographic root of trust for legacy blocks",
+        "baselineBlockIndex": 4,
+        "totalActiveStories": 4,
+        "specHash": "e336a4d73b8d170425806794677965f09310a17086d20c14ff550c0beb40479f"
+      },
+      "hash": "15cf7d0921c748853cbf87486e1163e7b03561366e24d8d1fe8630b817842055"
+    },
+    {
+      "index": 5,
+      "timestamp": "2026-11-30T08:02:03.860Z",
+      "action": "APPROVE_SPEC",
+      "author": "Muath R Abu Ouda <muathrabuouda@hotmail.com>",
+      "previousHash": "15cf7d0921c748853cbf87486e1163e7b03561366e24d8d1fe8630b817842055",
+      "attestation": {
+        "isGit": false,
+        "userName": "Non-Git User",
+        "userEmail": "non-git@local",
+        "commitSha": "0000000000000000000000000000000000000000",
+        "treeHash": "0000000000000000000000000000000000000000",
+        "signatureStatus": "N",
+        "signerName": "",
+        "signerKey": "",
+        "tagAnchor": {
+          "tag": "governance/spec-v5",
+          "commitSha": "0000000000000000000000000000000000000000",
+          "treeHash": "0000000000000000000000000000000000000000"
+        }
+      },
+      "details": {
+        "addedStories": [
+          "5"
+        ],
+        "updatedStories": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "prunedStories": [],
+        "totalActiveStories": 5,
+        "specHash": "628cd28be6a539690b1d4b544fec0bed771721aff1052e7478ec39e86dd8afdb"
+      },
+      "hash": "052b332a2eb461bb48a6f1755ca6ef1d90aa1cd7a4262328a556ca8881b8306e"
+    }
+  ],
+  "lastVerifiedAt": "2026-11-30T08:02:03.862Z",
+  "lastApprovedAt": "2026-11-30T08:02:03.860Z",
+  "lastApprovedBy": "Muath R Abu Ouda <muathrabuouda@hotmail.com>",
+  "headAnchor": "7f0cfa1600d51aeb2d9488b6f5751292584e3ab2917f197795f363f98ca51d71"
+}

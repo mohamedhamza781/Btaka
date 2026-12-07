@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>بتكه (Batka) — تطبيق المندوب (PWA)</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <style>
+      .mobile-frame {
+        max-width: 440px;
+        margin-inline: auto;
+        padding: 1rem;
+      }
+      .courier-header {
+        background-color: var(--color-accent);
+        color: var(--color-accent-foreground);
+        border-radius: var(--radius-md);
+        padding: 1rem;
+        margin-block-end: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand-mark" href="./index.html">
+        <span class="brand-badge">BATKA</span>
+        <span>تطبيق المندوب (PWA)</span>
+      </a>
+      <button class="btn btn-outline" id="toggle-offline" type="button">
+        وضع الاتصال: متصل
+      </button>
+    </header>
+
+    <main class="mobile-frame">
+      <!-- Active Tasks Only (Story 4 AC 4.1: No completed counts, no fees, no ratings) -->
+      <section class="courier-header">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <h1 style="margin: 0; font-size: 1.25rem">مهامي اليوم</h1>
+          <span class="pill" style="background-color: var(--color-brand-gold); color: var(--color-brand-gold-ink)">
+            متاح للعمل
+          </span>
+        </div>
+        <p style="margin-block: 0.4rem 0; font-size: 0.9rem; opacity: 0.92" id="sync-status">
+          المهام النشطة المسندة إليك حالياً (يتم حفظ التحديثات محلياً عند انقطاع الإنترنت)
+        </p>
+      </section>
+
+      <section class="grid" style="margin-block-end: 1.25rem">
+        <article class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <strong class="tabular">#BTK-2026-10258</strong>
+            <span class="pill pill-info">تم تعيين المندوب</span>
+          </div>
+          <p style="margin-block: 0.5rem; color: var(--color-graphite)">
+            <strong>الاستلام:</strong> غزة - الرمال · <strong>التسليم:</strong> تل الهوا
+          </p>
+          <p style="margin-block: 0 0.75rem; color: var(--color-muted); font-size: 0.9rem">
+            المستلم: سامي محمود · طرد كتب ومستندات
+          </p>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+            <button class="btn btn-primary" type="button" style="flex: 1">تم الاستلام</button>
+            <button class="btn btn-outline" type="button">تعذّر التسليم</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <strong class="tabular">#BTK-2026-10257</strong>
+            <span class="pill pill-warning">قيد التوصيل</span>
+          </div>
+          <p style="margin-block: 0.5rem; color: var(--color-graphite)">
+            <strong>التسليم:</strong> غزة - الشجاعية - الشارع العام
+          </p>
+          <p style="margin-block: 0 0.75rem; color: var(--color-muted); font-size: 0.9rem">
+            المستلم: علي حسن · صندوق متوسط
+          </p>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+            <button class="btn btn-gold" type="button" style="flex: 1">تم التسليم</button>
+            <button class="btn btn-outline" type="button">تعذّر التسليم</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- Story 4 AC 4.3: Maintenance & Leave Requests -->
+      <section class="card">
+        <h2 style="margin-block-start: 0; font-size: 1.05rem">طلبات المندوب والتواصل مع الإدارة</h2>
+        <div class="field">
+          <label for="maint-note">بلاغ صيانة مركبة (نصي)</label>
+          <input id="maint-note" type="text" placeholder="اكتب وصف العطل..." />
+        </div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+          <button class="btn btn-outline" type="button">إرسال بلاغ صيانة</button>
+          <button class="btn btn-outline" type="button">طلب إجازة / تغيير دوام</button>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const toggleBtn = document.getElementById("toggle-offline");
+      const syncStatus = document.getElementById("sync-status");
+      let isOffline = false;
+      toggleBtn.addEventListener("click", () => {
+        isOffline = !isOffline;
+        toggleBtn.textContent = isOffline
+          ? "وضع الاتصال: غير متصل (Offline)"
+          : "وضع الاتصال: متصل";
+        syncStatus.textContent = isOffline
+          ? "وضع عدم الاتصال: تُحفظ تحديثات الأزرار محلياً وتُزامن تلقائياً عند عودة الشبكة."
+          : "المهام النشطة المسندة إليك حالياً (يتم حفظ التحديثات محلياً عند انقطاع الإنترنت)";
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,149 @@
+{
+  "version": "1.0.0",
+  "verdict": "REJECTED",
+  "summary": "1 required verification gate(s) failed: Automated Test Suite",
+  "timestamp": "2026-11-30T08:03:04.612Z",
+  "durationMs": 27766,
+  "environment": {
+    "platform": "win32",
+    "nodeVersion": "v24.12.0",
+    "cwd": "D:\\Btaka"
+  },
+  "attestation": {
+    "isGit": false,
+    "userName": "Non-Git User",
+    "userEmail": "non-git@local",
+    "commitSha": "0000000000000000000000000000000000000000",
+    "treeHash": "0000000000000000000000000000000000000000",
+    "signatureStatus": "N",
+    "signerName": "",
+    "signerKey": "",
+    "stateHeadAnchor": "7f0cfa1600d51aeb2d9488b6f5751292584e3ab2917f197795f363f98ca51d71"
+  },
+  "policy": {
+    "profile": "standard",
+    "failOnWarning": false
+  },
+  "stacks": [
+    {
+      "name": "Node.js / TypeScript",
+      "type": "node",
+      "hasInstalledDeps": true
+    }
+  ],
+  "gates": [
+    {
+      "key": "spec_integrity",
+      "name": "Specification & Criteria Lock",
+      "required": true,
+      "status": "PASSED",
+      "passed": true,
+      "blocking": false,
+      "message": "Acceptance Criteria integrity intact (no tampering detected)"
+    },
+    {
+      "key": "threat_modeling",
+      "name": "Threat Model Coverage",
+      "required": true,
+      "status": "PASSED",
+      "passed": true,
+      "blocking": false,
+      "message": "Threat model coverage verified for active stories"
+    },
+    {
+      "key": "secrets",
+      "name": "Secret Leaks & Token Scanning",
+      "required": true,
+      "status": "PASSED",
+      "passed": true,
+      "blocking": false,
+      "message": "No secret leaks detected"
+    },
+    {
+      "key": "dependencies",
+      "name": "Dependency Version Pinning & Approval",
+      "required": true,
+      "status": "PASSED",
+      "passed": true,
+      "blocking": false,
+      "message": "All dependencies pinned and verified"
+    },
+    {
+      "key": "git_audit",
+      "name": "Conventional Commit & Git Hygiene",
+      "required": true,
+      "status": "PASSED",
+      "passed": true,
+      "blocking": false,
+      "message": "Git commit conventions and history valid"
+    },
+    {
+      "key": "formatting",
+      "name": "Code Formatting",
+      "required": false,
+      "status": "REQUIRES_REVIEW",
+      "passed": true,
+      "blocking": false,
+      "message": "[WARN] Code Formatting check failed (optional gate, non-blocking): Code Formatting (Node.js / TypeScript) failed (exit code: 1)"
+    },
+    {
+      "key": "static_analysis",
+      "name": "Static Analysis & Linting",
+      "required": false,
+      "status": "REQUIRES_REVIEW",
+      "passed": true,
+      "blocking": false,
+      "message": "[WARN] Static Analysis & Linting check failed (optional gate, non-blocking): Static Analysis (Node.js / TypeScript) failed (exit code: 1)"
+    },
+    {
+      "key": "test_suite",
+      "name": "Automated Test Suite",
+      "required": true,
+      "status": "FAILED",
+      "passed": false,
+      "blocking": true,
+      "message": "Test Suite (Node.js / TypeScript) failed (exit code: 1)"
+    },
+    {
+      "key": "design_system",
+      "name": "UI Design Tokens & System Compliance",
+      "required": false,
+      "status": "SKIPPED",
+      "passed": true,
+      "blocking": false,
+      "message": "[INFO] UI Design Tokens & System Compliance skipped: No frontend templates or UI stylesheets found (Not Applicable)"
+    }
+  ],
+  "contentDigest": {
+    "algorithm": "sha256",
+    "value": "1ffc3359f5611c0393e9724966fb512b08b0bb0f276e5a5ad0e67c9e4e921671"
+  },
+  "gitAttestation": {
+    "isGit": false,
+    "author": "Non-Git User <non-git@local>",
+    "commitSha": "0000000000000000000000000000000000000000",
+    "treeHash": "0000000000000000000000000000000000000000",
+    "commitSignatureStatus": "N",
+    "commitSignerName": null,
+    "commitSignerKey": null,
+    "commitSignerFingerprint": null,
+    "verified": false
+  },
+  "evidenceAttestation": {
+    "signed": false,
+    "type": "content_digest_only",
+    "signatureFile": null,
+    "verified": false,
+    "description": "Unsigned (Integrity guaranteed via SHA-256 Content Digest; run 'governance evidence:sign' to attest)"
+  },
+  "digitalProof": {
+    "type": "none",
+    "status": "N",
+    "signerName": null,
+    "signerKey": null,
+    "signerKeyId": null,
+    "signerFingerprint": null,
+    "verified": false
+  },
+  "signature": "1ffc3359f5611c0393e9724966fb512b08b0bb0f276e5a5ad0e67c9e4e921671"
+}

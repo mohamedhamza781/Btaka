@@ -1,0 +1,97 @@
+import { useEffect, useState } from "react";
+
+export interface PushEventData {
+  id: string;
+  eventType: string;
+  titleAr: string;
+  bodyAr: string;
+  orderId?: string;
+  trackingNumber?: string;
+  createdAt: string;
+}
+
+/**
+ * Registers PWA Service Worker, subscribes to real-time SSE notifications,
+ * and triggers browser/PWA push notifications when granted.
+ */
+export function useRealtimeNotifications(
+  channel: "customer" | "courier" | "ops" | "admin",
+  targetId: string | null | undefined,
+  onEvent: (event: PushEventData) => void,
+) {
+  const [permission, setPermission] = useState<NotificationPermission>(() =>
+    typeof Notification !== "undefined" ? Notification.permission : "default",
+  );
+  const [notifications, setNotifications] = useState<PushEventData[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams({ channel });
+    if (targetId) params.set("targetId", targetId);
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/notifications/history?${params.toString()}`);
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.notifications)) {
+          setNotifications(data.notifications);
+          setUnreadCount(data.notifications.length);
+        }
+      } catch {
+        // Ignore history fetch error
+      }
+    })();
+
+    const source = new EventSource(`/api/notifications/stream?${params.toString()}`);
+    source.onmessage = (msg) => {
+      try {
+        const parsed = JSON.parse(msg.data) as PushEventData & { type?: string };
+        if (parsed.type === "CONNECTED") return;
+        setNotifications((prev) =>
+          prev.some((n) => n.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 50),
+        );
+        setUnreadCount((c) => c + 1);
+        onEvent(parsed);
+
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          if ("serviceWorker" in navigator) {
+            void navigator.serviceWorker.ready.then((reg) => {
+              void reg.showNotification(parsed.titleAr, {
+                body: parsed.bodyAr,
+                icon: "/batka-logo-blue.png",
+                dir: "rtl",
+                lang: "ar",
+              });
+            });
+          } else {
+            new Notification(parsed.titleAr, { body: parsed.bodyAr, icon: "/batka-logo-blue.png" });
+          }
+        }
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    };
+
+    return () => {
+      source.close();
+    };
+  }, [channel, targetId]);
+
+  async function requestPushPermission() {
+    if (typeof Notification === "undefined") return;
+    const res = await Notification.requestPermission();
+    setPermission(res);
+  }
+
+  function markAllRead() {
+    setUnreadCount(0);
+  }
+
+  return { permission, requestPushPermission, notifications, unreadCount, markAllRead };
+}

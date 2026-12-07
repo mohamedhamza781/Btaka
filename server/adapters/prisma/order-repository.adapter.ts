@@ -1,0 +1,249 @@
+import type { Prisma } from "@prisma/client";
+import type { OrderRepository } from "../../modules/orders/ports.ts";
+import type { Address, B2COrder } from "../../shared/types.ts";
+import { prisma } from "./client.ts";
+
+/**
+ * PostgreSQL / Prisma adapter implementing the OrderRepository Hexagonal Port.
+ */
+export class PrismaOrderRepository implements OrderRepository {
+  async save(order: B2COrder): Promise<void> {
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await tx.order.upsert({
+        where: { id: order.orderId },
+        update: {
+          status: order.status,
+          feeAmount: order.quote.feeAmount,
+        },
+        create: {
+          id: order.orderId,
+          trackingNumber: order.trackingNumber,
+          isB2B: false,
+          customerId: order.customerId,
+          isGuest: order.isGuest,
+          senderName: order.sender.name,
+          senderPhone: order.sender.phone,
+          senderAddress: order.sender.address as unknown as Prisma.InputJsonValue,
+          recipientName: order.recipient.name,
+          recipientPhone: order.recipient.phone,
+          recipientAddress: order.recipient.address as unknown as Prisma.InputJsonValue,
+          parcelBrief: order.parcelBrief,
+          serviceType: order.serviceType,
+          scheduleType: order.scheduleType,
+          scheduledAt: order.scheduledAt,
+          feeAmount: order.quote.feeAmount,
+          feePayer: "CUSTOMER",
+          currency: order.quote.currency,
+          status: order.status,
+          timeline: {
+            create: order.timeline.map((ev) => ({
+              status: ev.status,
+              note: ev.note,
+              occurredAt: ev.occurredAt,
+            })),
+          },
+          ...(order.receipt
+            ? {
+                payment: {
+                  create: {
+                    transactionId: order.receipt.transactionId,
+                    amount: order.receipt.amount,
+                    currency: order.receipt.currency,
+                    method: order.receipt.method,
+                    receiptUrl: order.receipt.receiptUrl ?? null,
+                    paidAt: order.receipt.paidAt,
+                  },
+                },
+              }
+            : {}),
+        },
+      });
+    });
+  }
+
+  async findByTrackingNumber(trackingNumber: string): Promise<B2COrder | null> {
+    const row = await prisma.order.findUnique({
+      where: { trackingNumber },
+      include: {
+        courier: true,
+        payment: true,
+        timeline: { orderBy: { occurredAt: "asc" } },
+      },
+    });
+    if (!row || row.isB2B) return null;
+
+    return {
+      orderId: row.id,
+      trackingNumber: row.trackingNumber,
+      customerId: row.customerId,
+      isGuest: row.isGuest,
+      sender: {
+        name: row.senderName,
+        phone: row.senderPhone,
+        address: row.senderAddress as unknown as Address,
+      },
+      recipient: {
+        name: row.recipientName,
+        phone: row.recipientPhone,
+        address: row.recipientAddress as unknown as Address,
+      },
+      parcelBrief: row.parcelBrief,
+      serviceType: row.serviceType,
+      scheduleType: row.scheduleType,
+      scheduledAt: row.scheduledAt,
+      quote: {
+        quoteId: `qt_${row.id}`,
+        distanceKm: 0,
+        feeAmount: row.feeAmount,
+        currency: "ILS",
+        serviceType: row.serviceType,
+        calculatedAt: row.createdAt,
+      },
+      status: row.status,
+      assignedCourierName: row.courier?.name ?? null,
+      assignedCourierPhone: row.courier?.phone ?? null,
+      receipt: row.payment
+        ? {
+            transactionId: row.payment.transactionId,
+            amount: row.payment.amount,
+            currency: "ILS",
+            method: row.payment.method,
+            receiptUrl: row.payment.receiptUrl ?? null,
+            paidAt: row.payment.paidAt,
+          }
+        : null,
+      timeline: row.timeline.map((t) => ({
+        status: t.status,
+        occurredAt: t.occurredAt,
+        note: t.note ?? undefined,
+      })),
+      createdAt: row.createdAt,
+    };
+  }
+
+  async listRecent(
+    limit = 5,
+    filter?: { customerId?: string; phone?: string },
+  ): Promise<B2COrder[]> {
+    const orFilters: Prisma.OrderWhereInput[] = [];
+    if (filter?.customerId) orFilters.push({ customerId: filter.customerId });
+    if (filter?.phone) orFilters.push({ senderPhone: filter.phone });
+
+    const rows = await prisma.order.findMany({
+      where: {
+        isB2B: false,
+        ...(orFilters.length > 0 ? { OR: orFilters } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        courier: true,
+        payment: true,
+        timeline: { orderBy: { occurredAt: "asc" } },
+      },
+    });
+    return rows.map((row) => ({
+      orderId: row.id,
+      trackingNumber: row.trackingNumber,
+      customerId: row.customerId,
+      isGuest: row.isGuest,
+      sender: {
+        name: row.senderName,
+        phone: row.senderPhone,
+        address: row.senderAddress as unknown as Address,
+      },
+      recipient: {
+        name: row.recipientName,
+        phone: row.recipientPhone,
+        address: row.recipientAddress as unknown as Address,
+      },
+      parcelBrief: row.parcelBrief,
+      serviceType: row.serviceType,
+      scheduleType: row.scheduleType,
+      scheduledAt: row.scheduledAt,
+      quote: {
+        quoteId: `qt_${row.id}`,
+        distanceKm: 0,
+        feeAmount: row.feeAmount,
+        currency: "ILS",
+        serviceType: row.serviceType,
+        calculatedAt: row.createdAt,
+      },
+      status: row.status,
+      assignedCourierName: row.courier?.name ?? null,
+      assignedCourierPhone: row.courier?.phone ?? null,
+      receipt: row.payment
+        ? {
+            transactionId: row.payment.transactionId,
+            amount: row.payment.amount,
+            currency: "ILS",
+            method: row.payment.method,
+            receiptUrl: row.payment.receiptUrl ?? null,
+            paidAt: row.payment.paidAt,
+          }
+        : null,
+      timeline: row.timeline.map((t) => ({
+        status: t.status,
+        occurredAt: t.occurredAt,
+        note: t.note ?? undefined,
+      })),
+      opsStatus: row.opsStatus,
+      opsNote: row.opsNote,
+      courierAccept: row.courierAccept,
+      failureReason: row.failureReason,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  async getApprovalMeta(orderId: string) {
+    const row = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        opsStatus: true,
+        opsNote: true,
+        courierAccept: true,
+        failureReason: true,
+        courier: { select: { phone: true } },
+      },
+    });
+    return row
+      ? {
+          opsStatus: row.opsStatus,
+          opsNote: row.opsNote,
+          courierAccept: row.courierAccept,
+          failureReason: row.failureReason,
+          courierPhone: row.courier?.phone ?? null,
+        }
+      : {
+          opsStatus: "PENDING",
+          opsNote: null,
+          courierAccept: "NONE",
+          failureReason: null,
+          courierPhone: null,
+        };
+  }
+
+  async cancelByCustomer(orderId: string) {
+    const row = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!row || row.isB2B) return { found: false as const };
+    if (row.opsStatus !== "PENDING") {
+      return { found: true as const, mode: "LOCKED_AFTER_APPROVAL" as const };
+    }
+    if (row.status !== "AWAITING_COURIER_ASSIGNMENT" && row.status !== "CREATED") {
+      return { found: true as const, mode: "QUEUED_FOR_ADMIN" as const };
+    }
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        status: "CANCELLED",
+        timeline: {
+          create: {
+            status: "CANCELLED",
+            note: "Cancelled by customer",
+          },
+        },
+      },
+    });
+    return { found: true as const, mode: "APPLIED_DIRECTLY" as const };
+  }
+}

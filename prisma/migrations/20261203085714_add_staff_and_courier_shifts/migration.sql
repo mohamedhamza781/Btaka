@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "Courier" ADD COLUMN     "shiftEnd" TEXT NOT NULL DEFAULT '16:00',
+ADD COLUMN     "shiftStart" TEXT NOT NULL DEFAULT '08:00';
+
+-- AlterTable
+ALTER TABLE "StaffUser" ADD COLUMN     "shiftEnd" TEXT NOT NULL DEFAULT '16:00',
+ADD COLUMN     "shiftStart" TEXT NOT NULL DEFAULT '08:00';

@@ -1,0 +1,11 @@
+node_modules/
+golden-project/node_modules/
+dist/
+golden-project/dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db

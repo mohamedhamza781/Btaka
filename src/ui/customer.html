@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>بتكه (Batka) — واجهة العميل</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <style>
+      .hero-banner {
+        background: linear-gradient(120deg, var(--color-accent), var(--color-accent-hover));
+        color: var(--color-accent-foreground);
+        border-radius: var(--radius-lg);
+        padding: 1.75rem;
+        margin-block-end: 1.25rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      .timeline {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .timeline-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.65rem 0.9rem;
+        border-radius: var(--radius-sm);
+        background-color: var(--color-surface-subtle);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand-mark" href="./index.html">
+        <span class="brand-badge">BATKA</span>
+        <span>بتكه — واجهة العميل</span>
+      </a>
+      <nav style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+        <a class="btn btn-outline" href="#create-order">إنشاء طلب</a>
+        <a class="btn btn-outline" href="#track-order">تتبع طلب</a>
+        <a class="btn btn-outline" href="#support">المساعدة والشكاوى</a>
+        <a class="btn btn-outline" href="./index.html">كل الواجهات</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- Hero Banner (No out-of-scope promo coupons) -->
+      <section class="hero-banner">
+        <div>
+          <span class="pill" style="background-color: var(--color-brand-gold); color: var(--color-brand-gold-ink)">
+            توصيل الطرود في جميع محافظات قطاع غزة
+          </span>
+          <h1 style="margin-block: 0.5rem">بتكه .. توصيل أسهل وأسرع</h1>
+          <p style="margin: 0; opacity: 0.92">
+            أرسل طردك من عنوان إلى آخر أو استلم مشترياتك وتابع حالة الطلب خطوة بخطوة.
+          </p>
+        </div>
+        <a class="btn btn-gold" href="#create-order">إنشاء طلب توصيل الآن</a>
+      </section>
+
+      <!-- Quick Actions -->
+      <section class="grid grid-4" style="margin-block-end: 1.5rem">
+        <a class="card" href="#create-order" style="text-decoration: none; color: inherit">
+          <strong>إنشاء طلب جديد</strong>
+          <p style="color: var(--color-muted); margin-block-end: 0">كـ زائر أو عبر حسابك</p>
+        </a>
+        <a class="card" href="#track-order" style="text-decoration: none; color: inherit">
+          <strong>تتبع طلباتي</strong>
+          <p style="color: var(--color-muted); margin-block-end: 0">برقم التتبع + رقم الهاتف</p>
+        </a>
+        <div class="card">
+          <strong>عناويني المحفوظة</strong>
+          <p style="color: var(--color-muted); margin-block-end: 0">المنزل · العمل (للحسابات المسجلة)</p>
+        </div>
+        <a class="card" href="#support" style="text-decoration: none; color: inherit">
+          <strong>الشكاوى والمساعدة</strong>
+          <p style="color: var(--color-muted); margin-block-end: 0">تقديم شكوى نصية ومتابعة الرد</p>
+        </a>
+      </section>
+
+      <div class="grid grid-2">
+        <!-- Story 1: Create B2C Order -->
+        <section class="card" id="create-order">
+          <h2 style="margin-block-start: 0">إنشاء طلب توصيل طرد (B2C)</h2>
+          <form id="b2c-form">
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="sender-name">اسم المرسل</label>
+                <input id="sender-name" type="text" value="محمد أحمد" required />
+              </div>
+              <div class="field">
+                <label for="sender-phone">هاتف المرسل</label>
+                <input id="sender-phone" type="tel" value="0599111222" required />
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="from-gov">محافظة الاستلام</label>
+                <select id="from-gov">
+                  <option value="GAZA">غزة</option>
+                  <option value="NORTH_GAZA">شمال غزة</option>
+                  <option value="MIDDLE_AREA">الوسطى</option>
+                  <option value="KHAN_YUNIS">خانيونس</option>
+                  <option value="RAFAH">رفح</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="from-details">المدينة / المنطقة / العنوان التفصيلي</label>
+                <input id="from-details" type="text" value="غزة - الرمال - شارع عمر المختار" required />
+              </div>
+            </div>
+
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="recipient-name">اسم المستلم</label>
+                <input id="recipient-name" type="text" value="سامي محمود" required />
+              </div>
+              <div class="field">
+                <label for="recipient-phone">هاتف المستلم</label>
+                <input id="recipient-phone" type="tel" value="0599333444" required />
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="to-gov">محافظة التسليم</label>
+                <select id="to-gov">
+                  <option value="GAZA">غزة</option>
+                  <option value="NORTH_GAZA">شمال غزة</option>
+                  <option value="MIDDLE_AREA">الوسطى</option>
+                  <option value="KHAN_YUNIS">خانيونس</option>
+                  <option value="RAFAH">رفح</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="to-details">عنوان التسليم التفصيلي</label>
+                <input id="to-details" type="text" value="غزة - تل الهوا - قرب الجامعة" required />
+              </div>
+            </div>
+
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="service-type">نوع الخدمة</label>
+                <select id="service-type">
+                  <option value="STANDARD">عادي</option>
+                  <option value="EXPRESS">سريع</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="payment-method">وسيلة الدفع الإلكتروني (لا يوجد دفع نقدي)</label>
+                <select id="payment-method">
+                  <option value="BANK_CARD">بطاقة بنكية</option>
+                  <option value="E_WALLET">محفظة إلكترونية</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="parcel-brief">وصف مختصر للطرد (طرود عادية فقط)</label>
+              <input id="parcel-brief" type="text" value="مستندات وكتب" required />
+            </div>
+
+            <div
+              class="card"
+              style="background-color: var(--color-surface-subtle); margin-block-end: 1rem"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center">
+                <span>تكلفة التوصيل المحسوبة حسب المسافة:</span>
+                <strong class="tabular" id="fee-preview">20.00 ₪</strong>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" type="submit" style="width: 100%">
+              تأكيد الطلب والدفع الإلكتروني
+            </button>
+          </form>
+        </section>
+
+        <!-- Story 3 AC 3.4: Tracking Timeline (NO live GPS map, NO courier phone/photo/chat) -->
+        <section class="card" id="track-order">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 style="margin-block-start: 0">حالة طلبك وتتبعه</h2>
+            <span class="pill pill-info tabular">#BTK-2026-10258</span>
+          </div>
+
+          <div class="grid grid-2" style="margin-block-end: 1rem">
+            <div class="field" style="margin-block-end: 0">
+              <label for="track-num">رقم التتبع</label>
+              <input id="track-num" type="text" value="BTK-2026-10258" />
+            </div>
+            <div class="field" style="margin-block-end: 0">
+              <label for="track-phone">هاتف المرسل أو المستلم (للزوار)</label>
+              <input id="track-phone" type="tel" value="0599111222" />
+            </div>
+          </div>
+
+          <div
+            style="
+              padding: 0.75rem;
+              border-radius: var(--radius-sm);
+              background-color: var(--color-accent-subtle);
+              margin-block-end: 1rem;
+            "
+          >
+            <strong>المندوب المعين:</strong> أحمد خالد
+            <span style="color: var(--color-muted); font-size: 0.85rem">
+              (للتنسيق يتم التواصل عبر إدارة بتكه)
+            </span>
+          </div>
+
+          <ul class="timeline">
+            <li class="timeline-item">
+              <span>تم إنشاء الطلب والدفع الإلكتروني</span>
+              <span class="tabular" style="color: var(--color-muted)">10:00 ص</span>
+            </li>
+            <li class="timeline-item">
+              <span>تم تعيين المندوب</span>
+              <span class="tabular" style="color: var(--color-muted)">10:15 ص</span>
+            </li>
+            <li class="timeline-item">
+              <span>تم استلام الطرد</span>
+              <span class="tabular" style="color: var(--color-muted)">10:30 ص</span>
+            </li>
+            <li class="timeline-item">
+              <strong>قيد التوصيل</strong>
+              <span class="pill pill-warning tabular">10:45 ص</span>
+            </li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Story 5 AC 5.3: Text Complaint -->
+      <section class="card" id="support" style="margin-block-top: 1.25rem">
+        <h2 style="margin-block-start: 0">الشكاوى والدعم (نصية)</h2>
+        <div class="grid grid-2">
+          <div class="field" style="margin-block-end: 0">
+            <label for="complaint-order">رقم الطلب المرتبط (اختياري)</label>
+            <input id="complaint-order" type="text" placeholder="BTK-2026-10258" />
+          </div>
+          <div class="field" style="margin-block-end: 0">
+            <label for="complaint-text">نص الشكوى</label>
+            <input id="complaint-text" type="text" placeholder="اكتب تفاصيل الشكوى هنا..." />
+          </div>
+        </div>
+        <button class="btn btn-outline" type="button" style="margin-block-start: 0.85rem">
+          إرسال الشكوى للإدارة
+        </button>
+      </section>
+    </main>
+
+    <script>
+      const serviceSelect = document.getElementById("service-type");
+      const feePreview = document.getElementById("fee-preview");
+      serviceSelect.addEventListener("change", () => {
+        feePreview.textContent = serviceSelect.value === "EXPRESS" ? "30.00 ₪" : "20.00 ₪";
+      });
+    </script>
+  </body>
+</html>

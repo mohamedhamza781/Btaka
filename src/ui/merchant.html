@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>بتكه (Batka) — لوحة المتجر (B2B)</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Royal Blue Sidebar (No customer address book or analytics per MVP spec) -->
+      <aside class="sidebar">
+        <div class="brand-mark" style="color: var(--color-accent-foreground)">
+          <span class="brand-badge" style="background-color: var(--color-brand-gold); color: var(--color-brand-gold-ink)">
+            BATKA
+          </span>
+          <span>لوحة المتجر</span>
+        </div>
+
+        <nav class="sidebar-nav">
+          <a class="sidebar-link active" href="#orders">طلباتي</a>
+          <a class="sidebar-link" href="#new-order">إنشاء طلب توصيل</a>
+          <a class="sidebar-link" href="#admin-chat">محادثة الإدارة</a>
+          <a class="sidebar-link" href="./index.html">كل الواجهات</a>
+        </nav>
+
+        <div
+          style="
+            margin-block-start: auto;
+            padding: 0.75rem;
+            border-radius: var(--radius-sm);
+            background-color: rgba(255, 255, 255, 0.12);
+          "
+        >
+          <div style="font-weight: 700">متجر العائلة</div>
+          <div style="font-size: 0.82rem; opacity: 0.9">حساب تجاري موحد · اتفاقية فعّالة</div>
+        </div>
+      </aside>
+
+      <main class="main-pane">
+        <header
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-block-end: 1.25rem;
+          "
+        >
+          <h1 style="margin: 0">لوحة المتجر — إدارة طلبات التوصيل</h1>
+          <span class="pill pill-info">اتفاقية المتجر: رسوم التوصيل على المتجر</span>
+        </header>
+
+        <!-- New B2B Order (Story 2 AC 2.1, AC 2.2) -->
+        <section class="card" id="new-order" style="margin-block-end: 1.25rem">
+          <h2 style="margin-block-start: 0">إنشاء طلب توصيل لزبون خارج المنصة</h2>
+          <div class="grid grid-2">
+            <div class="field">
+              <label for="b2b-customer">اسم الزبون وهاتفه</label>
+              <input id="b2b-customer" type="text" value="طارق حسن — 0599111222" />
+            </div>
+            <div class="field">
+              <label for="b2b-address">عنوان المستلم التفصيلي</label>
+              <input id="b2b-address" type="text" value="غزة - تل الهوا - شارع 8" />
+            </div>
+            <div class="field">
+              <label for="b2b-parcel">وصف الطرد</label>
+              <input id="b2b-parcel" type="text" value="طرد ملابس" />
+            </div>
+            <div class="field">
+              <label for="b2b-readiness">حالة الجاهزية</label>
+              <select id="b2b-readiness">
+                <option value="READY_FOR_PICKUP">جاهز للاستلام الآن</option>
+                <option value="NEEDS_PREPARATION">يحتاج إلى تجهيز (مع تحديد موعد متوقع)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem">
+            <span>
+              رسوم التوصيل حسب الاتفاقية:
+              <strong class="tabular">14.00 ₪</strong>
+            </span>
+            <button class="btn btn-primary" type="button">تأكيد الطلب والدفع الإلكتروني</button>
+          </div>
+        </section>
+
+        <!-- Current Status Only + Courier Name & Phone (Story 2 AC 2.3, AC 2.4) -->
+        <section class="card" id="orders" style="margin-block-end: 1.25rem">
+          <h2 style="margin-block-start: 0">الطلبات الحالية</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>رقم التتبع</th>
+                  <th>الزبون</th>
+                  <th>الحالة الحالية</th>
+                  <th>الجاهزية</th>
+                  <th>المندوب المعين</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="tabular">#BTK-B2B-10258</td>
+                  <td>طارق حسن</td>
+                  <td><span class="pill pill-warning">بانتظار تعيين المندوب</span></td>
+                  <td>يحتاج تجهيز (12:30 م)</td>
+                  <td>—</td>
+                  <td>
+                    <button class="btn btn-gold" type="button" id="ready-btn">
+                      جاهز للاستلام
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="tabular">#BTK-B2B-10257</td>
+                  <td>نور علي</td>
+                  <td><span class="pill pill-info">تم تعيين المندوب</span></td>
+                  <td>جاهز للاستلام</td>
+                  <td class="tabular">خالد يوسف · 0599888999</td>
+                  <td><span style="color: var(--color-muted)">التعديل عبر الإدارة</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Merchant-to-Admin Chat -->
+        <section class="card" id="admin-chat">
+          <h2 style="margin-block-start: 0">المحادثة المحفوظة مع الإدارة</h2>
+          <div style="display: flex; gap: 0.75rem">
+            <input
+              type="text"
+              placeholder="اكتب رسالة لإدارة بتكه (مثل طلب تعديل موعد الجاهزية)..."
+              style="flex: 1; padding: 0.6rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm)"
+            />
+            <button class="btn btn-primary" type="button">إرسال</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

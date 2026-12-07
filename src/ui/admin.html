@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>بتكه (Batka) — لوحة التحكم المركزية</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Royal Blue Admin Sidebar -->
+      <aside class="sidebar">
+        <div class="brand-mark" style="color: var(--color-accent-foreground)">
+          <span class="brand-badge" style="background-color: var(--color-brand-gold); color: var(--color-brand-gold-ink)">
+            BATKA
+          </span>
+          <span>لوحة الإدارة</span>
+        </div>
+
+        <nav class="sidebar-nav">
+          <a class="sidebar-link active" href="#overview">لوحة التحكم</a>
+          <a class="sidebar-link" href="#dispatch">إدارة الطلبات والتعيين</a>
+          <a class="sidebar-link" href="#pricing">التسعير وأوقات العمل</a>
+          <a class="sidebar-link" href="#audit">سجل التدقيق (Audit Log)</a>
+          <a class="sidebar-link" href="./index.html">كل الواجهات</a>
+        </nav>
+
+        <div
+          style="
+            margin-block-start: auto;
+            padding: 0.75rem;
+            border-radius: var(--radius-sm);
+            background-color: rgba(255, 255, 255, 0.12);
+          "
+        >
+          <div style="font-weight: 700">مدير العمليات (RBAC)</div>
+          <div style="font-size: 0.82rem; opacity: 0.9">مركز إداري موحد — قطاع غزة</div>
+        </div>
+      </aside>
+
+      <main class="main-pane">
+        <header
+          id="overview"
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-block-end: 1.25rem;
+          "
+        >
+          <h1 style="margin: 0">لوحة التحكم المركزية</h1>
+          <div style="display: flex; gap: 0.5rem; align-items: center">
+            <span class="pill pill-success">استقبال الطلبات: مفعّل</span>
+            <button class="btn btn-outline" type="button">إيقاف الطلبات مؤقتاً</button>
+          </div>
+        </header>
+
+        <!-- KPIs -->
+        <section class="grid grid-4" style="margin-block-end: 1.25rem">
+          <article class="card">
+            <span style="color: var(--color-muted)">إجمالي الطلبات</span>
+            <div class="tabular" style="font-size: 1.75rem; font-weight: 700">6,720</div>
+          </article>
+          <article class="card">
+            <span style="color: var(--color-muted)">طلبات اليوم</span>
+            <div class="tabular" style="font-size: 1.75rem; font-weight: 700">842</div>
+          </article>
+          <article class="card">
+            <span style="color: var(--color-muted)">المندوبون النشطون</span>
+            <div class="tabular" style="font-size: 1.75rem; font-weight: 700">156</div>
+          </article>
+          <article class="card">
+            <span style="color: var(--color-muted)">نسبة نجاح التسليم</span>
+            <div class="tabular" style="font-size: 1.75rem; font-weight: 700; color: var(--color-success)">
+              98.5%
+            </div>
+          </article>
+        </section>
+
+        <!-- Manual Dispatch & Distance Pricing (Story 1, Story 5) -->
+        <div class="grid grid-2" style="margin-block-end: 1.25rem">
+          <section class="card" id="dispatch">
+            <h2 style="margin-block-start: 0">التعيين اليدوي للمندوبين</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>الطلب</th>
+                    <th>المسار</th>
+                    <th>الحالة</th>
+                    <th>تعيين</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="tabular">#BTK-2026-10259</td>
+                    <td>الرمال ← خانيونس</td>
+                    <td><span class="pill pill-warning">بانتظار تعيين</span></td>
+                    <td><button class="btn btn-primary" type="button">تعيين مندوب</button></td>
+                  </tr>
+                  <tr>
+                    <td class="tabular">#BTK-B2B-10258</td>
+                    <td>غزة ← تل الهوا</td>
+                    <td><span class="pill pill-info">جاهز للاستلام</span></td>
+                    <td><button class="btn btn-primary" type="button">تعيين مندوب</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card" id="pricing">
+            <h2 style="margin-block-start: 0">قواعد التسعير حسب المسافة</h2>
+            <div class="grid grid-2">
+              <div class="field">
+                <label for="base-fee">التعرفة الأساسية (₪)</label>
+                <input id="base-fee" class="tabular" type="number" value="10" />
+              </div>
+              <div class="field">
+                <label for="per-km">سعر الكيلومتر (₪)</label>
+                <input id="per-km" class="tabular" type="number" value="2" />
+              </div>
+            </div>
+            <button class="btn btn-gold" type="button">حفظ وتوثيق في سجل التدقيق</button>
+          </section>
+        </div>
+
+        <!-- Immutable Audit Log (Story 5 AC 5.2) -->
+        <section class="card" id="audit">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 style="margin-block-start: 0">سجل التدقيق (Append-Only Audit Log)</h2>
+            <span class="pill pill-info">للقراءة فقط · غير قابل للحذف أو التعديل</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>المنفّذ</th>
+                  <th>العملية</th>
+                  <th>السجل</th>
+                  <th>الوقت</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>staff_ops</td>
+                  <td>DISPATCH_ASSIGN_COURIER</td>
+                  <td class="tabular">#BTK-2026-10258</td>
+                  <td class="tabular">10:15 ص</td>
+                </tr>
+                <tr>
+                  <td>staff_finance</td>
+                  <td>REFUND_DECISION (APPROVED)</td>
+                  <td class="tabular">ref_401</td>
+                  <td class="tabular">09:42 ص</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

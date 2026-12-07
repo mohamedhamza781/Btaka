@@ -1,0 +1,78 @@
+{
+  "name": "ai-governance-engine",
+  "version": "1.1.2",
+  "description": "AI-Native Software Engineering & Verification Platform for Autonomous Agents and Developers",
+  "type": "module",
+  "bin": {
+    "governance": "bin/governance.mjs",
+    "ai-governance-engine": "bin/governance.mjs"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "prompts",
+    "templates",
+    "docs",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/muathrabuouda/ai-governance",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/muathrabuouda/ai-governance.git"
+  },
+  "bugs": {
+    "url": "https://github.com/muathrabuouda/ai-governance/issues"
+  },
+  "scripts": {
+    "governance": "node ./bin/governance.mjs",
+    "dev:api": "tsx watch --env-file-if-exists=.env server/index.ts",
+    "dev:web": "vite --config vite.config.ts",
+    "build:web": "vite build --config vite.config.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+    "format": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/core/governance-core.test.mjs",
+    "test:core": "node --test tests/core/governance-core.test.mjs",
+    "test:root": "tsx --test \"tests/**/*.test.ts\"",
+    "test:golden": "npm --prefix golden-project test",
+    "i18n": "npm --prefix golden-project run i18n",
+    "check": "npm run format && npm run lint && npm run typecheck && npm test && npm run deps && npm run secrets",
+    "deps": "node scripts/check-deps.mjs",
+    "mutate": "node golden-project/scripts/mutate.mjs",
+    "secrets": "node scripts/scan-secrets.mjs",
+    "bench": "node golden-project/scripts/bench.mjs"
+  },
+  "author": "Muath R Abu Ouda <muathrabuouda@hotmail.com>",
+  "license": "MIT",
+  "dependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.0",
+    "@mui/icons-material": "6.4.1",
+    "@mui/material": "6.4.1",
+    "@prisma/client": "6.2.1",
+    "express": "4.21.2",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.0",
+    "@types/node": "22.10.2",
+    "@types/react": "19.0.2",
+    "@types/react-dom": "19.0.2",
+    "@vitejs/plugin-react": "4.3.4",
+    "eslint": "9.17.0",
+    "prettier": "3.4.2",
+    "prisma": "6.2.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "typescript-eslint": "8.18.1",
+    "vite": "6.0.7"
+  }
+}

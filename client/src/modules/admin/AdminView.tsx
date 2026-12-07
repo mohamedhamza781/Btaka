@@ -1,0 +1,2549 @@
+import { useEffect, useState } from "react";
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  FormControlLabel,
+  Grid2,
+  InputAdornment,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import {
+  AccountBalanceWalletOutlined as WalletIcon,
+  CampaignOutlined as AdIcon,
+  CheckCircleOutline as ActiveIcon,
+  CloudUploadOutlined as UploadIcon,
+  DashboardOutlined as DashboardIcon,
+  DeleteOutline as DeleteIcon,
+  GroupOutlined as EntitiesIcon,
+  LocalShippingOutlined as OrdersIcon,
+  ManageAccountsOutlined as StaffIcon,
+  PriceChangeOutlined as PriceChangeIcon,
+  Search as SearchIcon,
+  SecurityOutlined as SecurityIcon,
+  StorefrontOutlined as StoreIcon,
+  SupportAgentOutlined as SupportIcon,
+} from "@mui/icons-material";
+import { DashboardShell } from "../../components/DashboardShell.tsx";
+import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
+import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
+import { useNotify } from "../../components/NotificationProvider.tsx";
+import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
+import {
+  PaymentReceiptBadge,
+  PaymentReceiptSection,
+  type OrderPaymentInfo,
+} from "../../components/PaymentReceiptPreview.tsx";
+
+interface AdminOverview {
+  acceptingOrders: boolean;
+  pauseMessageAr: string;
+  blackoutEnabled?: boolean;
+  blackoutStart?: string;
+  blackoutEnd?: string;
+  currentlyAcceptingOrders?: boolean;
+  effectivePauseMessageAr?: string | null;
+  driverCommissionPct?: number;
+  pricingRule: { baseFee: number; perKmRate: number };
+  paymentSettings?: {
+    paymentBeneficiary: string;
+    bankName: string;
+    bankAccountNumber: string;
+    walletName: string;
+    walletNumber: string;
+    paymentNoteAr: string;
+    bankTransferEnabled: boolean;
+    eWalletEnabled: boolean;
+  };
+  serviceZones?: Array<{ id: string; name: string; governorate: string; isActive: boolean }>;
+  zonePricingRules?: Array<{
+    id: string;
+    fromZone: string;
+    toZone: string;
+    fixedFee: number;
+    expressFee?: number | null;
+  }>;
+  b2cCount: number;
+  b2bCount: number;
+  orders: Array<{
+    orderId: string;
+    trackingNumber: string;
+    orderType?: "B2C" | "B2B";
+    merchantName?: string | null;
+    senderName?: string;
+    senderPhone?: string;
+    senderAddress?: { area?: string; governorate?: string; details?: string };
+    recipient?: {
+      name?: string;
+      phone?: string;
+      address?: { area?: string; governorate?: string; details?: string };
+    };
+    parcelBrief?: string;
+    serviceType?: string;
+    quote?: { feeAmount: number; currency: string };
+    payment?: OrderPaymentInfo | null;
+    status: string;
+    opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
+    opsNote?: string | null;
+    courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
+    failureReason?: string | null;
+    assignedCourierName: string | null;
+    assignedCourierPhone?: string | null;
+    driverFee?: number | null;
+    courierDue?: number;
+    platformNet?: number;
+    timeline?: Array<{ status: string; note?: string | null; occurredAt: string }>;
+    createdAt?: string;
+  }>;
+  couriers: Array<{
+    courierId: string;
+    name: string;
+    phone?: string;
+    zone: string;
+    vehicleType?: string;
+    maxWeightKg?: number;
+    isActive?: boolean;
+    deliveredCount?: number;
+    earningsBalance?: number;
+    codCustody?: number;
+    shiftStart?: string;
+    shiftEnd?: string;
+  }>;
+  merchants?: Array<{
+    merchantId: string;
+    name: string;
+    email: string;
+    isActive: boolean;
+    baseFee: number;
+    perKmRate: number;
+    feePayer: string;
+    orderCount: number;
+    totalFees: number;
+  }>;
+  kpis?: {
+    totalRevenue: number;
+    platformCommission: number;
+    totalCourierDues?: number;
+    deliveredCount: number;
+    failedCount: number;
+    deliveryRate: number;
+    returnRate: number;
+  };
+  auditEntries: Array<{
+    entryId: string;
+    actorId: string;
+    actionType: string;
+    targetEntityId: string;
+    occurredAt: string;
+  }>;
+  ads?: Array<{
+    id: string;
+    title: string;
+    imageData: string;
+    linkUrl: string | null;
+    objectPos: string;
+  }>;
+  staffUsers?: Array<{
+    staffId: string;
+    email: string;
+    roleName: string;
+    permissions: string[];
+    isActive: boolean;
+    shiftStart?: string;
+    shiftEnd?: string;
+  }>;
+  complaints?: Array<{
+    complaintId: string;
+    customerId: string;
+    customerName?: string;
+    customerPhone?: string | null;
+    orderId: string | null;
+    trackingNumber?: string | null;
+    message: string;
+    status: string;
+  }>;
+}
+
+const ALL_PERMISSIONS = [
+  { key: "dispatch:assign", label: "توكيل المناديب" },
+  { key: "orders:monitor", label: "متابعة طلبات العملاء والمتاجر" },
+  { key: "support:manage", label: "إدارة الشكاوى" },
+  { key: "pricing:edit", label: "تعديل التسعير" },
+  { key: "refund:approve", label: "اعتماد الاستردادات" },
+  { key: "audit:view", label: "عرض سجل التدقيق" },
+];
+
+async function compressImageToWebP(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const maxWidth = 1200;
+      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        reject(new Error("Canvas unavailable"));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const webpData = canvas.toDataURL("image/webp", 0.8);
+      URL.revokeObjectURL(url);
+      resolve(webpData);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Invalid image"));
+    };
+    img.src = url;
+  });
+}
+
+export function AdminView() {
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<
+    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "audit"
+  >("overview");
+  const [newCourierName, setNewCourierName] = useState("");
+  const [newCourierPhone, setNewCourierPhone] = useState("");
+  const [newCourierZone, setNewCourierZone] = useState("غزة");
+  const [newCourierVehicle, setNewCourierVehicle] = useState("CAR");
+  const [newCourierShiftStart, setNewCourierShiftStart] = useState("08:00");
+  const [newCourierShiftEnd, setNewCourierShiftEnd] = useState("16:00");
+  const [shiftEdits, setShiftEdits] = useState<Record<string, { start: string; end: string }>>({});
+  const [newMerchantName, setNewMerchantName] = useState("");
+  const [newMerchantEmail, setNewMerchantEmail] = useState("");
+  const [newMerchantFeePayer, setNewMerchantFeePayer] = useState("MERCHANT");
+  const [coverageZones, setCoverageZones] = useState<string[]>([
+    "شمال غزة",
+    "غزة",
+    "الوسطى",
+    "خان يونس",
+    "رفح",
+  ]);
+  const [newZoneInput, setNewZoneInput] = useState("");
+  const [driverCommissionPct, setDriverCommissionPct] = useState(75);
+  const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
+  const [adTitle, setAdTitle] = useState("");
+  const [adLinkUrl, setAdLinkUrl] = useState("");
+  const [adObjectPos, setAdObjectPos] = useState("center");
+  const [adWebpData, setAdWebpData] = useState("");
+  const [adSizeKb, setAdSizeKb] = useState<number>(0);
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderTypeFilter, setOrderTypeFilter] = useState<"ALL" | "B2C" | "B2B">("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffRoleName, setStaffRoleName] = useState("موظف متابعة ورقابة");
+  const [staffPerms, setStaffPerms] = useState<string[]>(["dispatch:assign", "orders:monitor"]);
+  const [staffShiftStart, setStaffShiftStart] = useState("08:00");
+  const [staffShiftEnd, setStaffShiftEnd] = useState("16:00");
+  const [auditSearch, setAuditSearch] = useState("");
+  const [baseFee, setBaseFee] = useState(10);
+  const [perKmRate, setPerKmRate] = useState(2);
+  const [intakePauseMessage, setIntakePauseMessage] = useState("تم إيقاف استقبال الطلبات مؤقتاً للصيانة");
+  const [blackoutEnabled, setBlackoutEnabled] = useState(false);
+  const [blackoutStart, setBlackoutStart] = useState("22:00");
+  const [blackoutEnd, setBlackoutEnd] = useState("08:00");
+  const [paymentBeneficiary, setPaymentBeneficiary] = useState("شركة بتكه لتوصيل الطرود");
+  const [bankName, setBankName] = useState("بنك فلسطين — حساب جاري");
+  const [bankAccountNumber, setBankAccountNumber] = useState("PS92PALS04581234567890");
+  const [walletName, setWalletName] = useState("محفظة PalPay الإلكترونية");
+  const [walletNumber, setWalletNumber] = useState("0599-800-900");
+  const [paymentNoteAr, setPaymentNoteAr] = useState(
+    "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
+  );
+  const [bankTransferEnabled, setBankTransferEnabled] = useState(true);
+  const [eWalletEnabled, setEWalletEnabled] = useState(true);
+  const [zoneFrom, setZoneFrom] = useState("");
+  const [zoneTo, setZoneTo] = useState("");
+  const [zoneFixedFee, setZoneFixedFee] = useState(15);
+  const [zoneExpressFee, setZoneExpressFee] = useState(22);
+  const [selectedOrder, setSelectedOrder] = useState<AdminOverview["orders"][number] | null>(null);
+  const [selectedCourierByOrder, setSelectedCourierByOrder] = useState<Record<string, string>>({});
+  const { showDialog, showConfirm, showToast } = useNotify();
+
+  function setFeedback(
+    fb: { severity: "success" | "error" | "info"; text: string } | null,
+  ) {
+    if (!fb) return;
+    if (fb.severity === "info") {
+      showToast(fb.text, "info");
+      return;
+    }
+    showDialog({
+      kind: fb.severity,
+      title: fb.severity === "error" ? "تعذر تنفيذ العملية" : "تمت العملية بنجاح",
+      message: fb.text,
+    });
+  }
+
+  async function loadOverview() {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/overview");
+      const data = await res.json();
+      if (data.ok) {
+        setOverview(data);
+        setBaseFee(data.pricingRule.baseFee);
+        setPerKmRate(data.pricingRule.perKmRate);
+        if (typeof data.driverCommissionPct === "number") {
+          setDriverCommissionPct(data.driverCommissionPct);
+        }
+        if (typeof data.pauseMessageAr === "string") {
+          setIntakePauseMessage(data.pauseMessageAr);
+        }
+        if (typeof data.blackoutEnabled === "boolean") {
+          setBlackoutEnabled(data.blackoutEnabled);
+        }
+        if (typeof data.blackoutStart === "string") {
+          setBlackoutStart(data.blackoutStart);
+        }
+        if (typeof data.blackoutEnd === "string") {
+          setBlackoutEnd(data.blackoutEnd);
+        }
+        if (data.paymentSettings) {
+          setPaymentBeneficiary(data.paymentSettings.paymentBeneficiary);
+          setBankName(data.paymentSettings.bankName);
+          setBankAccountNumber(data.paymentSettings.bankAccountNumber);
+          setWalletName(data.paymentSettings.walletName);
+          setWalletNumber(data.paymentSettings.walletNumber);
+          setPaymentNoteAr(data.paymentSettings.paymentNoteAr);
+          setBankTransferEnabled(data.paymentSettings.bankTransferEnabled);
+          setEWalletEnabled(data.paymentSettings.eWalletEnabled);
+        }
+        if (!zoneFrom && data.serviceZones?.length) {
+          setZoneFrom(data.serviceZones[0].name);
+          setZoneTo(data.serviceZones[1]?.name ?? data.serviceZones[0].name);
+        }
+      }
+    } catch {
+      setFeedback({ severity: "error", text: "تعذر تحميل بيانات لوحة التحكم" });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadOverview();
+  }, []);
+
+  useRealtimeNotifications("admin", "admin", (ev) => {
+    showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
+    void loadOverview();
+  });
+
+  function getAdminDeliveryProgress(ord: AdminOverview["orders"][number]): {
+    percent: number;
+    label: string;
+    color: "primary" | "success" | "warning" | "error";
+  } {
+    if (ord.opsStatus === "REJECTED" || ord.status === "CANCELLED") {
+      return { percent: 100, label: "مرفوض / ملغي", color: "error" };
+    }
+    if (ord.status === "DELIVERY_FAILED" || ord.status === "RETURNED_TO_SENDER") {
+      return { percent: 85, label: "تعذر التسليم / مرتجع", color: "error" };
+    }
+    if (ord.status === "DELIVERED") {
+      return { percent: 100, label: "7/7 تم التسليم", color: "success" };
+    }
+    if (ord.status === "OUT_FOR_DELIVERY") {
+      return { percent: 85, label: "6/7 في الطريق للتسليم", color: "primary" };
+    }
+    if (ord.status === "PARCEL_PICKED_UP" || ord.status === "PICKED_UP") {
+      return { percent: 71, label: "5/7 تم الاستلام من المرسل", color: "primary" };
+    }
+    if (ord.courierAccept === "ACCEPTED") {
+      return { percent: 57, label: "4/7 قبل السائق المهمة", color: "primary" };
+    }
+    if (ord.courierAccept === "PENDING" || (ord.assignedCourierName && ord.courierAccept !== "REJECTED")) {
+      return { percent: 42, label: "3/7 بانتظار قبول السائق", color: "warning" };
+    }
+    if (ord.opsStatus === "APPROVED") {
+      return { percent: 28, label: "2/7 موافقة العمليات", color: "primary" };
+    }
+    return { percent: 14, label: "1/7 طلب جديد", color: "warning" };
+  }
+
+  async function handleAdminOpsDecision(orderId: string, decision: "APPROVED" | "REJECTED") {
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/ops-decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      showDialog({
+        kind: decision === "APPROVED" ? "success" : "warning",
+        title: decision === "APPROVED" ? "تمت الموافقة على الطلب" : "تم رفض الطلب",
+        message: data.messageAr,
+      });
+      await loadOverview();
+    }
+  }
+
+  async function toggleIntake() {
+    if (!overview) return;
+    const res = await fetch("/api/admin/intake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        acceptingOrders: !overview.acceptingOrders,
+        pauseMessageAr: intakePauseMessage,
+        blackoutEnabled,
+        blackoutStart,
+        blackoutEnd,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setFeedback({
+        severity: "info",
+        text: data.acceptingOrders
+          ? "تم تفعيل استقبال الطلبات"
+          : "تم إيقاف استقبال الطلبات مؤقتاً",
+      });
+      await loadOverview();
+    }
+  }
+
+  async function saveIntakeSchedule() {
+    if (!overview) return;
+    const res = await fetch("/api/admin/intake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        acceptingOrders: overview.acceptingOrders,
+        pauseMessageAr: intakePauseMessage,
+        blackoutEnabled,
+        blackoutStart,
+        blackoutEnd,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      showDialog({
+        kind: "success",
+        title: "تم حفظ جدول إيقاف الطلبات",
+        message: blackoutEnabled
+          ? `سيتم إيقاف استقبال الطلبات من المتاجر والزبائن يومياً من ${blackoutStart} إلى ${blackoutEnd}.`
+          : "تم تعطيل الإيقاف المجدول؛ استقبال الطلبات يتبع الحالة اليدوية.",
+      });
+      await loadOverview();
+    } else {
+      showDialog({
+        kind: "error",
+        title: "تعذر حفظ الإعدادات",
+        message: data.messageAr ?? "يرجى التحقق من صيغة الوقت.",
+      });
+    }
+  }
+
+  async function savePricing() {
+    const res = await fetch("/api/admin/pricing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseFee, perKmRate, driverCommissionPct }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setFeedback({ severity: "success", text: "تم تحديث قواعد التسعير والعمولات" });
+      await loadOverview();
+    }
+  }
+
+  async function savePaymentSettings() {
+    const res = await fetch("/api/admin/payment-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        paymentBeneficiary,
+        bankName,
+        bankAccountNumber,
+        walletName,
+        walletNumber,
+        paymentNoteAr,
+        bankTransferEnabled,
+        eWalletEnabled,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setFeedback({
+        severity: "success",
+        text: "تم حفظ إعدادات الدفع الإلكتروني وملخص الرسوم وتحديثها للعملاء",
+      });
+      await loadOverview();
+    }
+  }
+
+  const filteredOrders = (overview?.orders ?? []).filter((ord) => {
+    const matchesSearch = ord.trackingNumber
+      .toLowerCase()
+      .includes(orderSearch.trim().toLowerCase());
+    const matchesType =
+      orderTypeFilter === "ALL" || (ord.orderType ?? "B2C") === orderTypeFilter;
+    const matchesStatus = statusFilter === "ALL" || ord.status === statusFilter;
+    return matchesSearch && matchesType && matchesStatus;
+  });
+
+  const translateAuditActor = (actorId: string) => {
+    if (actorId === "staff_ops") return "فريق العمليات / الإدارة";
+    if (actorId === "admin") return "مدير النظام";
+    if (actorId === "system") return "النظام الآلي";
+    const staff = overview?.staffUsers?.find((s) => s.staffId === actorId);
+    if (staff) return `${staff.email} (${staff.roleName})`;
+    return actorId;
+  };
+
+  const translateAuditAction = (actionType: string) => {
+    const map: Record<string, string> = {
+      DISPATCH_ASSIGN_COURIER: "تعيين مندوب توصيل للطلب",
+      REFUND_DECISION: "قرار استرداد مالي",
+      COD_SETTLEMENT_RECEIVED: "استلام وتصفير عهدة التحصيل النقدي",
+      DRIVER_PAYOUT_APPROVED: "اعتماد صرف مستحقات السائق",
+      MERCHANT_SETTLEMENT_COMPLETED: "تسوية مستحقات المتجر",
+      OPS_APPROVED: "موافقة العمليات على الطلب",
+      OPS_REJECTED: "رفض الطلب من العمليات",
+      PRICING_UPDATED: "تحديث قواعد التسعير",
+      INTAKE_UPDATED: "تحديث حالة استقبال الطلبات",
+      STAFF_UPDATED: "تحديث بيانات وصلاحيات الموظف",
+      COMPLAINT_REPLIED: "الرد على شكوى عميل",
+    };
+    return map[actionType] ?? actionType;
+  };
+
+  const translateAuditTarget = (targetId: string) => {
+    const matchedOrder = overview?.orders?.find((o) => o.orderId === targetId);
+    if (matchedOrder) return `طرد (${matchedOrder.parcelBrief})`;
+    const matchedDriver = overview?.couriers?.find((c) => c.courierId === targetId);
+    if (matchedDriver) return `مندوب: ${matchedDriver.name}`;
+    const matchedMerchant = overview?.merchants?.find((m) => m.merchantId === targetId);
+    if (matchedMerchant) return `متجر: ${matchedMerchant.name}`;
+    if (targetId.startsWith("ord_")) return `طلب (${targetId})`;
+    if (targetId.startsWith("drv_")) return `مندوب (${targetId})`;
+    if (targetId.startsWith("merch_")) return `متجر (${targetId})`;
+    if (targetId.startsWith("cmp_")) return `شكوى (${targetId})`;
+    if (targetId.startsWith("ref_")) return `طلب استرداد (${targetId})`;
+    return targetId;
+  };
+
+  const filteredAudit = (overview?.auditEntries ?? []).filter((entry) => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      entry.actorId.toLowerCase().includes(q) ||
+      translateAuditActor(entry.actorId).toLowerCase().includes(q) ||
+      entry.actionType.toLowerCase().includes(q) ||
+      translateAuditAction(entry.actionType).toLowerCase().includes(q) ||
+      entry.targetEntityId.toLowerCase().includes(q) ||
+      translateAuditTarget(entry.targetEntityId).toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <DashboardShell
+      portalTitle="لوحة الإدارة"
+      pageTitle="لوحة التحكم المركزية"
+      pageSubtitle="إدارة الطلبات، التعيين اليدوي للمندوبين، التسعير، وسجل التدقيق"
+      navItems={[
+        { id: "overview", label: "لوحة التحكم والتعيين", icon: <DashboardIcon fontSize="small" /> },
+        { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "finance", label: "المالية والتقارير (COD)", icon: <WalletIcon fontSize="small" /> },
+        { id: "pricing", label: "المناطق والتسعير", icon: <PriceChangeIcon fontSize="small" /> },
+        { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
+        { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
+        { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
+        { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
+      ]}
+      activeNavId={tab}
+      onSelectNav={(id) =>
+        setTab(
+          id as
+          | "overview"
+          | "entities"
+          | "finance"
+          | "pricing"
+          | "ads"
+          | "staff"
+          | "complaints"
+          | "audit",
+        )
+      }
+      userTitle="مدير العمليات (RBAC)"
+      userSubtitle="مركز إداري موحد — قطاع غزة"
+      logoutHref="/login/admin"
+      headerAction={
+        overview && (
+          <Button
+            variant="outlined"
+            size="small"
+            color={overview.acceptingOrders ? "warning" : "primary"}
+            onClick={() => void toggleIntake()}
+            sx={{ borderRadius: 999, px: 2.5, fontWeight: 700 }}
+          >
+            {overview.acceptingOrders
+              ? "إيقاف استقبال الطلبات مؤقتاً"
+              : "إعادة فتح استقبال الطلبات"}
+          </Button>
+        )
+      }
+    >
+      {loading && <LinearProgress sx={{ mb: 3, borderRadius: 1 }} />}
+
+      {overview && tab === "overview" && (
+        <Stack spacing={3}>
+          {/* Standardized KPI Grid */}
+          <KpiGrid columns={{ xs: 1, sm: 2, lg: 4 }}>
+            <KpiStatCard
+              title="طلبات الأفراد (B2C)"
+              value={overview.b2cCount}
+              icon={<OrdersIcon color="primary" />}
+            />
+            <KpiStatCard
+              title="طلبات المتاجر (B2B)"
+              value={overview.b2bCount}
+              icon={<StoreIcon color="primary" />}
+            />
+            <KpiStatCard
+              title="حالة استقبال الطلبات"
+              value={overview.acceptingOrders ? "مفعّل" : "متوقف"}
+              valueColor={overview.acceptingOrders ? "success.main" : "error.main"}
+              icon={<ActiveIcon color={overview.acceptingOrders ? "success" : "error"} />}
+            />
+            <KpiStatCard
+              title="سجلات التدقيق"
+              value={overview.auditEntries.length}
+              icon={<SecurityIcon color="primary" />}
+            />
+          </KpiGrid>
+
+          {/* Manual Dispatch Table Card with Search & Status Filter */}
+          <Card sx={{ borderRadius: 3.5 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                justifyContent="space-between"
+                alignItems={{ xs: "stretch", sm: "center" }}
+                spacing={2}
+                sx={{ mb: 2.5 }}
+              >
+                <Box>
+                  <Typography variant="h6" fontWeight={700}>
+                    التعيين اليدوي للمندوبين (Manual Dispatch)
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    إسناد المندوبين للطلبات المؤكدة إلكترونياً
+                  </Typography>
+                </Box>
+
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                  <TextField
+                    size="small"
+                    placeholder="بحث برقم التتبع..."
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                      sx: { borderRadius: 999 },
+                    }}
+                  />
+                  <FormControl size="small" sx={{ minWidth: 150 }}>
+                    <InputLabel>نوع الطلب</InputLabel>
+                    <Select
+                      label="نوع الطلب"
+                      value={orderTypeFilter}
+                      onChange={(e) => setOrderTypeFilter(e.target.value as "ALL" | "B2C" | "B2B")}
+                    >
+                      <MenuItem value="ALL">الكل (عملاء + متاجر)</MenuItem>
+                      <MenuItem value="B2C">طلبات العملاء (B2C)</MenuItem>
+                      <MenuItem value="B2B">طلبات المتاجر (B2B)</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <FormControl size="small" sx={{ minWidth: 180 }}>
+                    <InputLabel>تصفية الحالة</InputLabel>
+                    <Select
+                      label="تصفية الحالة"
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                    >
+                      <MenuItem value="ALL">جميع الحالات</MenuItem>
+                      <MenuItem value="AWAITING_COURIER_ASSIGNMENT">بانتظار تعيين المندوب</MenuItem>
+                      <MenuItem value="COURIER_ASSIGNED">تم تعيين المندوب</MenuItem>
+                      <MenuItem value="OUT_FOR_DELIVERY">قيد التوصيل</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Stack>
+              </Stack>
+
+              <TableContainer>
+                <Table sx={{ minWidth: 820 }}>
+                  <colgroup>
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "23%" }} />
+                    <col style={{ width: "14%" }} />
+                    <col style={{ width: "24%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>رقم التتبع</TableCell>
+                      <TableCell>بيانات الطلب والمسار</TableCell>
+                      <TableCell>سير العملية (7 مراحل)</TableCell>
+                      <TableCell>المندوب المعين</TableCell>
+                      <TableCell align="left">الإجراءات والتفاصيل</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filteredOrders.map((ord) => {
+                      const prog = getAdminDeliveryProgress(ord);
+                      const opsState = ord.opsStatus ?? "PENDING";
+                      const selectedDrv = selectedCourierByOrder[ord.orderId] || overview.couriers[0]?.courierId || "";
+                      return (
+                        <TableRow key={ord.orderId} hover>
+                          <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                            {ord.trackingNumber}
+                          </TableCell>
+                          <TableCell>
+                            <Stack direction="row" alignItems="center" spacing={0.75}>
+                              <Chip
+                                label={ord.orderType === "B2B" ? "متجر" : "عميل"}
+                                size="small"
+                              />
+                              <Typography variant="body2" fontWeight={700} noWrap>
+                                {ord.merchantName || ord.senderName || "—"}
+                              </Typography>
+                            </Stack>
+                            {ord.parcelBrief && (
+                              <Typography variant="caption" color="text.secondary" display="block" noWrap sx={{ maxWidth: 230 }}>
+                                {ord.parcelBrief}
+                              </Typography>
+                            )}
+                            {(ord.senderAddress?.area || ord.recipient?.address?.area) && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {ord.senderAddress?.area || "—"} ← {ord.recipient?.address?.area || "—"}
+                              </Typography>
+                            )}
+                            {ord.quote && (
+                              <Typography variant="caption" color="primary" fontWeight={700} display="block">
+                                {ord.quote.feeAmount} ₪
+                              </Typography>
+                            )}
+                            <Box sx={{ mt: 0.5 }}>
+                              <PaymentReceiptBadge
+                                payment={ord.payment}
+                                onInspect={() => setSelectedOrder(ord)}
+                              />
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            <Box sx={{ minWidth: 165 }}>
+                              <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.35 }}>
+                                <Typography variant="caption" fontWeight={700} color={`${prog.color}.main`}>
+                                  {prog.label}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {prog.percent}%
+                                </Typography>
+                              </Stack>
+                              <LinearProgress
+                                variant="determinate"
+                                value={prog.percent}
+                                color={prog.color}
+                                sx={{ height: 6, borderRadius: 999 }}
+                              />
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            {ord.assignedCourierName ?? (
+                              <Typography variant="body2" color="text.secondary">
+                                غير معين
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableActionsCell align="left">
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => setSelectedOrder(ord)}
+                            >
+                              التفاصيل
+                            </Button>
+                            {opsState === "PENDING" && ord.status !== "CANCELLED" ? (
+                              <>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  color="primary"
+                                  onClick={() => void handleAdminOpsDecision(ord.orderId, "APPROVED")}
+                                >
+                                  قبول
+                                </Button>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="error"
+                                  onClick={() => void handleAdminOpsDecision(ord.orderId, "REJECTED")}
+                                >
+                                  رفض
+                                </Button>
+                              </>
+                            ) : opsState !== "REJECTED" && ord.status !== "DELIVERED" && ord.status !== "CANCELLED" ? (
+                              <>
+                                <FormControl size="small" sx={{ minWidth: 120 }}>
+                                  <Select
+                                    value={selectedDrv}
+                                    onChange={(e) =>
+                                      setSelectedCourierByOrder((prev) => ({
+                                        ...prev,
+                                        [ord.orderId]: e.target.value,
+                                      }))
+                                    }
+                                  >
+                                    {overview.couriers.map((c) => (
+                                      <MenuItem key={c.courierId} value={c.courierId}>
+                                        {c.name}
+                                      </MenuItem>
+                                    ))}
+                                  </Select>
+                                </FormControl>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  color="primary"
+                                  disabled={!selectedDrv}
+                                  onClick={async () => {
+                                    const r = await fetch("/api/admin/dispatch", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ orderId: ord.orderId, courierId: selectedDrv }),
+                                    });
+                                    const d = await r.json();
+                                    if (d.ok) {
+                                      showDialog({
+                                        kind: "success",
+                                        title: "تم تعيين المندوب بنجاح",
+                                        message: `تم إسناد الطلب ${ord.trackingNumber} وتوثيق العملية في سجل التدقيق.`,
+                                        referenceLabel: "مرجع التدقيق",
+                                        referenceValue: d.auditEntry.entryId,
+                                      });
+                                      await loadOverview();
+                                    }
+                                  }}
+                                >
+                                  تعيين
+                                </Button>
+                              </>
+                            ) : null}
+                          </TableActionsCell>
+                        </TableRow>
+                      );
+                    })}
+                    {filteredOrders.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                          لا توجد طلبات مطابقة لمعايير البحث الحالية.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
+        </Stack>
+      )}
+
+      {overview && tab === "entities" && (
+        <Grid2 container spacing={3}>
+          {/* Add & Manage Couriers */}
+          <Grid2 size={{ xs: 12, lg: 6 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  إضافة وتفعيل وحظر السائقين
+                </Typography>
+                <Stack spacing={1.5} sx={{ mb: 3 }}>
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="اسم السائق"
+                      value={newCourierName}
+                      onChange={(e) => setNewCourierName(e.target.value)}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="رقم الجوال"
+                      value={newCourierPhone}
+                      onChange={(e) => setNewCourierPhone(e.target.value)}
+                    />
+                  </Stack>
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="منطقة التغطية"
+                      value={newCourierZone}
+                      onChange={(e) => setNewCourierZone(e.target.value)}
+                    />
+                    <FormControl fullWidth size="small">
+                      <InputLabel>المركبة</InputLabel>
+                      <Select
+                        label="المركبة"
+                        value={newCourierVehicle}
+                        onChange={(e) => setNewCourierVehicle(e.target.value)}
+                      >
+                        <MenuItem value="BICYCLE">دراجة</MenuItem>
+                        <MenuItem value="CAR">سيارة</MenuItem>
+                        <MenuItem value="VAN">فان</MenuItem>
+                        <MenuItem value="PICKUP_TRUCK">بيك أب</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Stack>
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="بداية الدوام (الشفت)"
+                      value={newCourierShiftStart}
+                      onChange={(e) => setNewCourierShiftStart(e.target.value)}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="نهاية الدوام (الشفت)"
+                      value={newCourierShiftEnd}
+                      onChange={(e) => setNewCourierShiftEnd(e.target.value)}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                  </Stack>
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      void (async () => {
+                        const r = await fetch("/api/admin/couriers", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            name: newCourierName,
+                            phone: newCourierPhone,
+                            zone: newCourierZone,
+                            vehicleType: newCourierVehicle,
+                            shiftStart: newCourierShiftStart,
+                            shiftEnd: newCourierShiftEnd,
+                          }),
+                        });
+                        const d = await r.json();
+                        if (!d.ok) {
+                          setFeedback({ severity: "error", text: d.messageAr ?? "تعذر إضافة السائق" });
+                          return;
+                        }
+                        setNewCourierName("");
+                        setNewCourierPhone("");
+                        setFeedback({ severity: "success", text: "تمت إضافة السائق في قاعدة البيانات" });
+                        await loadOverview();
+                      })();
+                    }}
+                  >
+                    إضافة سائق جديد
+                  </Button>
+                </Stack>
+
+                <Stack spacing={1.25}>
+                  {overview.couriers.map((c) => {
+                    const edit = shiftEdits[c.courierId] ?? {
+                      start: c.shiftStart ?? "08:00",
+                      end: c.shiftEnd ?? "16:00",
+                    };
+                    return (
+                      <Box
+                        key={c.courierId}
+                        sx={{
+                          border: "1px solid #E2E8F0",
+                          borderRadius: 2,
+                          p: 1.5,
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          sx={{ mb: 1 }}
+                        >
+                          <Box>
+                            <Typography fontWeight={700}>{c.name}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {c.phone || ""} · {c.zone} · {c.vehicleType || "CAR"}
+                            </Typography>
+                          </Box>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color={c.isActive !== false ? "error" : "primary"}
+                            onClick={() => {
+                              void (async () => {
+                                await fetch(`/api/admin/couriers/${c.courierId}/active`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ isActive: c.isActive === false }),
+                                });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            {c.isActive !== false ? "حظر" : "تفعيل"}
+                          </Button>
+                        </Stack>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <TextField
+                            size="small"
+                            type="time"
+                            label="من"
+                            value={edit.start}
+                            onChange={(e) =>
+                              setShiftEdits((prev) => ({
+                                ...prev,
+                                [c.courierId]: { ...edit, start: e.target.value },
+                              }))
+                            }
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ width: 130 }}
+                          />
+                          <TextField
+                            size="small"
+                            type="time"
+                            label="إلى"
+                            value={edit.end}
+                            onChange={(e) =>
+                              setShiftEdits((prev) => ({
+                                ...prev,
+                                [c.courierId]: { ...edit, end: e.target.value },
+                              }))
+                            }
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ width: 130 }}
+                          />
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={() => {
+                              void (async () => {
+                                const res = await fetch(`/api/admin/couriers/${c.courierId}/shift`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ shiftStart: edit.start, shiftEnd: edit.end }),
+                                });
+                                const data = await res.json();
+                                if (data.ok) {
+                                  setFeedback({ severity: "success", text: `تم تحديث شفت ${c.name}` });
+                                  await loadOverview();
+                                }
+                              })();
+                            }}
+                          >
+                            حفظ الدوام
+                          </Button>
+                        </Stack>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          {/* Add & Manage Merchants */}
+          <Grid2 size={{ xs: 12, lg: 6 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  إضافة وتفعيل وحظر المتاجر
+                </Typography>
+                <Stack spacing={1.5} sx={{ mb: 3 }}>
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="اسم المتجر"
+                      value={newMerchantName}
+                      onChange={(e) => setNewMerchantName(e.target.value)}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="البريد الإلكتروني"
+                      value={newMerchantEmail}
+                      onChange={(e) => setNewMerchantEmail(e.target.value)}
+                    />
+                  </Stack>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>جهة دفع رسوم التوصيل</InputLabel>
+                    <Select
+                      label="جهة دفع رسوم التوصيل"
+                      value={newMerchantFeePayer}
+                      onChange={(e) => setNewMerchantFeePayer(e.target.value)}
+                    >
+                      <MenuItem value="MERCHANT">على المتجر</MenuItem>
+                      <MenuItem value="CUSTOMER">على المستلم</MenuItem>
+                      <MenuItem value="SPLIT">مناصفة</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      void (async () => {
+                        const r = await fetch("/api/admin/merchants", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            name: newMerchantName,
+                            email: newMerchantEmail,
+                            feePayer: newMerchantFeePayer,
+                          }),
+                        });
+                        const d = await r.json();
+                        if (!d.ok) {
+                          setFeedback({ severity: "error", text: d.messageAr ?? "تعذر إضافة المتجر" });
+                          return;
+                        }
+                        setNewMerchantName("");
+                        setNewMerchantEmail("");
+                        setFeedback({ severity: "success", text: "تمت إضافة المتجر واتفاقيته" });
+                        await loadOverview();
+                      })();
+                    }}
+                  >
+                    إضافة متجر جديد
+                  </Button>
+                </Stack>
+
+                <Stack spacing={1.25}>
+                  {(overview.merchants ?? []).map((m) => (
+                    <Box
+                      key={m.merchantId}
+                      sx={{
+                        border: "1px solid #E2E8F0",
+                        borderRadius: 2,
+                        p: 1.5,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Box>
+                        <Typography fontWeight={700}>{m.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {m.email} · {m.orderCount} طلبات
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color={m.isActive ? "error" : "primary"}
+                        onClick={() => {
+                          void (async () => {
+                            await fetch(`/api/admin/merchants/${m.merchantId}/active`, {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ isActive: !m.isActive }),
+                            });
+                            await loadOverview();
+                          })();
+                        }}
+                      >
+                        {m.isActive ? "حظر" : "تفعيل"}
+                      </Button>
+                    </Box>
+                  ))}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+      )}
+
+      {overview && tab === "finance" && (
+        <Stack spacing={3}>
+          {/* Standardized Financial KPIs */}
+          <KpiGrid columns={{ xs: 2, md: 4 }}>
+            <KpiStatCard
+              title="إجمالي إيرادات التوصيل"
+              value={overview.kpis?.totalRevenue ?? 0}
+              unit="₪"
+              valueColor="primary.main"
+              icon={<WalletIcon color="primary" />}
+            />
+            <KpiStatCard
+              title="صافي عائد المنصة"
+              value={overview.kpis?.platformCommission ?? 0}
+              unit="₪"
+              valueColor="success.main"
+              icon={<PriceChangeIcon color="success" />}
+            />
+            <KpiStatCard
+              title="استحقاقات المناديب"
+              value={overview.kpis?.totalCourierDues ?? 0}
+              unit="₪"
+              valueColor="warning.main"
+              icon={<EntitiesIcon color="warning" />}
+            />
+            <KpiStatCard
+              title="نسبة التسليم الناجح"
+              value={`${overview.kpis?.deliveryRate ?? 100}%`}
+              valueColor="success.main"
+              icon={<ActiveIcon color="success" />}
+            />
+          </KpiGrid>
+
+          {/* Per-Order Financial Return Breakdown */}
+          <Card sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                العائد المالي من كل عملية توصيل
+              </Typography>
+              <TableContainer>
+                <Table sx={{ minWidth: 720 }}>
+                  <colgroup>
+                    <col style={{ width: "24%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "15%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>الطلب / الطرد</TableCell>
+                      <TableCell>المندوب</TableCell>
+                      <TableCell>الحالة</TableCell>
+                      <TableCell>أجرة التوصيل الكلية</TableCell>
+                      <TableCell>استحقاق المندوب</TableCell>
+                      <TableCell align="left">صافي عائد المنصة</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {overview.orders
+                      .filter((o) => o.status !== "CANCELLED")
+                      .map((ord) => {
+                        const totalFee = ord.quote?.feeAmount ?? 0;
+                        const courierDue =
+                          ord.courierDue ??
+                          ord.driverFee ??
+                          Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+                        const platformNet = ord.platformNet ?? Math.round((totalFee - courierDue) * 100) / 100;
+                        const statusLabels: Record<
+                          string,
+                          { label: string; color: "default" | "primary" | "success" | "warning" | "error" }
+                        > = {
+                          CREATED: { label: "جديد", color: "default" },
+                          AWAITING_COURIER_ASSIGNMENT: { label: "بانتظار المندوب", color: "warning" },
+                          COURIER_ASSIGNED: { label: "تم تعيين مندوب", color: "primary" },
+                          PARCEL_PICKED_UP: { label: "تم الاستلام", color: "primary" },
+                          PICKED_UP: { label: "تم الاستلام", color: "primary" },
+                          OUT_FOR_DELIVERY: { label: "في الطريق", color: "primary" },
+                          DELIVERED: { label: "تم التسليم", color: "success" },
+                          DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
+                          RETURNED_TO_SENDER: { label: "مرتجع", color: "error" },
+                        };
+                        const st = statusLabels[ord.status] ?? { label: ord.status, color: "default" as const };
+                        return (
+                          <TableRow key={ord.orderId} hover>
+                            <TableCell>
+                              <Typography variant="body2" fontWeight={700}>
+                                {ord.parcelBrief || "طرد"}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                                {ord.trackingNumber}
+                              </Typography>
+                            </TableCell>
+                            <TableCell>{ord.assignedCourierName || "—"}</TableCell>
+                            <TableCell>
+                              <Chip size="small" label={st.label} color={st.color} />
+                            </TableCell>
+                            <TableCell>
+                              <CurrencyText amount={totalFee} />
+                            </TableCell>
+                            <TableCell>
+                              <CurrencyText amount={courierDue} color="warning.main" />
+                            </TableCell>
+                            <TableCell align="left">
+                              <CurrencyText
+                                amount={platformNet}
+                                color={platformNet >= 0 ? "success.main" : "error.main"}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    {overview.orders.filter((o) => o.status !== "CANCELLED").length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                          لا توجد عمليات توصيل مسجلة حتى الآن.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
+
+          {/* Driver COD Settlement & Payout Approvals */}
+          <Card sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                استحقاقات المناديب والعهدة النقدية (COD)
+              </Typography>
+              <TableContainer>
+                <Table sx={{ minWidth: 720 }}>
+                  <colgroup>
+                    <col style={{ width: "22%" }} />
+                    <col style={{ width: "14%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "30%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>المندوب</TableCell>
+                      <TableCell>توصيلات مكتملة</TableCell>
+                      <TableCell>العهدة النقدية (COD)</TableCell>
+                      <TableCell>استحقاقات المندوب</TableCell>
+                      <TableCell align="left">إجراءات التسوية والصرف</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {overview.couriers.map((c) => (
+                      <TableRow key={c.courierId} hover>
+                        <TableCell sx={{ fontWeight: 700 }}>{c.name}</TableCell>
+                        <TableCell>{c.deliveredCount ?? 0}</TableCell>
+                        <TableCell>
+                          <CurrencyText amount={c.codCustody ?? 0} color="warning.main" />
+                        </TableCell>
+                        <TableCell>
+                          <CurrencyText amount={c.earningsBalance ?? 0} color="primary.main" />
+                        </TableCell>
+                        <TableActionsCell align="left">
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() => {
+                              void (async () => {
+                                const r = await fetch("/api/admin/finance/settle-cod", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    courierId: c.courierId,
+                                    amount: c.codCustody ?? 0,
+                                  }),
+                                });
+                                const d = await r.json();
+                                setFeedback({ severity: "success", text: d.messageAr });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            استلام وتصفير COD
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={() => {
+                              void (async () => {
+                                const r = await fetch("/api/admin/finance/approve-payout", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    courierId: c.courierId,
+                                    amount: c.earningsBalance ?? 0,
+                                  }),
+                                });
+                                const d = await r.json();
+                                setFeedback({ severity: "success", text: d.messageAr });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            اعتماد صرف الأرباح
+                          </Button>
+                        </TableActionsCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
+
+          {/* Merchant Settlements */}
+          <Card sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                تسوية مستحقات المتاجر
+              </Typography>
+              <TableContainer>
+                <Table sx={{ minWidth: 620 }}>
+                  <colgroup>
+                    <col style={{ width: "34%" }} />
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "20%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>المتجر</TableCell>
+                      <TableCell>عدد الطلبات</TableCell>
+                      <TableCell>إجمالي المستحقات / الرسوم</TableCell>
+                      <TableCell align="left">تسوية</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {(overview.merchants ?? []).map((m) => (
+                      <TableRow key={m.merchantId} hover>
+                        <TableCell sx={{ fontWeight: 700 }}>{m.name}</TableCell>
+                        <TableCell>{m.orderCount}</TableCell>
+                        <TableCell>
+                          <CurrencyText amount={m.totalFees} />
+                        </TableCell>
+                        <TableActionsCell align="left">
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={() => {
+                              void (async () => {
+                                const r = await fetch("/api/admin/finance/settle-merchant", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    merchantId: m.merchantId,
+                                    amount: m.totalFees,
+                                  }),
+                                });
+                                const d = await r.json();
+                                setFeedback({ severity: "success", text: d.messageAr });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            تسوية المستحقات
+                          </Button>
+                        </TableActionsCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
+
+          {/* Admin-Managed Electronic Payment & Fee Summary Settings */}
+          <Card sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                إعدادات الدفع الإلكتروني وملخص الرسوم (تظهر للعميل)
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                يتم إدارة كافة بيانات الحسابات البنكية والمحافظ الإلكترونية والملاحظات المالية من هنا وتظهر فوراً في شاشة الدفع للزبون.
+              </Typography>
+              <Grid2 container spacing={2} sx={{ mb: 2.5 }}>
+                <Grid2 size={{ xs: 12 }}>
+                  <TextField
+                    fullWidth
+                    label="الجهة المستفيدة"
+                    value={paymentBeneficiary}
+                    onChange={(e) => setPaymentBeneficiary(e.target.value)}
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, md: 6 }}>
+                  <Stack spacing={1.5} sx={{ p: 2, border: "1px solid #E2E8F0", borderRadius: 2 }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={bankTransferEnabled}
+                          onChange={(e) => setBankTransferEnabled(e.target.checked)}
+                        />
+                      }
+                      label="تفعيل التحويل البنكي"
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="اسم البنك / نوع الحساب"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="رقم الحساب / IBAN"
+                      value={bankAccountNumber}
+                      onChange={(e) => setBankAccountNumber(e.target.value)}
+                    />
+                  </Stack>
+                </Grid2>
+                <Grid2 size={{ xs: 12, md: 6 }}>
+                  <Stack spacing={1.5} sx={{ p: 2, border: "1px solid #E2E8F0", borderRadius: 2 }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={eWalletEnabled}
+                          onChange={(e) => setEWalletEnabled(e.target.checked)}
+                        />
+                      }
+                      label="تفعيل المحفظة الإلكترونية"
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="اسم المحفظة الإلكترونية"
+                      value={walletName}
+                      onChange={(e) => setWalletName(e.target.value)}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="رقم المحفظة"
+                      value={walletNumber}
+                      onChange={(e) => setWalletNumber(e.target.value)}
+                    />
+                  </Stack>
+                </Grid2>
+                <Grid2 size={{ xs: 12 }}>
+                  <TextField
+                    fullWidth
+                    label="ملاحظة ملخص الرسوم والدفع للعميل"
+                    value={paymentNoteAr}
+                    onChange={(e) => setPaymentNoteAr(e.target.value)}
+                  />
+                </Grid2>
+              </Grid2>
+              <Button variant="contained" color="primary" onClick={() => void savePaymentSettings()}>
+                حفظ إعدادات الدفع الإلكتروني
+              </Button>
+            </CardContent>
+          </Card>
+        </Stack>
+      )}
+
+      {overview && tab === "pricing" && (
+        <Grid2 container spacing={3}>
+          <Grid2 size={{ xs: 12, md: 7 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  قواعد التسعير حسب المسافة
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                  تُستخدم هذه القواعد لاحتساب رسوم توصيل الأفراد قبل تأكيد الدفع.
+                </Typography>
+                <Grid2 container spacing={2} sx={{ mb: 3 }}>
+                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      type="number"
+                      label="التعرفة الأساسية (₪)"
+                      value={baseFee}
+                      onChange={(e) => setBaseFee(Number(e.target.value))}
+                    />
+                  </Grid2>
+                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      type="number"
+                      label="سعر الكيلومتر (₪)"
+                      value={perKmRate}
+                      onChange={(e) => setPerKmRate(Number(e.target.value))}
+                    />
+                  </Grid2>
+                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      type="number"
+                      label="نسبة عمولة السائق (%)"
+                      value={driverCommissionPct}
+                      onChange={(e) => setDriverCommissionPct(Number(e.target.value))}
+                    />
+                  </Grid2>
+                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      disabled
+                      label="نسبة عمولة المنصة (%)"
+                      value={100 - driverCommissionPct}
+                    />
+                  </Grid2>
+                </Grid2>
+                <Button variant="contained" color="primary" onClick={() => void savePricing()} sx={{ mb: 3 }}>
+                  حفظ قواعد التسعير والعمولات
+                </Button>
+
+                <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+                  مناطق التغطية النشطة
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                  {coverageZones.map((z) => (
+                    <Chip
+                      key={z}
+                      label={z}
+                      color="primary"
+                      variant="outlined"
+                      onDelete={() => setCoverageZones((prev) => prev.filter((x) => x !== z))}
+                    />
+                  ))}
+                </Stack>
+                <Stack direction="row" spacing={1}>
+                  <TextField
+                    size="small"
+                    placeholder="أضف منطقة تغطية جديدة..."
+                    value={newZoneInput}
+                    onChange={(e) => setNewZoneInput(e.target.value)}
+                  />
+                  <Button
+                    variant="outlined"
+                    onClick={() => {
+                      const z = newZoneInput.trim();
+                      if (!z || coverageZones.includes(z)) return;
+                      setCoverageZones((prev) => [...prev, z]);
+                      setNewZoneInput("");
+                    }}
+                  >
+                    إضافة منطقة
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, md: 5 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  حالة استقبال الطلبات والإيقاف المجدول
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  تحديد وقت معين يتوقف فيه استقبال الطلبات من المتاجر والزبائن، أو الإيقاف اليدوي الفوري.
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+                  <Chip
+                    label={
+                      overview.currentlyAcceptingOrders === false
+                        ? "لا يستقبل طلبات حالياً"
+                        : "يستقبل الطلبات حالياً"
+                    }
+                    color={overview.currentlyAcceptingOrders === false ? "error" : "success"}
+                  />
+                  {overview.blackoutEnabled && (
+                    <Chip
+                      label={`إيقاف يومي: ${overview.blackoutStart} - ${overview.blackoutEnd}`}
+                      color="warning"
+                      variant="outlined"
+                    />
+                  )}
+                </Stack>
+                <Stack spacing={1.75}>
+                  <Button variant="outlined" fullWidth onClick={() => void toggleIntake()}>
+                    {overview.acceptingOrders
+                      ? "إيقاف استقبال الطلبات يدوياً الآن"
+                      : "إعادة فتح استقبال الطلبات يدوياً"}
+                  </Button>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={blackoutEnabled}
+                        onChange={(e) => setBlackoutEnabled(e.target.checked)}
+                      />
+                    }
+                    label="تفعيل فترة إيقاف يومية محددة (للمتاجر والزبائن)"
+                  />
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="من الساعة"
+                      value={blackoutStart}
+                      onChange={(e) => setBlackoutStart(e.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="إلى الساعة"
+                      value={blackoutEnd}
+                      onChange={(e) => setBlackoutEnd(e.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  </Stack>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="رسالة التوقف للزبائن والمتاجر"
+                    value={intakePauseMessage}
+                    onChange={(e) => setIntakePauseMessage(e.target.value)}
+                  />
+                  <Button variant="contained" color="primary" onClick={() => void saveIntakeSchedule()}>
+                    حفظ جدول إيقاف الطلبات
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  تسعير التوصيل الثابت بين المناطق (Admin)
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  تحديد وتحديث أسعار التوصيل الثابتة بين مناطق التغطية المعتمدة.
+                </Typography>
+                <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2.5 }}>
+                  <FormControl size="small" sx={{ minWidth: 160 }}>
+                    <InputLabel>من منطقة</InputLabel>
+                    <Select label="من منطقة" value={zoneFrom} onChange={(e) => setZoneFrom(e.target.value)}>
+                      {(overview.serviceZones ?? []).map((z) => (
+                        <MenuItem key={z.id} value={z.name}>
+                          {z.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <FormControl size="small" sx={{ minWidth: 160 }}>
+                    <InputLabel>إلى منطقة</InputLabel>
+                    <Select label="إلى منطقة" value={zoneTo} onChange={(e) => setZoneTo(e.target.value)}>
+                      {(overview.serviceZones ?? []).map((z) => (
+                        <MenuItem key={z.id} value={z.name}>
+                          {z.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <TextField
+                    size="small"
+                    type="number"
+                    label="السعر القياسي (₪)"
+                    value={zoneFixedFee}
+                    onChange={(e) => setZoneFixedFee(Number(e.target.value))}
+                    sx={{ width: 150 }}
+                  />
+                  <TextField
+                    size="small"
+                    type="number"
+                    label="السعر السريع (₪)"
+                    value={zoneExpressFee}
+                    onChange={(e) => setZoneExpressFee(Number(e.target.value))}
+                    sx={{ width: 150 }}
+                  />
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      void (async () => {
+                        const r = await fetch("/api/admin/zone-pricing", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            fromZone: zoneFrom,
+                            toZone: zoneTo,
+                            fixedFee: zoneFixedFee,
+                            expressFee: zoneExpressFee,
+                          }),
+                        });
+                        const d = await r.json();
+                        if (d.ok) {
+                          setFeedback({ severity: "success", text: "تم حفظ تسعيرة المنطقة الثابتة" });
+                          await loadOverview();
+                        }
+                      })();
+                    }}
+                  >
+                    حفظ التسعيرة
+                  </Button>
+                </Stack>
+
+                <TableContainer>
+                  <Table sx={{ minWidth: 540 }}>
+                    <colgroup>
+                      <col style={{ width: "42%" }} />
+                      <col style={{ width: "20%" }} />
+                      <col style={{ width: "20%" }} />
+                      <col style={{ width: "18%" }} />
+                    </colgroup>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>المسار بين المنطقتين</TableCell>
+                        <TableCell>القياسي (₪)</TableCell>
+                        <TableCell>السريع (₪)</TableCell>
+                        <TableCell align="left">حذف</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {(overview.zonePricingRules ?? []).map((rule) => (
+                        <TableRow key={rule.id} hover>
+                          <TableCell sx={{ fontWeight: 700 }}>
+                            {rule.fromZone} ↔ {rule.toZone}
+                          </TableCell>
+                          <TableCell>
+                            <CurrencyText amount={rule.fixedFee} />
+                          </TableCell>
+                          <TableCell>
+                            <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
+                          </TableCell>
+                          <TableActionsCell align="left">
+                            <Button
+                              size="small"
+                              color="error"
+                              onClick={() => {
+                                showConfirm({
+                                  title: "تأكيد حذف التسعيرة",
+                                  message: `هل تريد حذف التسعيرة الثابتة لمسار ${rule.fromZone} ↔ ${rule.toZone}؟`,
+                                  confirmLabel: "نعم، حذف",
+                                  destructive: true,
+                                  onConfirm: async () => {
+                                    await fetch(`/api/admin/zone-pricing/${rule.id}`, { method: "DELETE" });
+                                    showToast("تم حذف التسعيرة بنجاح", "info");
+                                    await loadOverview();
+                                  },
+                                });
+                              }}
+                            >
+                              حذف
+                            </Button>
+                          </TableActionsCell>
+                        </TableRow>
+                      ))}
+                      {(!overview.zonePricingRules || overview.zonePricingRules.length === 0) && (
+                        <TableRow>
+                          <TableCell colSpan={4} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                            لا توجد تسعيرات ثابتة مضافة بعد.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+      )}
+
+      {overview && tab === "audit" && (
+        <Card sx={{ borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={2}
+              sx={{ mb: 2.5 }}
+            >
+              <Stack direction="row" spacing={1.5} alignItems="center">
+                <Typography variant="h6" fontWeight={700}>
+                  سجل التدقيق
+                </Typography>
+                <Chip label="للقراءة فقط" size="small" color="primary" variant="outlined" />
+              </Stack>
+              <TextField
+                size="small"
+                placeholder="بحث بالمنفذ أو العملية..."
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+            </Stack>
+
+            <TableContainer>
+              <Table sx={{ minWidth: 640 }}>
+                <colgroup>
+                  <col style={{ width: "24%" }} />
+                  <col style={{ width: "30%" }} />
+                  <col style={{ width: "26%" }} />
+                  <col style={{ width: "20%" }} />
+                </colgroup>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>المنفّذ</TableCell>
+                    <TableCell>العملية</TableCell>
+                    <TableCell>السجل المستهدف</TableCell>
+                    <TableCell align="left">الوقت</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredAudit.map((entry) => (
+                    <TableRow key={entry.entryId} hover>
+                      <TableCell>{translateAuditActor(entry.actorId)}</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>{translateAuditAction(entry.actionType)}</TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                        {translateAuditTarget(entry.targetEntityId)}
+                      </TableCell>
+                      <TableCell align="left" sx={{ whiteSpace: "nowrap" }}>
+                        {new Date(entry.occurredAt).toLocaleString("ar-EG")}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {filteredAudit.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                        لا توجد سجلات تدقيق مطابقة.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </CardContent>
+        </Card>
+      )}
+
+      {overview && tab === "ads" && (
+        <Grid2 container spacing={3}>
+          <Grid2 size={{ xs: 12, md: 5 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  رفع إعلان جديد (ضغط WebP تلقائي)
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  تُضغط الصورة تلقائياً إلى صيغة WebP وتظهر في بنر الصفحة الرئيسية للزبون.
+                </Typography>
+                <Stack spacing={2}>
+                  <TextField
+                    fullWidth
+                    label="عنوان الإعلان"
+                    placeholder="مثال: خصم 20% على التوصيل السريع"
+                    value={adTitle}
+                    onChange={(e) => setAdTitle(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
+                    label="رابط عند النقر (اختياري)"
+                    placeholder="https://..."
+                    value={adLinkUrl}
+                    onChange={(e) => setAdLinkUrl(e.target.value)}
+                  />
+                  <FormControl fullWidth>
+                    <InputLabel>موضع الصورة (object-position)</InputLabel>
+                    <Select
+                      label="موضع الصورة (object-position)"
+                      value={adObjectPos}
+                      onChange={(e) => setAdObjectPos(e.target.value)}
+                    >
+                      <MenuItem value="center">المنتصف (center)</MenuItem>
+                      <MenuItem value="top">الأعلى (top)</MenuItem>
+                      <MenuItem value="bottom">الأسفل (bottom)</MenuItem>
+                      <MenuItem value="left">اليسار (left)</MenuItem>
+                      <MenuItem value="right">اليمين (right)</MenuItem>
+                    </Select>
+                  </FormControl>
+
+                  <Button
+                    component="label"
+                    variant="outlined"
+                    startIcon={<UploadIcon />}
+                    sx={{ py: 1.25 }}
+                  >
+                    اختيار صورة (تتحول تلقائياً إلى WebP)
+                    <input
+                      type="file"
+                      hidden
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        void compressImageToWebP(file)
+                          .then((webp) => {
+                            setAdWebpData(webp);
+                            setAdSizeKb(Math.round((webp.length * 3) / 4 / 1024));
+                          })
+                          .catch(() => {
+                            setFeedback({ severity: "error", text: "تعذر معالجة الصورة" });
+                          });
+                      }}
+                    />
+                  </Button>
+
+                  {adWebpData && (
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
+                        معاينة WebP المضغوطة ({adSizeKb} KB):
+                      </Typography>
+                      <Box
+                        component="img"
+                        src={adWebpData}
+                        alt="Preview"
+                        sx={{
+                          width: "100%",
+                          height: 150,
+                          borderRadius: "12px",
+                          objectFit: "cover",
+                          objectPosition: adObjectPos,
+                          border: "1px solid #E2E8F0",
+                        }}
+                      />
+                    </Box>
+                  )}
+
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    disabled={!adWebpData}
+                    onClick={() => {
+                      void (async () => {
+                        const res = await fetch("/api/admin/ads", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            title: adTitle,
+                            imageData: adWebpData,
+                            linkUrl: adLinkUrl || null,
+                            objectPos: adObjectPos,
+                          }),
+                        });
+                        const data = await res.json();
+                        if (data.ok) {
+                          setAdTitle("");
+                          setAdLinkUrl("");
+                          setAdWebpData("");
+                          setAdSizeKb(0);
+                          setFeedback({ severity: "success", text: "تم نشر الإعلان بنجاح" });
+                          await loadOverview();
+                        }
+                      })();
+                    }}
+                  >
+                    نشر الإعلان
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, md: 7 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  الإعلانات المنشورة ({overview.ads?.length ?? 0})
+                </Typography>
+                <Stack spacing={2}>
+                  {(overview.ads ?? []).map((ad) => (
+                    <Box
+                      key={ad.id}
+                      sx={{
+                        border: "1px solid #E2E8F0",
+                        borderRadius: "12px",
+                        p: 1.5,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 2,
+                      }}
+                    >
+                      <Box
+                        component="img"
+                        src={ad.imageData}
+                        alt={ad.title}
+                        sx={{
+                          width: 120,
+                          height: 68,
+                          borderRadius: "8px",
+                          objectFit: "cover",
+                          objectPosition: ad.objectPos,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography fontWeight={700} noWrap>
+                          {ad.title}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                          {ad.linkUrl || "يفتح شاشة إرسال طرد"}
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        color="error"
+                        startIcon={<DeleteIcon />}
+                        onClick={() => {
+                          showConfirm({
+                            title: "تأكيد حذف الإعلان",
+                            message: `هل أنت متأكد من حذف الإعلان "${ad.title}"؟`,
+                            confirmLabel: "نعم، حذف",
+                            destructive: true,
+                            onConfirm: async () => {
+                              await fetch(`/api/admin/ads/${ad.id}`, { method: "DELETE" });
+                              showToast("تم حذف الإعلان", "info");
+                              await loadOverview();
+                            },
+                          });
+                        }}
+                      >
+                        حذف
+                      </Button>
+                    </Box>
+                  ))}
+                  {(!overview.ads || overview.ads.length === 0) && (
+                    <Typography variant="body2" color="text.secondary" align="center" sx={{ py: 4 }}>
+                      لا توجد إعلانات مرفوعة حالياً — يتم عرض شرائح بتكه الافتراضية.
+                    </Typography>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+      )}
+
+      {overview && tab === "staff" && (
+        <Grid2 container spacing={3}>
+          <Grid2 size={{ xs: 12, md: 5 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  إضافة / تحديث موظف متابعة ورقابة
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  امنح الموظف صلاحياته للدخول إلى لوحة المتابعة والرقابة (`/login/ops`).
+                </Typography>
+                <Stack spacing={2}>
+                  <TextField
+                    fullWidth
+                    label="البريد الإلكتروني للموظف"
+                    placeholder="monitor@batka.ps"
+                    value={staffEmail}
+                    onChange={(e) => setStaffEmail(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
+                    label="المسمى الوظيفي"
+                    value={staffRoleName}
+                    onChange={(e) => setStaffRoleName(e.target.value)}
+                  />
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="بداية الدوام (الشفت)"
+                      value={staffShiftStart}
+                      onChange={(e) => setStaffShiftStart(e.target.value)}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="time"
+                      label="نهاية الدوام (الشفت)"
+                      value={staffShiftEnd}
+                      onChange={(e) => setStaffShiftEnd(e.target.value)}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                  </Stack>
+                  <Box>
+                    <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+                      الصلاحيات الممنوحة:
+                    </Typography>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      {ALL_PERMISSIONS.map((perm) => {
+                        const selected = staffPerms.includes(perm.key);
+                        return (
+                          <Chip
+                            key={perm.key}
+                            label={perm.label}
+                            clickable
+                            color={selected ? "primary" : "default"}
+                            variant={selected ? "filled" : "outlined"}
+                            onClick={() =>
+                              setStaffPerms((prev) =>
+                                prev.includes(perm.key)
+                                  ? prev.filter((p) => p !== perm.key)
+                                  : [...prev, perm.key],
+                              )
+                            }
+                          />
+                        );
+                      })}
+                    </Stack>
+                  </Box>
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    onClick={() => {
+                      void (async () => {
+                        const res = await fetch("/api/admin/staff", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            email: staffEmail,
+                            roleName: staffRoleName,
+                            permissions: staffPerms,
+                            shiftStart: staffShiftStart,
+                            shiftEnd: staffShiftEnd,
+                          }),
+                        });
+                        const data = await res.json();
+                        if (!data.ok) {
+                          setFeedback({ severity: "error", text: data.messageAr ?? "تعذر حفظ الموظف" });
+                          return;
+                        }
+                        setStaffEmail("");
+                        setFeedback({ severity: "success", text: "تم حفظ الموظف وصلاحياته بنجاح" });
+                        await loadOverview();
+                      })();
+                    }}
+                  >
+                    حفظ الصلاحيات
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, md: 7 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                  <Typography variant="h6" fontWeight={700}>
+                    موظفو المتابعة والرقابة ({overview.staffUsers?.length ?? 0})
+                  </Typography>
+                  <Button size="small" variant="outlined" href="/login/ops">
+                    فتح لوحة المتابعة والرقابة
+                  </Button>
+                </Stack>
+                <Stack spacing={2}>
+                  {(overview.staffUsers ?? []).map((s) => {
+                    const edit = shiftEdits[s.staffId] ?? {
+                      start: s.shiftStart ?? "08:00",
+                      end: s.shiftEnd ?? "16:00",
+                    };
+                    return (
+                      <Box
+                        key={s.staffId}
+                        sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}
+                      >
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                          <Box>
+                            <Typography fontWeight={700}>{s.email}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {s.roleName} · الدوام: {s.shiftStart ?? "08:00"} – {s.shiftEnd ?? "16:00"}
+                            </Typography>
+                          </Box>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color={s.isActive ? "warning" : "primary"}
+                            onClick={() => {
+                              void (async () => {
+                                await fetch(`/api/admin/staff/${s.staffId}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ isActive: !s.isActive }),
+                                });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            {s.isActive ? "تعطيل الحساب" : "تفعيل الحساب"}
+                          </Button>
+                        </Stack>
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                          <TextField
+                            size="small"
+                            type="time"
+                            label="من"
+                            value={edit.start}
+                            onChange={(e) =>
+                              setShiftEdits((prev) => ({
+                                ...prev,
+                                [s.staffId]: { ...edit, start: e.target.value },
+                              }))
+                            }
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ width: 130 }}
+                          />
+                          <TextField
+                            size="small"
+                            type="time"
+                            label="إلى"
+                            value={edit.end}
+                            onChange={(e) =>
+                              setShiftEdits((prev) => ({
+                                ...prev,
+                                [s.staffId]: { ...edit, end: e.target.value },
+                              }))
+                            }
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ width: 130 }}
+                          />
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={() => {
+                              void (async () => {
+                                const res = await fetch(`/api/admin/staff/${s.staffId}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ shiftStart: edit.start, shiftEnd: edit.end }),
+                                });
+                                const data = await res.json();
+                                if (data.ok) {
+                                  setFeedback({ severity: "success", text: `تم تحديث شفت ${s.email}` });
+                                  await loadOverview();
+                                }
+                              })();
+                            }}
+                          >
+                            حفظ الدوام
+                          </Button>
+                        </Stack>
+                        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                          {ALL_PERMISSIONS.map((perm) => {
+                            const hasPerm = s.permissions.includes(perm.key);
+                            return (
+                              <Chip
+                                key={perm.key}
+                                size="small"
+                                label={perm.label}
+                                clickable
+                                color={hasPerm ? "primary" : "default"}
+                                variant={hasPerm ? "filled" : "outlined"}
+                                onClick={() => {
+                                  const next = hasPerm
+                                    ? s.permissions.filter((p) => p !== perm.key)
+                                    : [...s.permissions, perm.key];
+                                  void (async () => {
+                                    await fetch(`/api/admin/staff/${s.staffId}`, {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ permissions: next }),
+                                    });
+                                    await loadOverview();
+                                  })();
+                                }}
+                              />
+                            );
+                          })}
+                        </Stack>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+      )}
+      {overview && tab === "complaints" && (
+        <Card sx={{ borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="h6" fontWeight={700} gutterBottom>
+              شكاوى العملاء والدعم الفني ({overview.complaints?.length ?? 0})
+            </Typography>
+            <Stack spacing={2}>
+              {(overview.complaints ?? []).map((c) => (
+                <Box key={c.complaintId} sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <Typography fontWeight={700}>
+                      {c.customerName || "عميل بتكه"} {c.customerPhone ? `(${c.customerPhone})` : ""}
+                      {c.trackingNumber ? ` — ${c.trackingNumber}` : ""}
+                    </Typography>
+                    <Chip label={c.status} size="small" color="primary" />
+                  </Stack>
+                  <Typography variant="body2" sx={{ mb: 1.5 }}>
+                    {c.message}
+                  </Typography>
+                  <Stack direction="row" spacing={1}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      placeholder="اكتب رد الإدارة على الشكوى..."
+                      value={replyByComplaint[c.complaintId] ?? ""}
+                      onChange={(e) =>
+                        setReplyByComplaint((p) => ({ ...p, [c.complaintId]: e.target.value }))
+                      }
+                    />
+                    <Button
+                      variant="contained"
+                      onClick={() => {
+                        const replyMessage = (replyByComplaint[c.complaintId] ?? "").trim();
+                        if (!replyMessage) return;
+                        void (async () => {
+                          const r = await fetch(`/api/admin/complaints/${encodeURIComponent(c.complaintId)}/reply`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ nextStatus: "IN_PROGRESS", replyMessage }),
+                          });
+                          const d = await r.json();
+                          if (d.ok) {
+                            setReplyByComplaint((p) => ({ ...p, [c.complaintId]: "" }));
+                            setFeedback({ severity: "success", text: "تم إرسال رد الإدارة على الشكوى" });
+                            await loadOverview();
+                          }
+                        })();
+                      }}
+                    >
+                      إرسال الرد
+                    </Button>
+                  </Stack>
+                </Box>
+              ))}
+              {(!overview.complaints || overview.complaints.length === 0) && (
+                <Typography variant="body2" color="text.secondary" align="center" sx={{ py: 4 }}>
+                  لا توجد شكاوى مسجلة حالياً.
+                </Typography>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Full Customer Order Details & 7-Stage Workflow Dialog */}
+      <Dialog open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)} fullWidth maxWidth="sm">
+        <DialogTitle fontWeight={800}>
+          تفاصيل الطلب ومسار التوصيل — {selectedOrder?.trackingNumber}
+        </DialogTitle>
+        <DialogContent>
+          {selectedOrder && (
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {(() => {
+                const prog = getAdminDeliveryProgress(selectedOrder);
+                return (
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                    <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                      <Typography variant="caption" fontWeight={800} color={`${prog.color}.main`}>
+                        {prog.label}
+                      </Typography>
+                      <Typography variant="caption" fontWeight={700} color="text.secondary">
+                        {prog.percent}%
+                      </Typography>
+                    </Stack>
+                    <LinearProgress
+                      variant="determinate"
+                      value={prog.percent}
+                      color={prog.color}
+                      sx={{ height: 7, borderRadius: 999 }}
+                    />
+                  </Box>
+                );
+              })()}
+
+              <Box sx={{ p: 1.75, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  البيانات المدخلة من العميل
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  <strong>وصف الطرد:</strong> {selectedOrder.parcelBrief || "طرد"} ({selectedOrder.serviceType || "STANDARD"})
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  <strong>المرسل / نقطة الاستلام:</strong> {selectedOrder.senderName || "—"} ({selectedOrder.senderPhone || "—"})
+                  {" — "}
+                  {selectedOrder.senderAddress?.area || "—"}
+                  {selectedOrder.senderAddress?.details ? ` · ${selectedOrder.senderAddress.details}` : ""}
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  <strong>المستلم / نقطة التسليم:</strong> {selectedOrder.recipient?.name || "—"} ({selectedOrder.recipient?.phone || "—"})
+                  {" — "}
+                  {selectedOrder.recipient?.address?.area || "—"}
+                  {selectedOrder.recipient?.address?.details ? ` · ${selectedOrder.recipient.address.details}` : ""}
+                </Typography>
+                {selectedOrder.quote && (
+                  <Typography variant="body2" color="primary" fontWeight={700}>
+                    سعر التوصيل: {selectedOrder.quote.feeAmount} ₪
+                  </Typography>
+                )}
+              </Box>
+
+              <PaymentReceiptSection
+                payment={selectedOrder.payment}
+                trackingNumber={selectedOrder.trackingNumber}
+              />
+
+              {selectedOrder.timeline && selectedOrder.timeline.length > 0 && (
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                    السجل الزمني للعملية
+                  </Typography>
+                  <Stack spacing={0.75}>
+                    {selectedOrder.timeline.map((ev, idx) => {
+                      const statusMap: Record<string, string> = {
+                        CREATED: "تم إنشاء الطلب",
+                        AWAITING_COURIER_ASSIGNMENT: "بانتظار تعيين المندوب",
+                        COURIER_ASSIGNED: "تم تعيين المندوب",
+                        PARCEL_PICKED_UP: "تم استلام الطرد من المُرسِل",
+                        PICKED_UP: "تم استلام الطرد من المُرسِل",
+                        OUT_FOR_DELIVERY: "في الطريق للتسليم",
+                        DELIVERED: "تم التسليم بنجاح",
+                        DELIVERY_FAILED: "تعذر التسليم",
+                        RETURNED_TO_SENDER: "مرتجع للمُرسِل",
+                        CANCELLED: "تم إلغاء الطلب",
+                      };
+                      let noteAr = ev.note ?? "";
+                      if (noteAr === "Ops approved parcel order") noteAr = "تمت الموافقة على الطلب من العمليات";
+                      else if (noteAr === "Cancelled by customer") noteAr = "تم إلغاء الطلب من قِبل العميل";
+                      else if (noteAr.startsWith("Assigned to ") && noteAr.includes("awaiting driver acceptance")) {
+                        const drv = noteAr.replace("Assigned to ", "").split(" — ")[0];
+                        noteAr = `تم إسناد الطلب إلى ${drv} — بانتظار قبول السائق`;
+                      }
+                      return (
+                        <Box key={idx} sx={{ p: 1.25, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                          <Typography variant="caption" fontWeight={700} display="block">
+                            {statusMap[ev.status] ?? ev.status}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {noteAr ? `${noteAr} · ` : ""}
+                            {new Date(ev.occurredAt).toLocaleString("ar-EG")}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+                </Box>
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSelectedOrder(null)}>إغلاق</Button>
+        </DialogActions>
+      </Dialog>
+    </DashboardShell>
+  );
+}

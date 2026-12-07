@@ -1,0 +1,272 @@
+import { useState, type FormEvent } from "react";
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  IconButton,
+  InputAdornment,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import {
+  EmailOutlined as EmailIcon,
+  LockOutlined as LockIcon,
+  PhoneOutlined as PhoneIcon,
+  Visibility,
+  VisibilityOff,
+} from "@mui/icons-material";
+
+export type LoginRole = "customer" | "merchant" | "courier" | "admin" | "ops";
+
+export interface StaffAuthPayload {
+  userId?: string;
+  displayName?: string;
+  roleName?: string;
+  permissions?: string[];
+}
+
+interface LoginViewProps {
+  role: LoginRole;
+  onSuccess: (
+    target: "/customer" | "/merchant" | "/courier" | "/admin" | "/ops",
+    auth?: StaffAuthPayload,
+  ) => void;
+  onBack?: () => void;
+}
+
+const ROLE_META: Record<
+  LoginRole,
+  {
+    title: string;
+    badge: string;
+    usesEmail: boolean;
+    usesPassword: boolean;
+    defaultIdentifier: string;
+    target: "/customer" | "/merchant" | "/courier" | "/admin" | "/ops";
+  }
+> = {
+  customer: {
+    title: "تسجيل دخول العميل",
+    badge: "بوابة الأفراد · B2C",
+    usesEmail: false,
+    usesPassword: false,
+    defaultIdentifier: "0599111222",
+    target: "/customer",
+  },
+  merchant: {
+    title: "تسجيل دخول التاجر",
+    badge: "بوابة التجار · B2B",
+    usesEmail: true,
+    usesPassword: true,
+    defaultIdentifier: "store@alaila.ps",
+    target: "/merchant",
+  },
+  courier: {
+    title: "تسجيل دخول المندوب",
+    badge: "بوابة المندوب",
+    usesEmail: false,
+    usesPassword: true,
+    defaultIdentifier: "0599888999",
+    target: "/courier",
+  },
+  admin: {
+    title: "تسجيل دخول الإدارة",
+    badge: "لوحة الإدارة",
+    usesEmail: true,
+    usesPassword: true,
+    defaultIdentifier: "ops@batka.ps",
+    target: "/admin",
+  },
+  ops: {
+    title: "لوحة المتابعة والرقابة",
+    badge: "المتابعة والرقابة",
+    usesEmail: true,
+    usesPassword: true,
+    defaultIdentifier: "ops@batka.ps",
+    target: "/ops",
+  },
+};
+
+/**
+ * Minimalist centered Login form for dashboard portals:
+ * transparent blue BATKA logo at the top, followed directly by the login fields.
+ */
+export function LoginView({ role, onSuccess }: LoginViewProps) {
+  const meta = ROLE_META[role];
+  const [identifier, setIdentifier] = useState(meta.defaultIdentifier);
+  const [password, setPassword] = useState("123456");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [identifierError, setIdentifierError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setIdentifierError("");
+    setPasswordError("");
+    if (identifier.trim().length < 4) {
+      setIdentifierError(
+        meta.usesEmail ? "يرجى إدخال بريد إلكتروني صحيح" : "يرجى إدخال رقم هاتف صحيح",
+      );
+      return;
+    }
+    if (meta.usesPassword && password.trim().length < 4) {
+      setPasswordError("كلمة المرور يجب أن لا تقل عن 4 أحرف");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role,
+          identifier,
+          password: meta.usesPassword ? password : null,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        setPasswordError(data.messageAr ?? "بيانات الدخول غير صحيحة");
+        return;
+      }
+      onSuccess(meta.target, {
+        userId: data.userId,
+        displayName: data.displayName,
+        roleName: data.roleName,
+        permissions: data.permissions,
+      });
+    } catch {
+      setPasswordError("تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Box
+      sx={{
+        minHeight: "100vh",
+        bgcolor: "#F8FAFC",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        p: 2,
+      }}
+    >
+      <Card
+        variant="outlined"
+        sx={{
+          width: "100%",
+          maxWidth: 420,
+          borderRadius: 3,
+          borderColor: "#E2E8F0",
+          bgcolor: "#FFFFFF",
+        }}
+      >
+        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Stack alignItems="center" spacing={1.25} sx={{ mb: 3.5 }}>
+            <Box
+              component="img"
+              src="/batka-logo-blue.png"
+              alt="BATKA"
+              sx={{ height: 56, width: "auto", display: "block" }}
+            />
+            <Chip
+              label={meta.badge}
+              color="primary"
+              variant="outlined"
+              size="small"
+              sx={{ fontWeight: 700 }}
+            />
+            <Typography variant="h6" fontWeight={800} align="center">
+              {meta.title}
+            </Typography>
+          </Stack>
+
+          <Box component="form" onSubmit={handleSubmit} noValidate>
+            <Stack spacing={2.25}>
+              <TextField
+                fullWidth
+                label={meta.usesEmail ? "البريد الإلكتروني" : "رقم الهاتف"}
+                value={identifier}
+                onChange={(e) => {
+                  setIdentifier(e.target.value);
+                  if (identifierError) setIdentifierError("");
+                }}
+                error={Boolean(identifierError)}
+                helperText={identifierError}
+                slotProps={{
+                  inputLabel: { shrink: true },
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      {meta.usesEmail ? (
+                        <EmailIcon color="action" fontSize="small" />
+                      ) : (
+                        <PhoneIcon color="action" fontSize="small" />
+                      )}
+                    </InputAdornment>
+                  ),
+                }}
+              />
+
+              {meta.usesPassword && (
+                <TextField
+                  fullWidth
+                  label="كلمة المرور"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError("");
+                  }}
+                  error={Boolean(passwordError)}
+                  helperText={passwordError}
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                  }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <LockIcon color="action" fontSize="small" />
+                      </InputAdornment>
+                    ),
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          size="small"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          edge="end"
+                          aria-label="إظهار أو إخفاء كلمة المرور"
+                        >
+                          {showPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+              )}
+
+              <Button
+                type="submit"
+                fullWidth
+                size="large"
+                variant="contained"
+                disabled={submitting}
+                sx={{ py: 1.35, borderRadius: 2.5, fontWeight: 700, fontSize: "1rem" }}
+              >
+                {submitting ? <CircularProgress size={22} color="inherit" /> : "تسجيل الدخول"}
+              </Button>
+            </Stack>
+          </Box>
+        </CardContent>
+      </Card>
+    </Box>
+  );
+}

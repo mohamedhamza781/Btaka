@@ -1,0 +1,666 @@
+/**
+ * Governance Scaffolding & Template Engine
+ * Generates and populates standardized 3-pillar architectural documentation, ADRs, and agent rules for AI agents and developers.
+ *
+ * @copyright 2026 Muath R Abu Ouda <muathrabuouda@hotmail.com>
+ * @license MIT
+ */
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, chmodSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, "..");
+const templatesRootDir = resolve(rootDir, "templates");
+
+/**
+ * Normalizes text to a URL/filename-safe slug.
+ * @param {string} text
+ * @returns {string}
+ */
+export function slugify(text) {
+  return String(text)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Resolves target docs directory (defaults to cwd/docs).
+ * @param {string} [customDir]
+ * @returns {string}
+ */
+export function getDocsDir(customDir) {
+  return customDir ? resolve(customDir) : resolve(process.cwd(), "docs");
+}
+
+/**
+ * Initializes a project's documentation suite from Governance templates into the 3-pillar structure.
+ * Skips existing files by default to preserve user modifications unless overwrite is true.
+ * @param {string} projectName
+ * @param {string} [targetDocsDir]
+ * @param {boolean} [overwrite=false]
+ */
+export function initDocs(projectName = "Governance Project", targetDocsDir = getDocsDir(), overwrite = false) {
+  console.log(`\nInitializing Governance 3-pillar methodology documentation for "${projectName}"...\nTarget: ${targetDocsDir}\n`);
+
+  const foundationTarget = resolve(targetDocsDir, "foundation");
+  const lifecycleTarget = resolve(targetDocsDir, "lifecycle");
+  const standardsTarget = resolve(targetDocsDir, "standards");
+
+  mkdirSync(foundationTarget, { recursive: true });
+  mkdirSync(lifecycleTarget, { recursive: true });
+  mkdirSync(standardsTarget, { recursive: true });
+  mkdirSync(resolve(foundationTarget, "adr"), { recursive: true });
+  mkdirSync(resolve(lifecycleTarget, "threat-model"), { recursive: true });
+
+  const templatesMap = [
+    // Index
+    {
+      src: resolve(templatesRootDir, "index.template.md"),
+      dest: resolve(targetDocsDir, "index.md"),
+      name: "docs/index.md",
+    },
+    // Foundation templates
+    {
+      src: resolve(templatesRootDir, "foundation", "01-brief.template.md"),
+      dest: resolve(foundationTarget, "01-brief.md"),
+      name: "foundation/01-brief.md",
+    },
+    {
+      src: resolve(templatesRootDir, "foundation", "02-spec.template.md"),
+      dest: resolve(foundationTarget, "02-spec.md"),
+      name: "foundation/02-spec.md",
+    },
+    {
+      src: resolve(templatesRootDir, "foundation", "03-domain.template.md"),
+      dest: resolve(foundationTarget, "03-domain.md"),
+      name: "foundation/03-domain.md",
+    },
+    {
+      src: resolve(templatesRootDir, "foundation", "04-architecture.template.md"),
+      dest: resolve(foundationTarget, "04-architecture.md"),
+      name: "foundation/04-architecture.md",
+    },
+    // Lifecycle templates
+    {
+      src: resolve(templatesRootDir, "lifecycle", "progress.template.md"),
+      dest: resolve(lifecycleTarget, "progress.md"),
+      name: "lifecycle/progress.md",
+    },
+    {
+      src: resolve(templatesRootDir, "lifecycle", "lessons.template.md"),
+      dest: resolve(lifecycleTarget, "lessons.md"),
+      name: "lifecycle/lessons.md",
+    },
+    {
+      src: resolve(templatesRootDir, "lifecycle", "context-order.template.md"),
+      dest: resolve(lifecycleTarget, "context-order.md"),
+      name: "lifecycle/context-order.md",
+    },
+    // Standards templates
+    {
+      src: resolve(templatesRootDir, "standards", "definition-of-done.template.md"),
+      dest: resolve(standardsTarget, "definition-of-done.md"),
+      name: "standards/definition-of-done.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "git-workflow.template.md"),
+      dest: resolve(standardsTarget, "git-workflow.md"),
+      name: "standards/git-workflow.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "design-system.template.md"),
+      dest: resolve(standardsTarget, "design-system.md"),
+      name: "standards/design-system.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "coding-standards.template.md"),
+      dest: resolve(standardsTarget, "coding-standards.md"),
+      name: "standards/coding-standards.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "dependencies.template.md"),
+      dest: resolve(standardsTarget, "dependencies.md"),
+      name: "standards/dependencies.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "agent-lifecycle.template.md"),
+      dest: resolve(standardsTarget, "agent-lifecycle.md"),
+      name: "standards/agent-lifecycle.md",
+    },
+    {
+      src: resolve(templatesRootDir, "standards", "runbook.template.md"),
+      dest: resolve(standardsTarget, "runbook.md"),
+      name: "standards/runbook.md",
+    },
+  ];
+
+  let createdCount = 0;
+  let skippedCount = 0;
+
+  for (const { src, dest, name } of templatesMap) {
+    if (existsSync(src)) {
+      if (existsSync(dest) && !overwrite) {
+        console.log(`  - [SKIPPED] ${name} (already exists, use --force to overwrite)`);
+        skippedCount++;
+        continue;
+      }
+      let content = readFileSync(src, "utf8");
+      content = content.replace(/\{\{PROJECT_TITLE\}\}/g, projectName);
+      writeFileSync(dest, content, "utf8");
+      console.log(`  [PASS] [${existsSync(dest) ? "UPDATED" : "CREATED"}] ${name}`);
+      createdCount++;
+    }
+  }
+
+  console.log(`\n[PASS] Governance 3-pillar documentation suite initialized: ${createdCount} written, ${skippedCount} preserved.`);
+}
+
+/**
+ * Adds a new story to the specification in docs/foundation/02-spec.md.
+ * Checks for duplicate story numbers to prevent accidental overwrites or duplicate entries.
+ * @param {number|string} storyNumber
+ * @param {string} title
+ * @param {string} [targetDocsDir]
+ */
+export function addStory(storyNumber, title, targetDocsDir = getDocsDir()) {
+  const specPath = resolve(targetDocsDir, "foundation", "02-spec.md");
+  if (!existsSync(specPath)) {
+    console.error(`\n[ERROR] Specification file not found at "${specPath}". Run "governance init" first.`);
+    return false;
+  }
+
+  let currentContent = readFileSync(specPath, "utf8");
+
+  // Prevent duplicate story definition
+  const storyPattern = new RegExp(`###\\s+Story\\s+${storyNumber}\\b`, "i");
+  if (storyPattern.test(currentContent)) {
+    console.error(`\n[ERROR] Story ${storyNumber} already exists in "${specPath}". Use a new story number.`);
+    return false;
+  }
+
+  const storyBlock = `
+---
+
+### Story ${storyNumber}: ${title}
+**As a** [user role or system actor],  
+**I want to** [action or capability desired],  
+**So that** [business value or operational benefit achieved].
+
+#### Acceptance Criteria
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| ${storyNumber}.1 | Valid initial state and prerequisites met | User triggers the action | Operation succeeds and state transitions |
+| ${storyNumber}.2 | Invalid or malformed inputs | User attempts submission | Request is rejected with a specific domain error |
+`;
+
+  currentContent += storyBlock;
+  writeFileSync(specPath, currentContent, "utf8");
+  console.log(`\n[PASS] [SUCCESS] Story ${storyNumber} ("${title}") appended to foundation/02-spec.md`);
+
+  // Update lifecycle/progress.md
+  const progressPath = resolve(targetDocsDir, "lifecycle", "progress.md");
+  if (existsSync(progressPath)) {
+    let progressContent = readFileSync(progressPath, "utf8");
+    const progressEntry = `- [ ] Story ${storyNumber}: ${title} (Pending)\n`;
+    if (!progressContent.includes(`Story ${storyNumber}:`)) {
+      progressContent += progressEntry;
+      writeFileSync(progressPath, progressContent, "utf8");
+      console.log(`[PASS] [UPDATED] lifecycle/progress.md updated with Story ${storyNumber}`);
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Creates a new Architecture Decision Record (ADR) in docs/foundation/adr/.
+ * @param {string} title
+ * @param {string} [targetDocsDir]
+ */
+export function addAdr(title, targetDocsDir = getDocsDir()) {
+  const adrDir = resolve(targetDocsDir, "foundation", "adr");
+  if (!existsSync(adrDir)) mkdirSync(adrDir, { recursive: true });
+
+  const existingFiles = readdirSync(adrDir).filter((f) => f.endsWith(".md"));
+  const existingNumbers = existingFiles
+    .map((f) => {
+      const match = f.match(/^([0-9]+)/);
+      return match ? parseInt(match[1], 10) : 0;
+    })
+    .filter((n) => n > 0);
+  const maxNum = existingNumbers.length > 0 ? Math.max(...existingNumbers) : 0;
+  const nextNum = String(maxNum + 1).padStart(4, "0");
+  const slug = slugify(title);
+  const fileName = `${nextNum}-${slug}.md`;
+  const destPath = resolve(adrDir, fileName);
+
+  if (existsSync(destPath)) {
+    console.error(`[FAIL] ADR file "${destPath}" already exists.`);
+    return false;
+  }
+
+  const templatePath = resolve(templatesRootDir, "foundation", "adr.template.md");
+  let content = existsSync(templatePath)
+    ? readFileSync(templatePath, "utf8")
+    : `# ADR-{{NUMBER}}: {{TITLE}}\n`;
+
+  const today = new Date().toISOString().split("T")[0];
+  content = content
+    .replace(/\{\{NUMBER\}\}/g, nextNum)
+    .replace(/\{\{TITLE\}\}/g, title)
+    .replace(/\{\{DATE\}\}/g, today);
+
+  writeFileSync(destPath, content, "utf8");
+  console.log(`\n[PASS] [CREATED] ADR created at docs/foundation/adr/${fileName}`);
+  return true;
+}
+
+/**
+ * Lists all Architecture Decision Records in the target project.
+ * @param {string} [targetDocsDir]
+ */
+export function listAdrs(targetDocsDir = getDocsDir()) {
+  const adrDir = resolve(targetDocsDir, "foundation", "adr");
+  if (!existsSync(adrDir)) {
+    console.log(`\nNo ADR directory found at ${adrDir}. Run "governance init" first.`);
+    return;
+  }
+
+  const files = readdirSync(adrDir).filter((f) => f.endsWith(".md")).sort();
+  if (files.length === 0) {
+    console.log(`\nNo Architecture Decision Records found in ${adrDir}.`);
+    console.log(`Run "governance new:adr <title>" to create your first decision.`);
+    return;
+  }
+
+  console.log(`\n=== Architecture Decision Records (ADRs) ===\nPath: ${adrDir}\n`);
+  for (const file of files) {
+    const filePath = resolve(adrDir, file);
+    const content = readFileSync(filePath, "utf8");
+    const titleMatch = content.match(/^#\s+(.+)$/m);
+    const statusMatch = content.match(/Status[:\s]+(\w+)/i) || content.match(/\*\*Status\*\*:\s*([^\n]+)/i);
+
+    const title = titleMatch ? titleMatch[1] : file;
+    const status = statusMatch ? statusMatch[1].trim() : "Accepted";
+    console.log(`  - [${status.toUpperCase()}] ${file} — ${title}`);
+  }
+  console.log(`\nTotal: ${files.length} record(s)\n`);
+}
+
+/**
+ * Displays an aggregated governance status report of the current workspace.
+ * @param {string} [targetDocsDir]
+ */
+export function getStatus(targetDocsDir = getDocsDir()) {
+  const projectRoot = resolve(targetDocsDir, "..");
+  console.log(`\n================================================================`);
+  console.log(`   GOVERNANCE STATUS REPORT`);
+  console.log(`   Target Workspace: ${projectRoot}`);
+  console.log(`================================================================\n`);
+
+  const specPath = resolve(targetDocsDir, "foundation", "02-spec.md");
+  const progressPath = resolve(targetDocsDir, "lifecycle", "progress.md");
+  const adrDir = resolve(targetDocsDir, "foundation", "adr");
+
+  // Check Docs initialization
+  if (!existsSync(targetDocsDir)) {
+    console.log(`[WARN] Governance documentation suite NOT initialized.`);
+    console.log(`       Run "governance init [project-name]" to initialize.\n`);
+    return;
+  }
+
+  console.log(`[PASS] Documentation Suite: Initialized (${targetDocsDir})`);
+
+  // Count ADRs
+  if (existsSync(adrDir)) {
+    const adrs = readdirSync(adrDir).filter((f) => f.endsWith(".md"));
+    console.log(`[INFO] Architecture Decision Records: ${adrs.length} ADR(s) documented`);
+  } else {
+    console.log(`[INFO] Architecture Decision Records: 0 (Directory missing)`);
+  }
+
+  // Count Stories in Progress
+  if (existsSync(progressPath)) {
+    const progressContent = readFileSync(progressPath, "utf8");
+    const completed = (progressContent.match(/- \[[xX]\]/g) || []).length;
+    const pending = (progressContent.match(/- \[ \]/g) || []).length;
+    console.log(`[INFO] Stories Lifecycle: ${completed} Completed | ${pending} Pending | Total: ${completed + pending}`);
+  }
+
+  // Check Agent Rules
+  const cursorRules = existsSync(resolve(projectRoot, ".cursorrules"));
+  const claudeRules = existsSync(resolve(projectRoot, "CLAUDE.md"));
+  const copilotRules = existsSync(resolve(projectRoot, ".github", "copilot-instructions.md"));
+
+  console.log(`[INFO] Agent Rules Configuration:`);
+  console.log(`   - .cursorrules: ${cursorRules ? "Configured" : "Not found"}`);
+  console.log(`   - CLAUDE.md: ${claudeRules ? "Configured" : "Not found"}`);
+  console.log(`   - Copilot instructions: ${copilotRules ? "Configured" : "Not found"}`);
+
+  if (!cursorRules && !claudeRules && !copilotRules) {
+    console.log(`[INFO] Tip: Run "governance rules" to generate agent instruction files automatically.\n`);
+  } else {
+    console.log();
+  }
+}
+
+/**
+ * Creates a new Threat Model for a story in docs/lifecycle/threat-model/.
+ * @param {number|string} storyNumber
+ * @param {string} [title]
+ * @param {string} [targetDocsDir]
+ */
+export function addThreatModel(
+  storyNumber,
+  title = "Feature Security",
+  targetDocsDir = getDocsDir(),
+) {
+  const threatDir = resolve(targetDocsDir, "lifecycle", "threat-model");
+  if (!existsSync(threatDir)) mkdirSync(threatDir, { recursive: true });
+
+  const fileName = `story-${storyNumber}.md`;
+  const destPath = resolve(threatDir, fileName);
+
+  if (existsSync(destPath)) {
+    console.error(`[FAIL] Threat model for Story ${storyNumber} already exists at "${destPath}".`);
+    return false;
+  }
+
+  const templatePath = resolve(templatesRootDir, "lifecycle", "threat-model.template.md");
+  let content = existsSync(templatePath)
+    ? readFileSync(templatePath, "utf8")
+    : `# Threat Model: Story {{STORY_NUMBER}}\n`;
+
+  const today = new Date().toISOString().split("T")[0];
+  content = content
+    .replace(/\{\{STORY_NUMBER\}\}/g, String(storyNumber))
+    .replace(/\{\{STORY_TITLE\}\}/g, title)
+    .replace(/\{\{DATE\}\}/g, today);
+
+  writeFileSync(destPath, content, "utf8");
+  console.log(`\n[PASS] [CREATED] Threat model created at docs/lifecycle/threat-model/${fileName}`);
+  return true;
+}
+
+/**
+ * Generates AI agent instructions (.cursorrules, CLAUDE.md, and .github/copilot-instructions.md).
+ * Uses managed comment tags to preserve existing user instructions and merge safely.
+ * @param {string} [projectRoot]
+ */
+export function generateAgentRules(projectRoot = process.cwd()) {
+  console.log(`\nGenerating AI Agent Governance Rules in: ${projectRoot}...\n`);
+
+  const startTag = "<!-- BEGIN GOVERNANCE INVARIANTS -->";
+  const endTag = "<!-- END GOVERNANCE INVARIANTS -->";
+
+  const managedRules = `${startTag}
+# AI Agent Governance & Engineering Invariants (Managed by ai-governance-engine)
+# Core Law: "No code without proof"
+
+## 1. Core Principles
+- Spec-First: Never write production code without an explicit specification and acceptance criteria.
+- Test-Driven Development (TDD): Always write failing tests first (red), then implementation (green), then refactor.
+- Test Protection: You are strictly forbidden from weakening, commenting out, or deleting existing tests to pass builds.
+- Architecture Decision Records (ADRs): Never alter fundamental architecture patterns without consulting or creating an ADR.
+
+## 2. Invariants & Standards
+- Result Pattern: Prefer Result/Outcome envelopes over unhandled raw exceptions.
+- Domain Boundaries: Respect Hexagonal / Clean Architecture boundaries (Ports & Adapters).
+- Design System: Adhere strictly to the 70-20-10 color balance. Never use primary green as a large canvas background.
+- Conventional Commits: Formulate atomic commits strictly following conventional commit standards.
+
+## 3. Agent Permission Boundaries & Protected Paths
+- The following paths are strictly protected from automated agent modification without explicit human signoff:
+  - .governance/state.json, .governance/policy.json, .governance/agent-contract.json
+  - docs/foundation/adr/** (Existing ADRs are immutable)
+  - docs/foundation/01-ambiguity.md
+  - LICENSE / LICENSE.md
+- Modifying protected paths or deleting test files will cause an immediate failure during "governance agent:audit".
+${endTag}`;
+
+  /**
+   * Merges managed block into existing file content or creates fresh.
+   * @param {string} filePath
+   */
+  function safeMergeFile(filePath) {
+    if (existsSync(filePath)) {
+      const existing = readFileSync(filePath, "utf8");
+      if (existing.includes(startTag) && existing.includes(endTag)) {
+        // Replace existing managed block
+        const regex = new RegExp(`${startTag}[\\s\\S]*?${endTag}`, "m");
+        const updated = existing.replace(regex, managedRules);
+        writeFileSync(filePath, updated, "utf8");
+      } else {
+        // Append managed block to existing instructions
+        const updated = existing.trimEnd() + "\n\n" + managedRules + "\n";
+        writeFileSync(filePath, updated, "utf8");
+      }
+    } else {
+      writeFileSync(filePath, managedRules + "\n", "utf8");
+    }
+  }
+
+  // 1. .cursorrules
+  safeMergeFile(resolve(projectRoot, ".cursorrules"));
+  console.log(`  [PASS] [MANAGED] .cursorrules`);
+
+  // 2. CLAUDE.md
+  safeMergeFile(resolve(projectRoot, "CLAUDE.md"));
+  console.log(`  [PASS] [MANAGED] CLAUDE.md`);
+
+  // 3. .github/copilot-instructions.md
+  const githubDir = resolve(projectRoot, ".github");
+  if (!existsSync(githubDir)) mkdirSync(githubDir, { recursive: true });
+  safeMergeFile(resolve(githubDir, "copilot-instructions.md"));
+  console.log(`  [PASS] [MANAGED] .github/copilot-instructions.md`);
+
+  console.log(`\n[PASS] Agent governance rules successfully integrated without overwriting custom instructions.\n`);
+}
+
+/**
+ * Installs Git pre-commit enforcement hook in target repository.
+ * Preserves any existing pre-commit hook by appending to it safely and enforces real exit code.
+ * @param {string} [projectRoot]
+ */
+export function installGitHooks(projectRoot = process.cwd()) {
+  const gitDir = resolve(projectRoot, ".git");
+  if (!existsSync(gitDir)) {
+    console.error(`\n[ERROR] No .git directory found at "${projectRoot}". Run "git init" first.`);
+    return false;
+  }
+
+  const hooksDir = resolve(gitDir, "hooks");
+  if (!existsSync(hooksDir)) mkdirSync(hooksDir, { recursive: true });
+
+  const hookMarker = "# --- GOVERNANCE PRE-COMMIT VERIFICATION ---";
+  const governanceSnippet = `
+${hookMarker}
+echo "[INFO] Running Governance Pre-Commit Verification on project..."
+if command -v governance >/dev/null 2>&1; then
+  governance check || exit 1
+elif command -v npx >/dev/null 2>&1; then
+  npx --no-install github:muathrabuouda/ai-governance check || exit 1
+fi
+# --- END GOVERNANCE PRE-COMMIT ---
+`;
+
+  const preCommitPath = resolve(hooksDir, "pre-commit");
+
+  if (existsSync(preCommitPath)) {
+    const existingContent = readFileSync(preCommitPath, "utf8");
+    if (existingContent.includes(hookMarker)) {
+      console.log(`\n[INFO] Governance hook is already installed in .git/hooks/pre-commit.`);
+      return true;
+    }
+    // Append to existing hook without overwriting user's tools (e.g. Pint, Husky, Pest)
+    writeFileSync(preCommitPath, existingContent.trimEnd() + "\n" + governanceSnippet, "utf8");
+    console.log(`\n[PASS] Governance verification hook appended to existing .git/hooks/pre-commit`);
+  } else {
+    // Create new executable hook
+    const newHook = `#!/usr/bin/env sh\n` + governanceSnippet;
+    writeFileSync(preCommitPath, newHook, "utf8");
+    console.log(`\n[PASS] New Governance Git pre-commit hook installed at .git/hooks/pre-commit`);
+  }
+
+  try {
+    chmodSync(preCommitPath, 0o755);
+  } catch {
+    // Windows permissions
+  }
+
+  return true;
+}
+
+/**
+ * Generates an automated GitHub Actions CI/CD governance gate workflow in .github/workflows/governance-gate.yml.
+ * Installs target stack dependencies (PHP Composer, Node npm, Gradle) before executing the verification gate.
+ * @param {string} [projectRoot]
+ * @param {boolean} [force]
+ */
+export function installCiWorkflow(projectRoot = process.cwd(), force = false) {
+  const workflowsDir = resolve(projectRoot, ".github", "workflows");
+  if (!existsSync(workflowsDir)) {
+    mkdirSync(workflowsDir, { recursive: true });
+  }
+
+  const workflowPath = resolve(workflowsDir, "governance-gate.yml");
+
+  if (existsSync(workflowPath) && !force) {
+    console.log(`[WARN] CI workflow already exists at .github/workflows/governance-gate.yml. Use --force to overwrite.`);
+    return false;
+  }
+
+  const hasComposer = existsSync(resolve(projectRoot, "composer.json"));
+  const hasPackageJson = existsSync(resolve(projectRoot, "package.json"));
+  const hasGradle =
+    existsSync(resolve(projectRoot, "build.gradle")) ||
+    existsSync(resolve(projectRoot, "build.gradle.kts"));
+  const hasPython =
+    existsSync(resolve(projectRoot, "requirements.txt")) ||
+    existsSync(resolve(projectRoot, "pyproject.toml"));
+
+  // Detect PHP version from composer.json
+  let phpVersion = "8.4";
+  if (hasComposer) {
+    try {
+      const composer = JSON.parse(readFileSync(resolve(projectRoot, "composer.json"), "utf8"));
+      const phpReq = composer?.require?.php;
+      if (phpReq) {
+        const match = phpReq.match(/(\d+\.\d+)/);
+        if (match) phpVersion = match[1];
+      }
+    } catch {
+      // fallback to 8.4
+    }
+  }
+
+  let stackSteps = "";
+
+  if (hasComposer) {
+    stackSteps += `
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '${phpVersion}'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite
+          coverage: none
+
+      - name: Install Composer Dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+`;
+  }
+
+  if (hasPackageJson) {
+    stackSteps += `
+      - name: Install Node Dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+`;
+  }
+
+  if (hasGradle) {
+    stackSteps += `
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+
+      - name: Grant Execute Permission for Gradlew
+        run: chmod +x gradlew
+`;
+  }
+
+  if (hasPython) {
+    stackSteps += `
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python Dependencies & Test Runners
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+          pip install pytest mypy
+`;
+  }
+
+  const workflowContent = `name: AI Governance Verification Gate
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  governance-gate:
+    name: Verification Pipeline & Invariants
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Enforce Gitleaks Security Audit
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+${stackSteps}
+      - name: Run AI Governance Verification Gate
+        run: |
+          npx github:muathrabuouda/ai-governance check
+`;
+
+  writeFileSync(workflowPath, workflowContent, "utf8");
+  console.log(`\n[PASS] Governance CI workflow installed at .github/workflows/governance-gate.yml`);
+  console.log(`[INFO] Enforce via GitHub repository settings:`);
+  console.log(`       Settings -> Branches -> Add rule (or Rulesets)`);
+  console.log(`       Enable "Require status checks to pass before merging"`);
+  console.log(`       Select required check: "Verification Pipeline & Invariants"\n`);
+  return true;
+}

@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN     "courierAccept" TEXT NOT NULL DEFAULT 'NONE',
+ADD COLUMN     "opsNote" TEXT,
+ADD COLUMN     "opsStatus" TEXT NOT NULL DEFAULT 'PENDING';
