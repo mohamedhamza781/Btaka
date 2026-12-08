@@ -30,6 +30,7 @@
   "scripts": {
     "governance": "node ./bin/governance.mjs",
     "dev:api": "tsx watch --env-file-if-exists=.env server/index.ts",
+    "start:api": "tsx server/index.ts",
     "dev:web": "vite --config vite.config.ts",
     "build:web": "vite build --config vite.config.ts",
     "db:generate": "prisma generate",
