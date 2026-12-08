@@ -16,6 +16,17 @@ import { complaints, nextId, operationsState } from "./shared/store.ts";
 
 export function createApp() {
   const app = express();
+  app.use((req, res, next) => {
+    const allowedOrigin = process.env.CORS_ORIGIN || "*";
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    if (req.method === "OPTIONS") {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: "6mb" }));
 
   const useDb = Boolean(process.env.DATABASE_URL);
