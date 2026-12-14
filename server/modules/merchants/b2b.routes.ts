@@ -47,10 +47,10 @@ b2bRouter.get("/orders", validate(b2bSchemas.list), async (req, res) => {
   const merchantId = String(res.locals.userId);
   if (prismaMerchant) {
     const orders = await prismaMerchant.listByMerchant(merchantId);
-    res.json({ ok: true, orders, chats: merchantChats });
+    res.json({ ok: true, orders, chats: await prismaMerchant.listMessages(merchantId) });
     return;
   }
-  res.json({ ok: true, orders: b2bOrders, chats: merchantChats });
+  res.json({ ok: true, orders: b2bOrders, chats: merchantChats.filter((c) => c.merchantId === merchantId) });
 });
 
 b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
@@ -124,13 +124,18 @@ b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req,
   res.json(result);
 });
 
-b2bRouter.post("/chat", validate(b2bSchemas.chat), (req, res) => {
+b2bRouter.post("/chat", validate(b2bSchemas.chat), async (req, res) => {
+  const merchantId = String(res.locals.userId);
   const text = String(req.body?.text ?? "").trim();
   if (!text) {
     res.status(400).json({ ok: false, messageAr: "يرجى كتابة نص الرسالة" });
     return;
   }
-  const msg = { id: nextId("chat"), sender: "MERCHANT" as const, text, at: new Date() };
+  if (prismaMerchant) {
+    res.status(201).json({ ok: true, message: await prismaMerchant.addMessage(merchantId, text) });
+    return;
+  }
+  const msg = { id: nextId("chat"), merchantId, sender: "MERCHANT" as const, text, at: new Date() };
   merchantChats.push(msg);
   res.status(201).json({ ok: true, message: msg });
 });

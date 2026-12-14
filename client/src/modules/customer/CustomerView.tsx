@@ -95,6 +95,7 @@ interface TrackedOrder {
   opsNote?: string | null;
   courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
   failureReason?: string | null;
+  cancelRequest?: "PENDING" | "APPROVED" | "REJECTED" | null;
   sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
   recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
   createdAt?: string;
@@ -245,6 +246,7 @@ export function CustomerView({
       opsNote?: string | null;
       courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
       failureReason?: string | null;
+      cancelRequest?: "PENDING" | "APPROVED" | "REJECTED" | null;
       timeline?: Array<{ status: string; note?: string; occurredAt: string }>;
       sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
       recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
@@ -796,6 +798,7 @@ export function CustomerView({
                     opsNote: ord.opsNote ?? null,
                     courierAccept: ord.courierAccept ?? "NONE",
                     failureReason: ord.failureReason ?? null,
+                    cancelRequest: ord.cancelRequest ?? null,
                     sender: ord.sender,
                     recipient: ord.recipient,
                     createdAt: ord.createdAt,
@@ -1619,7 +1622,14 @@ export function CustomerView({
                       </Box>
                     )}
 
-                    {(ordData.opsStatus ?? "PENDING") === "PENDING" &&
+                    {ordData.cancelRequest && ordData.status !== "CANCELLED" && (
+                      <Typography variant="caption" color="warning.main" fontWeight={700} textAlign="center">
+                        {ordData.cancelRequest === "PENDING" ? "طلب الإلغاء قيد مراجعة العمليات" : "تعذر قبول طلب الإلغاء"}
+                      </Typography>
+                    )}
+
+                    {!ordData.cancelRequest &&
+                      ordData.opsStatus !== "REJECTED" &&
                       ordData.status !== "CANCELLED" &&
                       ordData.status !== "DELIVERED" && (
                       <Button
@@ -1630,7 +1640,7 @@ export function CustomerView({
                         onClick={handleCancelTrackedOrder}
                         sx={{ borderRadius: 999, fontWeight: 700 }}
                       >
-                        إلغاء الطلب
+                        {ordData.opsStatus === "APPROVED" ? "طلب إلغاء الطلب" : "إلغاء الطلب"}
                       </Button>
                     )}
 
@@ -1736,6 +1746,7 @@ export function CustomerView({
                                   opsNote: ord.opsNote ?? null,
                                   courierAccept: ord.courierAccept ?? "NONE",
                                   failureReason: ord.failureReason ?? null,
+                                  cancelRequest: ord.cancelRequest ?? null,
                                   sender: ord.sender,
                                   recipient: ord.recipient,
                                   createdAt: ord.createdAt,

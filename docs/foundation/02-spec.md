@@ -235,3 +235,21 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 | 13.2 | Parallel login or OTP attempts | They exceed the limit | Only the allowed number is evaluated |
 | 13.3 | One OTP or reset token | Two requests use it at once | Exactly one succeeds |
 | 13.4 | OTP codes, reset tokens and request counters | They are stored | They go through one key-value port that a Redis adapter can implement |
+
+---
+
+### Story 14: Operational Rules (decided by the owner, 2026-12-14)
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 14.1 | A merchant chat message | Any merchant lists messages | Only that merchant's stored messages are returned. There is no staff reply screen |
+| 14.2 | A failed delivery | Staff retry it | They choose the same courier, or release it to another courier |
+| 14.3 | An order with a confirmed payment | It is cancelled, rejected or returned | A refund request opens: the full amount before pickup, an amount set by finance after pickup |
+| 14.4 | Any order | It is created | It is paid in advance by transfer; there is no cash on delivery |
+| 14.5 | A parcel that was picked up | Staff assign another courier | It is refused |
+| 14.6 | A merchant order still in preparation | It is assigned or accepted | It is refused until the merchant marks it ready |
+| 14.7 | An unavailable courier | It is assigned or accepts an order | It is refused |
+| 14.8 | A scheduled pickup | An order is submitted | It is rejected; only immediate orders exist |
+| 14.9 | A customer order already approved | The customer cancels | A cancellation request is stored for staff to approve or reject |
+
+Changing the delivery address after submission is postponed, which defers AC 3.1 and 3.2 for addresses.

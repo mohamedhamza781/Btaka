@@ -247,8 +247,8 @@ export const complaints = new Map<string, Complaint>();
 export const processedIdempotency = new Set<string>();
 export const maintenanceReports: MaintenanceReport[] = [];
 export const leaveRequests: LeaveOrShiftRequest[] = [];
-export const merchantChats: Array<{ id: string; sender: "MERCHANT" | "ADMIN"; text: string; at: Date }> = [
-  { id: "chat_1", sender: "MERCHANT", text: "مرحباً، طلب رقم #BTK-B2B-10257 جاهز للاستلام.", at: now },
+export const merchantChats: Array<{ id: string; merchantId: string; sender: "MERCHANT"; text: string; at: Date }> = [
+  { id: "chat_1", merchantId: "merch_1", sender: "MERCHANT", text: "مرحباً، طلب رقم #BTK-B2B-10257 جاهز للاستلام.", at: now },
 ];
 export const ratings: Array<{ orderId: string; stars: number; comment: string; at: Date }> = [];
 

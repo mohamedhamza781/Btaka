@@ -48,6 +48,10 @@ Schemas live in `server/shared/schemas.ts`. `none` means body, query and params 
 | POST | `/api/admin/staff` | `adminSchemas.createStaff` |
 | PATCH | `/api/admin/staff/:staffId` | `adminSchemas.updateStaff` |
 | POST | `/api/admin/refunds` | `adminSchemas.refund` |
+| GET | `/api/admin/refunds` | none |
+| POST | `/api/admin/refunds/:refundId/decision` | `adminSchemas.refundDecision` |
+| GET | `/api/admin/cancel-requests` | none |
+| POST | `/api/admin/orders/:orderId/cancel-decision` | `adminSchemas.cancelDecision` |
 | POST | `/api/admin/intake` | `adminSchemas.intake` |
 | POST | `/api/admin/pricing` | `adminSchemas.pricing` |
 | POST | `/api/admin/payment-settings` | `adminSchemas.paymentSettings` |

@@ -173,6 +173,7 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
       opsNote: meta?.opsNote ?? null,
       courierAccept: meta?.courierAccept ?? "NONE",
       failureReason: meta?.failureReason ?? null,
+      cancelRequest: meta?.cancelRequest ?? null,
     },
   });
 });
@@ -184,18 +185,27 @@ b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.canc
       res.status(404).json({ ok: false, messageAr: "الطلب غير موجود" });
       return;
     }
-    if (out.mode === "LOCKED_AFTER_APPROVAL") {
+    if (out.mode === "NOT_CANCELLABLE") {
       res.status(400).json({
         ok: false,
-        messageAr: "لا يمكن إلغاء الطلب بعد موافقة الإدارة عليه",
+        messageAr: "لا يمكن إلغاء الطلب، أو يوجد طلب إلغاء سابق عليه",
       });
       return;
     }
-    if (out.mode === "QUEUED_FOR_ADMIN") {
+    if (out.mode === "CANCEL_REQUESTED") {
+      for (const channel of ["ops", "admin"] as const) {
+        publishNotification({
+          channel,
+          eventType: "CANCEL_REQUESTED",
+          titleAr: "طلب إلغاء من زبون",
+          bodyAr: "يوجد طلب إلغاء بانتظار قراركم.",
+          orderId: req.params.orderId,
+        });
+      }
       res.json({
         ok: true,
         mode: "QUEUED_FOR_ADMIN",
-        messageAr: "تم رفع طلب الإلغاء لمراجعة الإدارة",
+        messageAr: "تم رفع طلب الإلغاء لمراجعة العمليات",
       });
       return;
     }

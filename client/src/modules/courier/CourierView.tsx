@@ -48,7 +48,6 @@ import {
   PersonOutline as ProfileIcon,
   Star as StarIcon,
   SupportAgentOutlined as SupportIcon,
-  WarningAmberOutlined as WarningIcon,
 } from "@mui/icons-material";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
@@ -788,21 +787,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               </CardContent>
             </Card>
 
-            <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#F59E0B" }}>
-              <CardContent sx={{ p: 2 }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Box>
-                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                      العهدة النقدية (COD) المطلوب توريدها للشركة
-                    </Typography>
-                    <Typography variant="h5" fontWeight={800} color="warning.main">
-                      {wallet.codCustody} ₪
-                    </Typography>
-                  </Box>
-                  <WarningIcon color="warning" />
-                </Stack>
-              </CardContent>
-            </Card>
 
             <Stack direction="row" spacing={1}>
               {[

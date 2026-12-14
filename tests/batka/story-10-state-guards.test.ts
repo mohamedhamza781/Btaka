@@ -98,6 +98,7 @@ describe("Order state guards", () => {
   it("does not reject a parcel that was already picked up", async () => {
     given("OUT_FOR_DELIVERY");
     assert.equal(await adminRepo.setOpsDecision("o1", "REJECTED"), false);
-    assert.equal(await adminRepo.assignCourier("o1", "drv_1"), true);
+    // AC 14.5: a picked-up parcel stays with its courier.
+    assert.equal(await adminRepo.assignCourier("o1", "drv_1"), false);
   });
 });

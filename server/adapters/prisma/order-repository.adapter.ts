@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { OrderRepository } from "../../modules/orders/ports.ts";
 import type { Address, B2COrder } from "../../shared/types.ts";
 import { presentReceiptUrl } from "../cloudflare/images.ts";
+import { openRefundIfDue } from "./refunds.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -194,6 +195,7 @@ export class PrismaOrderRepository implements OrderRepository {
       opsNote: row.opsNote,
       courierAccept: row.courierAccept,
       failureReason: row.failureReason,
+      cancelRequest: row.cancelRequest,
       createdAt: row.createdAt,
     }));
   }
@@ -206,6 +208,7 @@ export class PrismaOrderRepository implements OrderRepository {
         opsNote: true,
         courierAccept: true,
         failureReason: true,
+        cancelRequest: true,
         courier: { select: { phone: true } },
       },
     });
@@ -215,6 +218,7 @@ export class PrismaOrderRepository implements OrderRepository {
           opsNote: row.opsNote,
           courierAccept: row.courierAccept,
           failureReason: row.failureReason,
+          cancelRequest: row.cancelRequest,
           courierPhone: row.courier?.phone ?? null,
         }
       : {
@@ -222,6 +226,7 @@ export class PrismaOrderRepository implements OrderRepository {
           opsNote: null,
           courierAccept: "NONE",
           failureReason: null,
+          cancelRequest: null,
           courierPhone: null,
         };
   }
@@ -242,15 +247,21 @@ export class PrismaOrderRepository implements OrderRepository {
       await tx.orderTimelineEvent.create({
         data: { orderId, status: "CANCELLED", note: "Cancelled by customer" },
       });
+      await openRefundIfDue(tx, orderId);
       return true;
     });
     if (cancelled) return { found: true as const, mode: "APPLIED_DIRECTLY" as const };
 
     const row = await prisma.order.findUnique({ where: { id: orderId } });
     if (!row || row.isB2B) return { found: false as const };
+    // Too late to cancel directly: store one request for staff (AC 14.9).
+    const { count } = await prisma.order.updateMany({
+      where: { id: orderId, cancelRequest: null, status: { notIn: ["DELIVERED", "CANCELLED"] } },
+      data: { cancelRequest: "PENDING" },
+    });
     return {
       found: true as const,
-      mode: row.opsStatus === "PENDING" ? ("QUEUED_FOR_ADMIN" as const) : ("LOCKED_AFTER_APPROVAL" as const),
+      mode: count === 1 ? ("CANCEL_REQUESTED" as const) : ("NOT_CANCELLABLE" as const),
     };
   }
 }

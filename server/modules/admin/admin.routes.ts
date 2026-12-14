@@ -212,8 +212,9 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
     return;
   }
   if (prismaAdminRepo) {
-    if (!(await prismaAdminRepo.isAssignable(orderId, courierId))) {
-      rejectState(res);
+    const blocker = await prismaAdminRepo.assignmentBlocker(orderId, courierId);
+    if (blocker) {
+      res.status(409).json({ ok: false, error: "InvalidOrderState", messageAr: blocker });
       return;
     }
   } else {
@@ -378,6 +379,73 @@ adminRouter.post("/refunds", validate(adminSchemas.refund), async (req, res) => 
     },
   );
   res.json(result);
+});
+
+adminRouter.get("/refunds", validate(), async (_req, res) => {
+  res.json({ ok: true, refunds: prismaAdminRepo ? await prismaAdminRepo.listPendingRefunds() : [] });
+});
+
+adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDecision), async (req, res) => {
+  const { refundId } = req.params;
+  const status = req.body?.status === "APPROVED" ? "APPROVED" : "REJECTED";
+  const amount = typeof req.body?.amount === "number" ? req.body.amount : undefined;
+  if (!prismaAdminRepo || !(await prismaAdminRepo.decideRefund(refundId, status, amount))) {
+    res.status(409).json({
+      ok: false,
+      messageAr: "تعذر تنفيذ القرار: تأكد من المبلغ (لا يتجاوز المدفوع) وأن الطلب لم يُعالج",
+    });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "REFUND_DECISION",
+    targetEntityId: refundId,
+    beforeState: { status: "PENDING_REVIEW" },
+    afterState: { status, amount: amount ?? null },
+    occurredAt: new Date(),
+  });
+  res.json({ ok: true, messageAr: status === "APPROVED" ? "تم اعتماد الاسترجاع، حوّل المبلغ للدافع" : "تم رفض الاسترجاع" });
+});
+
+adminRouter.get("/cancel-requests", validate(), async (_req, res) => {
+  res.json({ ok: true, requests: prismaAdminRepo ? await prismaAdminRepo.listCancelRequests() : [] });
+});
+
+adminRouter.post("/orders/:orderId/cancel-decision", validate(adminSchemas.cancelDecision), async (req, res) => {
+  const { orderId } = req.params;
+  const decision = req.body?.decision === "APPROVED" ? "APPROVED" : "REJECTED";
+  const result = prismaAdminRepo ? await prismaAdminRepo.decideCancelRequest(orderId, decision) : null;
+  if (!result) {
+    rejectState(res);
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "CANCEL_REQUEST_DECISION",
+    targetEntityId: orderId,
+    beforeState: { cancelRequest: "PENDING" },
+    afterState: { decision },
+    occurredAt: new Date(),
+  });
+  if (decision === "APPROVED" && result.courierId) {
+    publishNotification({
+      channel: "courier",
+      targetId: result.courierId,
+      eventType: "ORDER_CANCELLED",
+      titleAr: "تم إلغاء طرد",
+      bodyAr: `ألغي الطرد (${orderId}) بطلب من الزبون.`,
+      orderId,
+    });
+  }
+  await notifyOrderCustomer({
+    eventType: "CANCEL_REQUEST_DECIDED",
+    titleAr: decision === "APPROVED" ? "تم إلغاء طلبك" : "تعذر إلغاء طلبك",
+    bodyAr: decision === "APPROVED" ? "وافقت العمليات على الإلغاء." : "الطلب مستمر في التوصيل.",
+    orderId,
+  });
+  res.json({ ok: true, messageAr: decision === "APPROVED" ? "تم إلغاء الطلب" : "تم رفض طلب الإلغاء" });
 });
 
 adminRouter.post("/intake", validate(adminSchemas.intake), async (req, res) => {
@@ -669,11 +737,6 @@ adminRouter.post("/merchants", validate(adminSchemas.createMerchant), async (req
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const baseFee = Number(req.body?.baseFee ?? 8);
   const perKmRate = Number(req.body?.perKmRate ?? 1.5);
-  const feePayer = String(req.body?.feePayer ?? "MERCHANT") as
-    | "MERCHANT"
-    | "CUSTOMER"
-    | "SPLIT";
-
   if (name.length < 2 || !email.includes("@")) {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال اسم المتجر وبريد إلكتروني صحيح" });
     return;
@@ -693,7 +756,7 @@ adminRouter.post("/merchants", validate(adminSchemas.createMerchant), async (req
         email,
         baseFee,
         perKmRate,
-        feePayer,
+        feePayer: "MERCHANT", // prepaid only (AC 14.4)
       });
       res.status(201).json({ ok: true, merchant: { ...merchant, passwordHash: undefined } });
     } catch {
@@ -762,7 +825,11 @@ adminRouter.post("/orders/:orderId/resolve-issue", validate(adminSchemas.resolve
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال تفاصيل العنوان أو الملاحظة" });
     return;
   }
-  if (prismaAdminRepo && !(await prismaAdminRepo.resolveOrderIssue(req.params.orderId, details, retryOrder))) {
+  const courierChoice = req.body?.courier === "RELEASE" ? "RELEASE" : "SAME";
+  if (
+    prismaAdminRepo &&
+    !(await prismaAdminRepo.resolveOrderIssue(req.params.orderId, details, retryOrder, courierChoice))
+  ) {
     rejectState(res);
     return;
   }

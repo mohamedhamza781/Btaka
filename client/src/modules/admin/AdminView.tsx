@@ -54,6 +54,7 @@ import {
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
+import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -245,7 +246,6 @@ export function AdminView() {
   const [newMerchantName, setNewMerchantName] = useState("");
   const [newMerchantEmail, setNewMerchantEmail] = useState("");
   const [newMerchantPassword, setNewMerchantPassword] = useState("");
-  const [newMerchantFeePayer, setNewMerchantFeePayer] = useState("MERCHANT");
   const [coverageZones, setCoverageZones] = useState<string[]>([
     "شمال غزة",
     "غزة",
@@ -585,7 +585,7 @@ export function AdminView() {
       navItems={[
         { id: "overview", label: "لوحة التحكم والتعيين", icon: <DashboardIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
-        { id: "finance", label: "المالية والتقارير (COD)", icon: <WalletIcon fontSize="small" /> },
+        { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
         { id: "pricing", label: "المناطق والتسعير", icon: <PriceChangeIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
@@ -629,6 +629,7 @@ export function AdminView() {
 
       {overview && tab === "overview" && (
         <Stack spacing={3}>
+          <CancelRequestsPanel />
           {/* Standardized KPI Grid */}
           <KpiGrid columns={{ xs: 1, sm: 2, lg: 4 }}>
             <KpiStatCard
@@ -1147,18 +1148,6 @@ export function AdminView() {
                       onChange={(e) => setNewMerchantPassword(e.target.value)}
                     />
                   </Stack>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>جهة دفع رسوم التوصيل</InputLabel>
-                    <Select
-                      label="جهة دفع رسوم التوصيل"
-                      value={newMerchantFeePayer}
-                      onChange={(e) => setNewMerchantFeePayer(e.target.value)}
-                    >
-                      <MenuItem value="MERCHANT">على المتجر</MenuItem>
-                      <MenuItem value="CUSTOMER">على المستلم</MenuItem>
-                      <MenuItem value="SPLIT">مناصفة</MenuItem>
-                    </Select>
-                  </FormControl>
                   <Button
                     variant="contained"
                     onClick={() => {
@@ -1170,8 +1159,7 @@ export function AdminView() {
                             name: newMerchantName,
                             email: newMerchantEmail,
                             password: newMerchantPassword,
-                            feePayer: newMerchantFeePayer,
-                          }),
+                                                      }),
                         });
                         const d = await r.json();
                         if (!d.ok) {
@@ -1237,6 +1225,7 @@ export function AdminView() {
 
       {overview && tab === "finance" && (
         <Stack spacing={3}>
+          <RefundsPanel />
           {/* Standardized Financial KPIs */}
           <KpiGrid columns={{ xs: 2, md: 4 }}>
             <KpiStatCard
@@ -1361,26 +1350,24 @@ export function AdminView() {
             </CardContent>
           </Card>
 
-          {/* Driver COD Settlement & Payout Approvals */}
+          {/* Driver payout approvals */}
           <Card sx={{ borderRadius: 2 }}>
             <CardContent sx={{ p: 3 }}>
               <Typography variant="h6" fontWeight={700} gutterBottom>
-                استحقاقات المناديب والعهدة النقدية (COD)
+                استحقاقات المناديب
               </Typography>
               <TableContainer>
                 <Table sx={{ minWidth: 720 }}>
                   <colgroup>
-                    <col style={{ width: "22%" }} />
-                    <col style={{ width: "14%" }} />
-                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "28%" }} />
                     <col style={{ width: "18%" }} />
+                    <col style={{ width: "24%" }} />
                     <col style={{ width: "30%" }} />
                   </colgroup>
                   <TableHead>
                     <TableRow>
                       <TableCell>المندوب</TableCell>
                       <TableCell>توصيلات مكتملة</TableCell>
-                      <TableCell>العهدة النقدية (COD)</TableCell>
                       <TableCell>استحقاقات المندوب</TableCell>
                       <TableCell align="left">إجراءات التسوية والصرف</TableCell>
                     </TableRow>
@@ -1391,33 +1378,9 @@ export function AdminView() {
                         <TableCell sx={{ fontWeight: 700 }}>{c.name}</TableCell>
                         <TableCell>{c.deliveredCount ?? 0}</TableCell>
                         <TableCell>
-                          <CurrencyText amount={c.codCustody ?? 0} color="warning.main" />
-                        </TableCell>
-                        <TableCell>
                           <CurrencyText amount={c.earningsBalance ?? 0} color="primary.main" />
                         </TableCell>
                         <TableActionsCell align="left">
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => {
-                              void (async () => {
-                                const r = await fetch("/api/admin/finance/settle-cod", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({
-                                    courierId: c.courierId,
-                                    amount: c.codCustody ?? 0,
-                                  }),
-                                });
-                                const d = await r.json();
-                                setFeedback({ severity: "success", text: d.messageAr });
-                                await loadOverview();
-                              })();
-                            }}
-                          >
-                            استلام وتصفير COD
-                          </Button>
                           <Button
                             size="small"
                             variant="contained"

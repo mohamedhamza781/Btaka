@@ -11,6 +11,8 @@ import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import { paymentBlocksDispatch, type PaymentDecision } from "../../modules/payments/review.ts";
 import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
 import { presentReceiptUrl } from "../cloudflare/images.ts";
+import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
+import { openRefundIfDue } from "./refunds.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -262,23 +264,109 @@ export class PrismaAdminSupportRepository
               : `تم رفض إشعار الدفع${input.note ? `: ${input.note}` : ""}`,
         },
       });
+      // The order may have been cancelled while the transfer waited for review.
+      if (input.decision === "CONFIRMED") await openRefundIfDue(tx, input.orderId);
       return true;
     });
   }
 
-  async isAssignable(orderId: string, courierId: string): Promise<boolean> {
+  /** The reason a courier cannot take this order, or null. */
+  async assignmentBlocker(orderId: string, courierId: string): Promise<string | null> {
     const [order, courier] = await Promise.all([
       prisma.order.findUnique({ where: { id: orderId } }),
       prisma.courier.findUnique({ where: { id: courierId } }),
     ]);
-    return Boolean(
-      order && courier?.isActive && order.opsStatus !== "REJECTED" && canAct("assign", order.status),
-    );
+    if (!order || !courier) return "الطلب أو السائق غير موجود";
+    if (order.opsStatus === "REJECTED" || !canAct("assign", order.status)) {
+      return "لا يمكن تعيين سائق لهذا الطلب في حالته الحالية";
+    }
+    return dispatchBlocker(order, courier);
+  }
+
+  async listPendingRefunds() {
+    const rows = await prisma.refundRequest.findMany({
+      where: { status: "PENDING_REVIEW" },
+      orderBy: { createdAt: "asc" },
+      include: { order: { include: { payment: true } } },
+    });
+    return rows.map((r) => ({
+      refundId: r.id,
+      orderId: r.orderId,
+      trackingNumber: r.order.trackingNumber,
+      amount: r.amount,
+      paidAmount: r.order.payment?.amount ?? 0,
+      payerName: r.order.senderName,
+      payerPhone: r.order.senderPhone,
+      note: r.adminNote,
+    }));
+  }
+
+  /** Decides a refund once; an approval needs an amount within what was paid. */
+  async decideRefund(refundId: string, status: "APPROVED" | "REJECTED", amount?: number): Promise<boolean> {
+    const refund = await prisma.refundRequest.findUnique({
+      where: { id: refundId },
+      include: { order: { include: { payment: true } } },
+    });
+    if (!refund) return false;
+    const value = amount ?? refund.amount ?? undefined;
+    if (status === "APPROVED" && !(value && value > 0 && value <= (refund.order.payment?.amount ?? 0))) {
+      return false;
+    }
+    const { count } = await prisma.refundRequest.updateMany({
+      where: { id: refundId, status: "PENDING_REVIEW" },
+      data: { status, ...(status === "APPROVED" ? { amount: value } : {}) },
+    });
+    return count === 1;
+  }
+
+  async listCancelRequests() {
+    const rows = await prisma.order.findMany({
+      where: { cancelRequest: "PENDING", status: { notIn: ["DELIVERED", "CANCELLED"] } },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((o) => ({
+      orderId: o.id,
+      trackingNumber: o.trackingNumber,
+      status: o.status,
+      senderName: o.senderName,
+      senderPhone: o.senderPhone,
+    }));
+  }
+
+  /** Returns the courier to inform, or null when there is nothing left to decide. */
+  async decideCancelRequest(
+    orderId: string,
+    decision: "APPROVED" | "REJECTED",
+  ): Promise<{ courierId: string | null } | null> {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const approved = decision === "APPROVED";
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, cancelRequest: "PENDING", status: { notIn: ["DELIVERED", "CANCELLED"] } },
+        data: approved
+          ? { cancelRequest: "APPROVED", status: "CANCELLED", failureReason: "أُلغي بطلب الزبون" }
+          : { cancelRequest: "REJECTED" },
+      });
+      if (count === 0) return null;
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: order?.status ?? "CANCELLED",
+          note: approved ? "تمت الموافقة على طلب الإلغاء" : "تم رفض طلب الإلغاء",
+        },
+      });
+      if (approved) await openRefundIfDue(tx, orderId);
+      return { courierId: order?.courierId ?? null };
+    });
+  }
+
+  async isAssignable(orderId: string, courierId: string): Promise<boolean> {
+    return (await this.assignmentBlocker(orderId, courierId)) === null;
   }
 
   async assignCourier(orderId: string, courierId: string, driverFee?: number): Promise<boolean> {
     const courier = await prisma.courier.findUnique({ where: { id: courierId } });
-    if (!courier?.isActive) return false;
+    if (!courier?.isActive || (await this.assignmentBlocker(orderId, courierId))) return false;
     if (await this.hasUnconfirmedPayment(orderId)) return false;
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const { count } = await tx.order.updateMany({
@@ -332,6 +420,7 @@ export class PrismaAdminSupportRepository
       await tx.orderTimelineEvent.create({
         data: { orderId, status: row?.status ?? "CANCELLED", note: message },
       });
+      if (!approved) await openRefundIfDue(tx, orderId);
       return true;
     });
   }
@@ -582,28 +671,36 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  /** Updates the address note; a failed delivery is retried by the chosen courier. */
   async resolveOrderIssue(
     orderId: string,
     updatedDetails: string,
     retryOrder: boolean,
+    courierChoice: "SAME" | "RELEASE" = "SAME",
   ): Promise<boolean> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const row = await tx.order.findUnique({ where: { id: orderId } });
-      if (!row) return false;
+      if (!row || !canAct("resolveIssue", row.status)) return false;
       const prevAddr = (row.recipientAddress as Record<string, unknown>) ?? {};
+      const retry = retryOrder && row.status === "DELIVERY_FAILED";
+      const release = retry && (courierChoice === "RELEASE" || !row.courierId);
+      const status = !retry ? row.status : release ? "AWAITING_COURIER_ASSIGNMENT" : "PARCEL_PICKED_UP";
       const { count } = await tx.order.updateMany({
-        where: { id: orderId, status: { in: ALLOWED_FROM.resolveIssue } },
+        where: { id: orderId, status: row.status },
         data: {
           recipientAddress: { ...prevAddr, details: updatedDetails } as Prisma.InputJsonValue,
-          ...(retryOrder ? { status: "AWAITING_COURIER_ASSIGNMENT", failureReason: null } : {}),
+          ...(retry ? { status, failureReason: null } : {}),
+          ...(release ? { courierId: null, courierAccept: "NONE" } : {}),
         },
       });
       if (count === 0) return false;
       await tx.orderTimelineEvent.create({
         data: {
           orderId,
-          status: retryOrder ? "AWAITING_COURIER_ASSIGNMENT" : row.status,
-          note: `Ops updated address/note: ${updatedDetails}`,
+          status,
+          note: release
+            ? `إعادة توصيل بسائق آخر (استلام الطرد من السائق السابق أو المكتب): ${updatedDetails}`
+            : `تحديث من العمليات: ${updatedDetails}`,
         },
       });
       return true;
@@ -627,6 +724,7 @@ export class PrismaAdminSupportRepository
       await tx.orderTimelineEvent.create({
         data: { orderId, status: "CANCELLED", note: "Returned to sender/merchant by Ops" },
       });
+      await openRefundIfDue(tx, orderId);
       return true;
     });
   }

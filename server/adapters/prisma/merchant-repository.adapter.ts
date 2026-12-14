@@ -130,6 +130,20 @@ export class PrismaMerchantRepository
     };
   }
 
+  async listMessages(merchantId: string) {
+    const rows = await prisma.merchantMessage.findMany({
+      where: { merchantId },
+      orderBy: { createdAt: "asc" },
+      take: 200,
+    });
+    return rows.map((m) => ({ id: m.id, sender: "MERCHANT" as const, text: m.text, at: m.createdAt }));
+  }
+
+  async addMessage(merchantId: string, text: string) {
+    const m = await prisma.merchantMessage.create({ data: { merchantId, text } });
+    return { id: m.id, sender: "MERCHANT" as const, text: m.text, at: m.createdAt };
+  }
+
   async listByMerchant(merchantId: string): Promise<B2BOrder[]> {
     const rows = await prisma.order.findMany({
       where: { isB2B: true, merchantId },

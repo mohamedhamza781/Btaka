@@ -125,7 +125,18 @@ model Merchant {
   isActive    Boolean            @default(true)
   agreement   MerchantAgreement?
   orders      Order[]
+  messages    MerchantMessage[]
   createdAt   DateTime           @default(now())
+}
+
+model MerchantMessage {
+  id         String   @id @default(cuid())
+  merchantId String
+  merchant   Merchant @relation(fields: [merchantId], references: [id])
+  text       String
+  createdAt  DateTime @default(now())
+
+  @@index([merchantId, createdAt])
 }
 
 model MerchantAgreement {
@@ -191,6 +202,7 @@ model Order {
   courierAccept   String          @default("NONE")
   failureReason   String?
   retryFeeAmount  Float           @default(0)
+  cancelRequest   String? // PENDING | APPROVED | REJECTED
   timeline        OrderTimelineEvent[]
   payment         PaymentTransaction?
   refunds         RefundRequest[]
@@ -240,7 +252,7 @@ model RefundRequest {
   id        String   @id @default(cuid())
   orderId   String
   order     Order    @relation(fields: [orderId], references: [id])
-  amount    Float
+  amount    Float? // null until finance sets it (cancelled after pickup)
   method    String
   status    String   @default("PENDING_REVIEW")
   adminNote String?

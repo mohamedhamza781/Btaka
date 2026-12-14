@@ -59,6 +59,7 @@ import {
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
+import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 
 interface TimelineEntry {
   status: string;
@@ -424,12 +425,14 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
+  const [retryCourier, setRetryCourier] = useState<"SAME" | "RELEASE">("SAME");
+
   async function handleResolveIssue() {
     if (!issueOrder || !issueDetails.trim()) return;
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(issueOrder.orderId)}/resolve-issue`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ details: issueDetails.trim(), retryOrder: true }),
+      body: JSON.stringify({ details: issueDetails.trim(), retryOrder: true, courier: retryCourier }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -574,6 +577,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       {/* TAB 1: PIPELINE & DISPATCH / REASSIGN */}
       {tab === "pipeline" && (
         <Stack spacing={3}>
+          <CancelRequestsPanel />
           <Card sx={{ borderRadius: 2 }}>
             <CardContent sx={{ p: 2.5 }}>
               <Stack
@@ -1615,6 +1619,19 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
             onChange={(e) => setIssueDetails(e.target.value)}
             sx={{ mt: 1 }}
           />
+          {issueOrder?.status === "DELIVERY_FAILED" && (
+            <TextField
+              select
+              fullWidth
+              label="من يعيد المحاولة؟"
+              value={retryCourier}
+              onChange={(e) => setRetryCourier(e.target.value as "SAME" | "RELEASE")}
+              sx={{ mt: 2 }}
+            >
+              <MenuItem value="SAME">نفس السائق (الطرد معه)</MenuItem>
+              <MenuItem value="RELEASE">سائق آخر (يصبح الطلب متاحاً)</MenuItem>
+            </TextField>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setIssueOrder(null)}>إلغاء</Button>

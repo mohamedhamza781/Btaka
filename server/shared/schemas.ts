@@ -53,7 +53,7 @@ const quoteFields = {
   recipient: party,
   parcelBrief: text(1000),
   serviceType,
-  scheduleType: z.enum(["IMMEDIATE", "SCHEDULED"]),
+  scheduleType: z.literal("IMMEDIATE"), // scheduling was removed (AC 14.8)
   scheduledAt: z.coerce.date().nullish(),
 };
 
@@ -288,7 +288,19 @@ export const adminSchemas = {
   merchantMoney: { body: z.strictObject({ merchantId: id, amount }) },
   resolveIssue: {
     params: idParams("orderId"),
-    body: z.strictObject({ details: text(500).optional(), retryOrder: z.boolean().optional() }),
+    body: z.strictObject({
+      details: text(500).optional(),
+      retryOrder: z.boolean().optional(),
+      courier: z.enum(["SAME", "RELEASE"]).optional(),
+    }),
+  },
+  cancelDecision: {
+    params: idParams("orderId"),
+    body: z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) }),
+  },
+  refundDecision: {
+    params: idParams("refundId"),
+    body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
   opsDecision: {

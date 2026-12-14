@@ -29,7 +29,8 @@ export const ALLOWED_FROM = {
   courierAccept: BEFORE_PICKUP,
   courierRespond: ["COURIER_ASSIGNED"],
   courierFail: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"],
-  assign: OPEN,
+  // A picked-up parcel is with its courier; a failed delivery goes through resolveIssue.
+  assign: BEFORE_PICKUP,
   opsApprove: BEFORE_PICKUP,
   opsReject: BEFORE_PICKUP,
   resolveIssue: OPEN,

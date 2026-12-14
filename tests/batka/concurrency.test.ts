@@ -6,7 +6,7 @@ import { syncOfflineMutations } from "../../server/modules/dispatch/courier-ops.
 process.env.DATABASE_URL = "postgresql://stub:stub@127.0.0.1:1/stub";
 
 /** What the request read, and what the row holds by the time it writes. */
-const seen = { id: "o1", status: "COURIER_ASSIGNED", opsStatus: "PENDING", courierId: "drv_1", isB2B: false };
+const seen = { id: "o1", status: "COURIER_ASSIGNED", opsStatus: "PENDING", courierId: "drv_1", isB2B: false, cancelRequest: null };
 let row: Record<string, unknown> = { ...seen };
 let events = 0;
 let restore = () => {};
@@ -66,7 +66,7 @@ describe("Story 13: concurrent updates", () => {
     seen.opsStatus = "APPROVED";
     const out = await new PrismaOrderRepository().cancelByCustomer("o1");
     seen.opsStatus = "PENDING";
-    assert.equal(out.found && out.mode, "LOCKED_AFTER_APPROVAL");
+    assert.equal(out.found && out.mode, "CANCEL_REQUESTED");
     assert.equal(row.status, "AWAITING_COURIER_ASSIGNMENT");
   });
 

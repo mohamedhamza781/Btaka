@@ -13,6 +13,7 @@ import type {
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
+import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -168,7 +169,6 @@ export class PrismaDispatchRepository
 
     const mapOrder = (row: (typeof assignedRows)[number] | (typeof availableRows)[number]) => {
       const driverFee = row.driverFee ?? Math.round(row.feeAmount * 0.75 * 100) / 100;
-      const isCod = row.feePayer === "CUSTOMER" && !("payment" in row && row.payment);
       return {
         orderId: row.id,
         trackingNumber: row.trackingNumber,
@@ -179,7 +179,7 @@ export class PrismaDispatchRepository
         feeAmount: row.feeAmount,
         driverFee,
         feePayer: row.feePayer,
-        codAmount: isCod ? row.feeAmount : 0,
+        codAmount: 0, // every order is paid in advance (AC 14.4)
         failureReason: row.failureReason,
         createdAt: row.createdAt,
         sender: {
@@ -198,7 +198,9 @@ export class PrismaDispatchRepository
     const activeStatuses = new Set(["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"]);
     const activeOrders = assignedRows.filter((r) => activeStatuses.has(r.status)).map(mapOrder);
     const historyOrders = assignedRows.filter((r) => !activeStatuses.has(r.status)).map(mapOrder);
-    const availableOrders = availableRows.map(mapOrder);
+    const availableOrders = availableRows
+      .filter((r) => r.readinessStatus !== "NEEDS_PREPARATION")
+      .map(mapOrder);
 
     const delivered = historyOrders.filter((o) => o.status === "DELIVERED");
     const todayStart = new Date();
@@ -236,6 +238,12 @@ export class PrismaDispatchRepository
   }
 
   async acceptOrder(courierId: string, orderId: string) {
+    const [target, courier] = await Promise.all([
+      prisma.order.findUnique({ where: { id: orderId } }),
+      prisma.courier.findUnique({ where: { id: courierId } }),
+    ]);
+    const blocker = target && courier ? dispatchBlocker(target, courier) : null;
+    if (blocker) return { ok: false as const, messageAr: blocker };
     // Conditional update: two couriers cannot both win the same order.
     const { count } = await prisma.order.updateMany({
       where: {
