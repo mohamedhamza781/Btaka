@@ -216,6 +216,14 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async getReceiptImage(orderId: string): Promise<string | null> {
+    const payment = await prisma.paymentTransaction.findUnique({
+      where: { orderId },
+      select: { receiptUrl: true },
+    });
+    return presentReceiptUrl(payment?.receiptUrl ?? null);
+  }
+
   async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
@@ -851,7 +859,13 @@ export class PrismaAdminSupportRepository
           include: {
             courier: true,
             merchant: true,
-            payment: true,
+            // Without the image column: it is loaded per order (AC 15.4).
+            payment: {
+              select: {
+                transactionId: true, amount: true, currency: true,
+                method: true, status: true, paidAt: true,
+              },
+            },
             timeline: { orderBy: { occurredAt: "asc" } },
           },
         }),
@@ -934,6 +948,15 @@ export class PrismaAdminSupportRepository
     const deliveryRate = closedTotal > 0 ? Math.round((deliveredOrders.length / closedTotal) * 100) : 100;
     const returnRate = closedTotal > 0 ? Math.round((failedOrders.length / closedTotal) * 100) : 0;
 
+    const withImage = new Set(
+      (
+        await prisma.paymentTransaction.findMany({
+          where: { receiptUrl: { not: null } },
+          select: { orderId: true },
+        })
+      ).map((p) => p.orderId),
+    );
+
     return {
       acceptingOrders: config.acceptingOrders,
       pauseMessageAr: config.pauseMessageAr,
@@ -1009,7 +1032,8 @@ export class PrismaAdminSupportRepository
                 amount: row.payment.amount,
                 currency: row.payment.currency,
                 method: row.payment.method,
-                receiptUrl: presentReceiptUrl(row.payment.receiptUrl ?? null),
+                receiptUrl: null,
+                hasReceipt: withImage.has(row.id),
                 status: row.payment.status,
                 paidAt: row.payment.paidAt,
               }

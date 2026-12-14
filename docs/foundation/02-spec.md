@@ -255,3 +255,14 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 Changing the delivery address after submission is postponed, which defers AC 3.1 and 3.2 for addresses.
 
 | 14.10 | A payment QR image | An admin has not uploaded one | No code is shown to the customer |
+
+---
+
+### Story 15: Abuse Limits Behind Proxies and Light Payloads
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 15.1 | The API is reached through the hosting proxy | A request is limited per client | The forwarded client address is used, not the proxy's |
+| 15.2 | Password guesses for one account from many addresses | They exceed 10 in 15 minutes | The account is locked until the window ends |
+| 15.3 | A receipt photo | It is uploaded | It is reduced to about 150 kB or less before sending |
+| 15.4 | A list of orders | It is returned | It carries no receipt images; staff load one image when they open an order |

@@ -17,6 +17,7 @@ import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-reposit
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
 import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
 export const b2bRouter = catchAsyncErrors(Router());
@@ -47,10 +48,10 @@ b2bRouter.get("/orders", validate(b2bSchemas.list), async (req, res) => {
   const merchantId = String(res.locals.userId);
   if (prismaMerchant) {
     const orders = await prismaMerchant.listByMerchant(merchantId);
-    res.json({ ok: true, orders, chats: await prismaMerchant.listMessages(merchantId) });
+    res.json({ ok: true, orders: orders.map(withoutReceiptImage), chats: await prismaMerchant.listMessages(merchantId) });
     return;
   }
-  res.json({ ok: true, orders: b2bOrders, chats: merchantChats.filter((c) => c.merchantId === merchantId) });
+  res.json({ ok: true, orders: b2bOrders.map(withoutReceiptImage), chats: merchantChats.filter((c) => c.merchantId === merchantId) });
 });
 
 b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
@@ -103,7 +104,7 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
     res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
     return;
   }
-  res.status(201).json(result);
+  res.status(201).json({ ...result, order: withoutReceiptImage(result.order) });
 });
 
 b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req, res) => {

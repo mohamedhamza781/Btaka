@@ -69,6 +69,7 @@ Schemas live in `server/shared/schemas.ts`. `none` means body, query and params 
 | POST | `/api/admin/orders/:orderId/resolve-issue` | `adminSchemas.resolveIssue` |
 | POST | `/api/admin/orders/:orderId/return-to-sender` | `adminSchemas.orderOnly` |
 | POST | `/api/admin/orders/:orderId/ops-decision` | `adminSchemas.opsDecision` |
+| GET | `/api/admin/orders/:orderId/receipt` | `adminSchemas.orderOnly` |
 | POST | `/api/admin/orders/:orderId/payment-decision` | `adminSchemas.paymentDecision` |
 | POST | `/api/admin/zones` | `adminSchemas.createZone` |
 | PATCH | `/api/admin/zones/:zoneId` | `adminSchemas.updateZone` |

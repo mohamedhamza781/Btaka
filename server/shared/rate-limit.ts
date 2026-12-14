@@ -1,4 +1,5 @@
 import type { Request, RequestHandler } from "express";
+import { clientAddress } from "./client-address.ts";
 import { keyValue } from "./key-value.ts";
 
 /** Fixed-window request limiter for unauthenticated endpoints. */
@@ -10,7 +11,7 @@ export function rateLimit(
   return async (req, res, next) => {
     const route = `${req.method} ${req.baseUrl}${req.route?.path ?? req.path}`;
     const { count, ttlMs } = await keyValue.increment(
-      `rate:${route}|${req.ip}|${keyOf(req)}`,
+      `rate:${route}|${clientAddress(req)}|${keyOf(req)}`,
       windowMs,
     );
     if (count > max) {

@@ -7,7 +7,8 @@ import { validate } from "./shared/validation.ts";
 import { PrismaAdminSupportRepository } from "./adapters/prisma/admin-support-repository.adapter.ts";
 import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
 import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
-import { clearAttempts, takeAttempt } from "./modules/iam/login-limiter.ts";
+import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
+import { clientAddress } from "./shared/client-address.ts";
 import {
   assertSessionConfig,
   endSession,
@@ -152,8 +153,9 @@ export function createApp() {
       });
       return;
     }
-    const limitKey = `${role}:${identifier.toLowerCase()}:${req.ip}`;
-    if (!(await takeAttempt(limitKey))) {
+    const attemptKey = `${role}:${identifier.toLowerCase()}`;
+    const address = clientAddress(req);
+    if (!(await takeLoginAttempt(attemptKey, address))) {
       res.status(429).json({
         ok: false,
         error: "TooManyAttempts",
@@ -170,7 +172,7 @@ export function createApp() {
       });
       return;
     }
-    await clearAttempts(limitKey);
+    await clearLoginAttempts(attemptKey, address);
     startSession(res, role, account.id);
     res.json({
       ok: true,

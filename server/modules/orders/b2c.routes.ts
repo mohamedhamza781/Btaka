@@ -16,6 +16,7 @@ import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-suppor
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
 import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
 const requireOwner: RequestHandler<Record<string, string>> = async (req, res, next) => {
@@ -97,11 +98,11 @@ b2cRouter.get("/orders", validate(b2cSchemas.list), async (req, res) => {
   }
   if (prismaRepo) {
     const orders = await prismaRepo.listRecent(10, { customerId });
-    res.json({ ok: true, orders });
+    res.json({ ok: true, orders: orders.map(withoutReceiptImage) });
     return;
   }
   const filtered = b2cOrders.filter((o) => o.customerId === customerId);
-  res.json({ ok: true, orders: filtered.slice(0, 10) });
+  res.json({ ok: true, orders: filtered.slice(0, 10).map(withoutReceiptImage) });
 });
 
 b2cRouter.post("/quote", validate(b2cSchemas.quote), async (req, res) => {
@@ -142,7 +143,8 @@ b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), as
       });
     }
   }
-  res.status(201).json(result);
+  const order = withoutReceiptImage(result.order);
+  res.status(201).json({ ...result, order, receipt: order.receipt });
 });
 
 b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async (req, res) => {
@@ -165,7 +167,7 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
       courierPhone: meta?.courierPhone ?? null,
       timeline: result.order.timeline,
       feeAmount: result.order.quote.feeAmount,
-      receipt: result.order.receipt,
+      receipt: withoutReceiptImage(result.order).receipt,
       sender: result.order.sender,
       recipient: result.order.recipient,
       createdAt: result.order.createdAt,

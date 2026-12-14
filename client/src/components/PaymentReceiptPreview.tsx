@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -19,6 +19,8 @@ export interface OrderPaymentInfo {
   currency: string;
   method: string;
   receiptUrl?: string | null;
+  /** Lists omit the image; this says one exists to load. */
+  hasReceipt?: boolean;
   paidAt?: string;
   status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED";
 }
@@ -53,7 +55,7 @@ export function PaymentReceiptBadge({
       </Typography>
     );
   }
-  if (!payment.receiptUrl) {
+  if (!payment.receiptUrl && !payment.hasReceipt) {
     return (
       <Chip
         size="small"
@@ -84,7 +86,7 @@ export function PaymentReceiptBadge({
  * including method, transaction ID, amount, and click-to-zoom receipt image.
  */
 export function PaymentReceiptSection({
-  payment,
+  payment: listed,
   trackingNumber,
   orderId,
   onDecided,
@@ -99,6 +101,20 @@ export function PaymentReceiptSection({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState<{ orderId: string; url: string | null }>();
+
+  const needsImage = Boolean(orderId && listed?.hasReceipt && !listed.receiptUrl);
+  useEffect(() => {
+    if (!needsImage || !orderId) return;
+    void fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/receipt`)
+      .then((res) => res.json())
+      .then((data) => setLoaded({ orderId, url: data.receiptUrl ?? null }))
+      .catch(() => setError("تعذر تحميل صورة الإشعار"));
+  }, [orderId, needsImage]);
+
+  const image = listed?.receiptUrl ?? (loaded && loaded.orderId === orderId ? loaded.url : null);
+  const payment = listed && { ...listed, receiptUrl: image };
+  const loadingImage = needsImage && !image && !error;
 
   async function decide(decision: "CONFIRMED" | "REJECTED") {
     if (!orderId) return;
@@ -187,6 +203,10 @@ export function PaymentReceiptSection({
                   تكبير صورة الإشعار للتحقق
                 </Button>
               </Box>
+            ) : loadingImage ? (
+              <Typography variant="caption" color="text.secondary">
+                جاري تحميل صورة الإشعار...
+              </Typography>
             ) : (
               <Typography variant="caption" color="warning.main" fontWeight={700}>
                 لم يقم المرسل برفع صورة إشعار التحويل مع هذا الطلب.

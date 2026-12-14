@@ -8,7 +8,8 @@ import { prisma } from "../../adapters/prisma/client.ts";
 import type { GazaGovernorate } from "../../shared/types.ts";
 import { smsSender } from "../sms/sms-sender.ts";
 import { keyValue } from "../../shared/key-value.ts";
-import { clearAttempts, takeAttempt } from "./login-limiter.ts";
+import { clearLoginAttempts, takeAttempt, takeLoginAttempt } from "./login-limiter.ts";
+import { clientAddress } from "../../shared/client-address.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 import { isProduction, readSession, startSession, unauthorized } from "./session.ts";
 
@@ -312,8 +313,9 @@ customerAuthRouter.post("/login-password", validate(customerSchemas.loginPasswor
     return;
   }
 
-  const limitKey = `customer:${phone}:${req.ip}`;
-  if (!(await takeAttempt(limitKey))) {
+  const account = `customer:${phone}`;
+  const address = clientAddress(req);
+  if (!(await takeLoginAttempt(account, address))) {
     res.status(429).json({ ok: false, messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة" });
     return;
   }
@@ -328,7 +330,7 @@ customerAuthRouter.post("/login-password", validate(customerSchemas.loginPasswor
     return;
   }
 
-  await clearAttempts(limitKey);
+  await clearLoginAttempts(account, address);
   startSession(res, "customer", customer.customerId);
   res.json({
     ok: true,

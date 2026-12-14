@@ -27,6 +27,7 @@ import {
   zonePairRules,
 } from "../../shared/store.ts";
 import { paymentBlocksDispatch } from "../payments/review.ts";
+import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
 export const adminRouter = catchAsyncErrors(Router());
 
@@ -185,7 +186,10 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
     paymentSettings: operationsState.paymentSettings,
     b2cCount: b2cOrders.length,
     b2bCount: b2bOrders.length,
-    orders: b2cOrders.map((o) => ({ ...o, payment: o.receipt })),
+    orders: b2cOrders.map((o) => ({
+      ...withoutReceiptImage(o),
+      payment: o.receipt && { ...o.receipt, receiptUrl: null, hasReceipt: Boolean(o.receipt.receiptUrl) },
+    })),
     couriers,
     complaints: Array.from(complaints.values()),
     auditEntries,
@@ -880,6 +884,15 @@ adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecis
         ? "تمت الموافقة على الطلب وإظهار السعر والمراحل للزبون"
         : "تم رفض الطلب وإشعار الزبون",
   });
+});
+
+adminRouter.get("/orders/:orderId/receipt", validate(adminSchemas.orderOnly), async (req, res) => {
+  const { orderId } = req.params;
+  const receiptUrl = prismaAdminRepo
+    ? await prismaAdminRepo.getReceiptImage(orderId)
+    : ((b2cOrders.find((o) => o.orderId === orderId) ?? b2bOrders.find((o) => o.orderId === orderId))
+        ?.receipt?.receiptUrl ?? null);
+  res.json({ ok: true, receiptUrl });
 });
 
 adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paymentDecision), async (req, res) => {
