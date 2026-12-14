@@ -19,6 +19,7 @@ import {
   Visibility,
   VisibilityOff,
 } from "@mui/icons-material";
+import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 
 export type LoginRole = "customer" | "merchant" | "courier" | "admin" | "ops";
 
@@ -267,6 +268,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
               </Button>
             </Stack>
           </Box>
+          {role === "merchant" && <InstallAppPrompt inline />}
         </CardContent>
       </Card>
     </Box>

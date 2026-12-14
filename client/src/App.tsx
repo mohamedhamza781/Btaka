@@ -140,8 +140,11 @@ export function App() {
     <ThemeProvider theme={batkaTheme}>
       <CssBaseline />
       <NotificationProvider>
-      {/* Install invitation for the customer and merchant portals only */}
-      {!loading && /^\/($|customer|merchant|login\/(customer|merchant))/.test(route) && <InstallAppPrompt />}
+      {/* Floating install invitation inside the portals; login pages place their own inline */}
+      {!loading &&
+        (route === "/customer" ||
+          (Boolean(customerSession) && (route === "/" || route === "/login/customer")) ||
+          (route === "/merchant" && authedRoles.merchant)) && <InstallAppPrompt />}
 
       {loading ? (
         <SplashLoader />

@@ -23,6 +23,7 @@ import {
   VisibilityOutlined as EyeIcon,
   WavingHandOutlined as WavingHandIcon,
 } from "@mui/icons-material";
+import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { DeliverySceneIllustration } from "../../components/DeliverySceneIllustration.tsx";
 
 export interface CustomerSession {
@@ -752,6 +753,8 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
             المتابعة كزائر
           </Button>
         </Box>
+
+        <InstallAppPrompt inline />
       </Container>
 
       {/* Premium Parcel Delivery Scene Illustration */}
