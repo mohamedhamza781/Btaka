@@ -4,6 +4,7 @@ import { batkaTheme } from "./theme/batkaTheme.ts";
 import { LoginView, type LoginRole, type StaffAuthPayload } from "./modules/auth/LoginView.tsx";
 import { CustomerLoginView, type CustomerSession } from "./modules/auth/CustomerLoginView.tsx";
 import { SplashLoader } from "./components/SplashLoader.tsx";
+import { InstallAppPrompt } from "./components/InstallAppPrompt.tsx";
 import { NotificationProvider } from "./components/NotificationProvider.tsx";
 
 // Each portal is downloaded only when it is opened.
@@ -139,6 +140,8 @@ export function App() {
     <ThemeProvider theme={batkaTheme}>
       <CssBaseline />
       <NotificationProvider>
+      {/* Install invitation for the customer and merchant portals only */}
+      {!loading && /^\/($|customer|merchant|login\/(customer|merchant))/.test(route) && <InstallAppPrompt />}
 
       {loading ? (
         <SplashLoader />

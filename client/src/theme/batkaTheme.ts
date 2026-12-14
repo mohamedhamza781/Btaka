@@ -34,6 +34,16 @@ export const batkaTheme = createTheme({
     borderRadius: 12,
   },
   components: {
+    MuiCssBaseline: {
+      styleOverrides: {
+        // Browsers paint autofilled fields yellow or blue; delaying that paint keeps our background.
+        "input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill": {
+          WebkitTextFillColor: "#0F172A",
+          caretColor: "#0F172A",
+          transition: "background-color 600000s 0s, color 600000s 0s !important",
+        },
+      },
+    },
     MuiCard: {
       defaultProps: { elevation: 0 },
       styleOverrides: {

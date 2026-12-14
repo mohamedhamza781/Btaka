@@ -1,0 +1,24 @@
+{
+  "name": "بتكه — بوابة المتجر",
+  "short_name": "BATKA متجر",
+  "description": "أسرع وأسهل خدمة توصيل طرود في قطاع غزة",
+  "id": "/merchant",
+  "start_url": "/merchant",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#1241B0",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
