@@ -39,6 +39,8 @@ import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
+import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
+import { orderStatusLabel } from "../../utils/labels.ts";
 
 interface MerchantOrderItem {
   orderId: string;
@@ -66,13 +68,13 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [tab, setTab] = useState<"orders" | "create" | "chat">("orders");
   const [orderSearch, setOrderSearch] = useState("");
   const [readinessFilter, setReadinessFilter] = useState("ALL");
-  const [customerName, setCustomerName] = useState("طارق حسن");
-  const [customerPhone, setCustomerPhone] = useState("0599111222");
-  const [parcelBrief, setParcelBrief] = useState("طرد ملابس");
-  const [pickupArea, setPickupArea] = useState("الرمال");
-  const [pickupDetails, setPickupDetails] = useState("مقر المتجر الرئيسي");
-  const [deliveryArea, setDeliveryArea] = useState("تل الهوا");
-  const [deliveryDetails, setDeliveryDetails] = useState("شارع 8");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [parcelBrief, setParcelBrief] = useState("");
+  const [pickupArea, setPickupArea] = useState("");
+  const [pickupDetails, setPickupDetails] = useState("");
+  const [deliveryArea, setDeliveryArea] = useState("");
+  const [deliveryDetails, setDeliveryDetails] = useState("");
   const [readinessStatus, setReadinessStatus] = useState<
     "READY_FOR_PICKUP" | "NEEDS_PREPARATION"
   >("NEEDS_PREPARATION");
@@ -261,28 +263,33 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
         </Button>
       }
     >
+      <Box sx={{ mb: 2 }}>
+        <InstallAppPrompt />
+      </Box>
       {loading && <LinearProgress sx={{ mb: 3, borderRadius: 1 }} />}
 
       {/* Standardized KPI Strip */}
-      <KpiGrid columns={{ xs: 1, sm: 3 }} sx={{ mb: 3 }}>
-        <KpiStatCard
-          title="إجمالي الطلبات الحالية"
-          value={orders.length}
-          icon={<ShippingIcon color="primary" />}
-        />
-        <KpiStatCard
-          title="جاهز للاستلام"
-          value={readyCount}
-          valueColor="success.main"
-          icon={<ReadyIcon color="success" />}
-        />
-        <KpiStatCard
-          title="بانتظار التجهيز"
-          value={prepCount}
-          valueColor="warning.main"
-          icon={<PendingIcon color="warning" />}
-        />
-      </KpiGrid>
+      {tab === "orders" && (
+        <KpiGrid columns={{ xs: 1, sm: 3 }} sx={{ mb: 3 }}>
+          <KpiStatCard
+            title="إجمالي الطلبات الحالية"
+            value={orders.length}
+            icon={<ShippingIcon color="primary" />}
+          />
+          <KpiStatCard
+            title="جاهز للاستلام"
+            value={readyCount}
+            valueColor="success.main"
+            icon={<ReadyIcon color="success" />}
+          />
+          <KpiStatCard
+            title="بانتظار التجهيز"
+            value={prepCount}
+            valueColor="warning.main"
+            icon={<PendingIcon color="warning" />}
+          />
+        </KpiGrid>
+      )}
 
       {tab === "create" && (
         <Card sx={{ maxWidth: 820, borderRadius: 2 }}>
@@ -336,7 +343,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     onChange={(e) => setPickupArea(e.target.value)}
                     required
                   >
-                    {[...new Set([pickupArea, ...zones.map((z) => z.name)])].map((name) => (
+                    {[...new Set([pickupArea, ...zones.map((z) => z.name)])].filter(Boolean).map((name) => (
                       <MenuItem key={name} value={name}>
                         {name}
                       </MenuItem>
@@ -361,7 +368,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     onChange={(e) => setDeliveryArea(e.target.value)}
                     required
                   >
-                    {[...new Set([deliveryArea, ...zones.map((z) => z.name)])].map((name) => (
+                    {[...new Set([deliveryArea, ...zones.map((z) => z.name)])].filter(Boolean).map((name) => (
                       <MenuItem key={name} value={name}>
                         {name}
                       </MenuItem>
@@ -543,7 +550,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       </TableCell>
                       <TableCell>{o.customer.name}</TableCell>
                       <TableCell>
-                        <Chip label={o.status} size="small" color="primary" variant="outlined" />
+                        <Chip label={orderStatusLabel(o.status)} size="small" color="primary" variant="outlined" />
                       </TableCell>
                       <TableCell>{o.readinessStatus}</TableCell>
                       <TableCell>

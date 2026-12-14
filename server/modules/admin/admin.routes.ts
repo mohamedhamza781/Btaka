@@ -120,6 +120,7 @@ async function currentConfig(): Promise<typeof operationsState> {
       walletName: c.walletName,
       walletNumber: c.walletNumber,
       paymentNoteAr: c.paymentNoteAr,
+      paymentQr: c.paymentQr ?? "",
       bankTransferEnabled: c.bankTransferEnabled,
       eWalletEnabled: c.eWalletEnabled,
     },
@@ -577,6 +578,7 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
       typeof req.body?.bankTransferEnabled === "boolean" ? req.body.bankTransferEnabled : saved.bankTransferEnabled,
     eWalletEnabled:
       typeof req.body?.eWalletEnabled === "boolean" ? req.body.eWalletEnabled : saved.eWalletEnabled,
+    paymentQr: typeof req.body?.paymentQr === "string" ? req.body.paymentQr : saved.paymentQr,
   };
   operationsState.paymentSettings = input;
 
@@ -591,6 +593,7 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
         walletName: config.walletName,
         walletNumber: config.walletNumber,
         paymentNoteAr: config.paymentNoteAr,
+        paymentQr: config.paymentQr ?? "",
         bankTransferEnabled: config.bankTransferEnabled,
         eWalletEnabled: config.eWalletEnabled,
       },

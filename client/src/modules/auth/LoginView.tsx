@@ -268,7 +268,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
               </Button>
             </Stack>
           </Box>
-          {role === "merchant" && <InstallAppPrompt inline />}
+          {role === "merchant" && <InstallAppPrompt />}
         </CardContent>
       </Card>
     </Box>

@@ -55,7 +55,7 @@ export function createApp() {
   });
   // Only image-carrying routes may send large bodies.
   app.use(
-    ["/api/admin/ads", "/api/b2c/orders", "/api/b2b/orders"],
+    ["/api/admin/ads", "/api/admin/payment-settings", "/api/b2c/orders", "/api/b2b/orders"],
     express.json({ limit: "6mb" }),
   );
   app.use(express.json({ limit: "100kb" }));

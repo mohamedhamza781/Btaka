@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isUploadedReceipt } from "../modules/payments/review.ts";
 import {
   address,
   amount,
@@ -242,6 +243,8 @@ export const adminSchemas = {
       paymentNoteAr: text(500).optional(),
       bankTransferEnabled: z.boolean().optional(),
       eWalletEnabled: z.boolean().optional(),
+      // Empty removes the image; otherwise it must be an uploaded PNG, JPEG or WebP.
+      paymentQr: z.string().refine((v) => v === "" || isUploadedReceipt(v)).optional(),
     }),
   },
   complaintReply: {

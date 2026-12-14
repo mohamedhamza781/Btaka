@@ -32,6 +32,7 @@ export function useRealtimeNotifications(
   }, []);
 
   useEffect(() => {
+    if (channel === "customer" && !targetId) return;
     const params = new URLSearchParams({ channel });
     if (targetId) params.set("targetId", targetId);
 

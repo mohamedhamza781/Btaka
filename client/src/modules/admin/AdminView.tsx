@@ -55,6 +55,8 @@ import {
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
+import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
+import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -73,6 +75,7 @@ interface AdminOverview {
     walletName: string;
     walletNumber: string;
     paymentNoteAr: string;
+    paymentQr?: string;
     bankTransferEnabled: boolean;
     eWalletEnabled: boolean;
   };
@@ -246,14 +249,8 @@ export function AdminView() {
   const [newMerchantName, setNewMerchantName] = useState("");
   const [newMerchantEmail, setNewMerchantEmail] = useState("");
   const [newMerchantPassword, setNewMerchantPassword] = useState("");
-  const [coverageZones, setCoverageZones] = useState<string[]>([
-    "شمال غزة",
-    "غزة",
-    "الوسطى",
-    "خان يونس",
-    "رفح",
-  ]);
   const [newZoneInput, setNewZoneInput] = useState("");
+  const [newZoneGovernorate, setNewZoneGovernorate] = useState("GAZA");
   const [driverCommissionPct, setDriverCommissionPct] = useState(75);
   const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
   const [adTitle, setAdTitle] = useState("");
@@ -488,6 +485,10 @@ export function AdminView() {
     }
   }
 
+  const [paymentQr, setPaymentQr] = useState("");
+  const savedQr = overview?.paymentSettings?.paymentQr;
+  useEffect(() => setPaymentQr(savedQr ?? ""), [savedQr]);
+
   async function savePaymentSettings() {
     const res = await fetch("/api/admin/payment-settings", {
       method: "POST",
@@ -501,6 +502,7 @@ export function AdminView() {
         paymentNoteAr,
         bankTransferEnabled,
         eWalletEnabled,
+        paymentQr,
       }),
     });
     const data = await res.json();
@@ -543,6 +545,9 @@ export function AdminView() {
       OPS_REJECTED: "رفض الطلب من العمليات",
       PRICING_UPDATED: "تحديث قواعد التسعير",
       INTAKE_UPDATED: "تحديث حالة استقبال الطلبات",
+      PAYMENT_CONFIRMED: "تأكيد استلام الدفع",
+      PAYMENT_REJECTED: "رفض إشعار الدفع",
+      CANCEL_REQUEST_DECISION: "قرار طلب إلغاء",
       STAFF_UPDATED: "تحديث بيانات وصلاحيات الموظف",
       COMPLAINT_REPLIED: "الرد على شكوى عميل",
     };
@@ -1553,6 +1558,34 @@ export function AdminView() {
                   />
                 </Grid2>
               </Grid2>
+              <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
+                {paymentQr && (
+                  <Box component="img" src={paymentQr} alt="رمز QR للدفع" sx={{ width: 96, height: 96, objectFit: "contain", border: "1px solid #E2E8F0", borderRadius: 2 }} />
+                )}
+                <Button component="label" variant="outlined">
+                  {paymentQr ? "تغيير صورة QR" : "رفع صورة QR للدفع"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      void readReceiptFileAsDataUrl(file)
+                        .then(setPaymentQr)
+                        .catch(() => setFeedback({ severity: "error", text: "يرجى اختيار صورة صالحة" }));
+                    }}
+                  />
+                </Button>
+                {paymentQr && (
+                  <Button color="error" onClick={() => setPaymentQr("")}>
+                    إزالة
+                  </Button>
+                )}
+                <Typography variant="caption" color="text.secondary">
+                  تظهر للزبون عند الدفع بعد الضغط على «حفظ». بدونها لا يظهر أي رمز.
+                </Typography>
+              </Stack>
               <Button variant="contained" color="primary" onClick={() => void savePaymentSettings()}>
                 حفظ إعدادات الدفع الإلكتروني
               </Button>
@@ -1567,10 +1600,10 @@ export function AdminView() {
             <Card sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 3 }}>
                 <Typography variant="h6" fontWeight={700} gutterBottom>
-                  قواعد التسعير حسب المسافة
+                  التعرفة الأساسية وعمولة السائق
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                  تُستخدم هذه القواعد لاحتساب رسوم توصيل الأفراد قبل تأكيد الدفع.
+                  تُطبق التعرفة الأساسية عندما لا يوجد سعر للحي أو للمسار.
                 </Typography>
                 <Grid2 container spacing={2} sx={{ mb: 3 }}>
                   <Grid2 size={{ xs: 12, sm: 6 }}>
@@ -1608,30 +1641,62 @@ export function AdminView() {
                   مناطق التغطية النشطة
                 </Typography>
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-                  {coverageZones.map((z) => (
+                  {(overview.serviceZones ?? []).map((z) => (
                     <Chip
-                      key={z}
-                      label={z}
+                      key={z.id}
+                      label={`${z.name} · ${governorateLabel(z.governorate)}`}
                       color="primary"
                       variant="outlined"
-                      onDelete={() => setCoverageZones((prev) => prev.filter((x) => x !== z))}
+                      onDelete={() =>
+                        showConfirm({
+                          title: "حذف المنطقة",
+                          message: `هل تريد حذف منطقة ${z.name}؟`,
+                          confirmLabel: "نعم، حذف",
+                          destructive: true,
+                          onConfirm: async () => {
+                            await fetch(`/api/admin/zones/${z.id}`, { method: "DELETE" });
+                            await loadOverview();
+                          },
+                        })
+                      }
                     />
                   ))}
                 </Stack>
-                <Stack direction="row" spacing={1}>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   <TextField
                     size="small"
-                    placeholder="أضف منطقة تغطية جديدة..."
+                    placeholder="اسم الحي أو المنطقة..."
                     value={newZoneInput}
                     onChange={(e) => setNewZoneInput(e.target.value)}
                   />
+                  <TextField
+                    select
+                    size="small"
+                    label="المحافظة"
+                    value={newZoneGovernorate}
+                    onChange={(e) => setNewZoneGovernorate(e.target.value)}
+                    sx={{ minWidth: 140 }}
+                  >
+                    {["NORTH_GAZA", "GAZA", "MIDDLE_AREA", "KHAN_YUNIS", "RAFAH"].map((g) => (
+                      <MenuItem key={g} value={g}>
+                        {governorateLabel(g)}
+                      </MenuItem>
+                    ))}
+                  </TextField>
                   <Button
                     variant="outlined"
                     onClick={() => {
-                      const z = newZoneInput.trim();
-                      if (!z || coverageZones.includes(z)) return;
-                      setCoverageZones((prev) => [...prev, z]);
-                      setNewZoneInput("");
+                      void (async () => {
+                        const r = await fetch("/api/admin/zones", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ name: newZoneInput.trim(), governorate: newZoneGovernorate }),
+                        });
+                        const d = await r.json();
+                        showToast(d.ok ? "تمت إضافة المنطقة" : (d.messageAr ?? "تعذر إضافة المنطقة"), d.ok ? "success" : "error");
+                        if (d.ok) setNewZoneInput("");
+                        await loadOverview();
+                      })();
                     }}
                   >
                     إضافة منطقة
@@ -2422,7 +2487,7 @@ export function AdminView() {
                       {c.customerName || "عميل بتكه"} {c.customerPhone ? `(${c.customerPhone})` : ""}
                       {c.trackingNumber ? ` — ${c.trackingNumber}` : ""}
                     </Typography>
-                    <Chip label={c.status} size="small" color="primary" />
+                    <Chip label={complaintStatusLabel(c.status)} size="small" color="primary" />
                   </Stack>
                   <Typography variant="body2" sx={{ mb: 1.5 }}>
                     {c.message}

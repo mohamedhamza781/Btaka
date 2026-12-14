@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { Box, Button, IconButton, Paper, Snackbar, Stack, Typography } from "@mui/material";
+import { Box, Button, IconButton, Paper, Stack, Typography } from "@mui/material";
 import { Close as CloseIcon } from "@mui/icons-material";
 import {
   canPromptInstall,
@@ -22,7 +22,7 @@ function recentlyDismissed(): boolean {
 }
 
 /** Invites the visitor to install the app; hidden once installed or recently dismissed. */
-export function InstallAppPrompt({ inline = false }: { inline?: boolean }) {
+export function InstallAppPrompt() {
   const installable = useSyncExternalStore(subscribeToInstall, canPromptInstall);
   const [dismissed, setDismissed] = useState(recentlyDismissed);
   const manual = !installable && isIos();
@@ -61,17 +61,6 @@ export function InstallAppPrompt({ inline = false }: { inline?: boolean }) {
     </Paper>
   );
 
-  // Inline pages give it its own space, so it never covers their content.
-  if (inline) return open ? <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>{card}</Box> : null;
-
-  // Elsewhere it floats at the bottom, clear of a bottom navigation bar and under dialogs.
-  return (
-    <Snackbar
-      open={open}
-      anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      sx={{ bottom: { xs: 84, sm: 24 }, zIndex: (theme) => theme.zIndex.modal - 1 }}
-    >
-      {card}
-    </Snackbar>
-  );
+  // It takes its own space in the page, so it never covers content.
+  return open ? <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>{card}</Box> : null;
 }

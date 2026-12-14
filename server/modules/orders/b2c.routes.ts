@@ -262,6 +262,7 @@ b2cRouter.get("/payment-settings", validate(), async (_req, res) => {
         walletName: cfg.walletName,
         walletNumber: cfg.walletNumber,
         paymentNoteAr: cfg.paymentNoteAr,
+        paymentQr: cfg.paymentQr ?? "",
         bankTransferEnabled: cfg.bankTransferEnabled,
         eWalletEnabled: cfg.eWalletEnabled,
       },

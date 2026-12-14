@@ -60,6 +60,7 @@ import {
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
+import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 
 interface TimelineEntry {
   status: string;
@@ -201,6 +202,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   "pricing:edit": "تعديل التسعير",
   "refund:approve": "اعتماد الاستردادات",
   "audit:view": "عرض سجل التدقيق",
+  "rbac:manage": "إدارة الحسابات والصلاحيات",
 };
 
 const ZONE_COORDS: Array<{ name: string; x: number; y: number }> = [
@@ -1297,7 +1299,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                     >
                       <Box>
                         <Typography variant="body2" fontWeight={700}>{z.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">{z.governorate}</Typography>
+                        <Typography variant="caption" color="text.secondary">{governorateLabel(z.governorate)}</Typography>
                       </Box>
                       <Stack direction="row" spacing={1}>
                         <Button
@@ -1429,7 +1431,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                       {c.customerName || "عميل بتكه"} {c.customerPhone ? `(${c.customerPhone})` : ""}
                       {c.trackingNumber ? ` — ${c.trackingNumber}` : ""}
                     </Typography>
-                    <Chip label={c.status} size="small" color="primary" />
+                    <Chip label={complaintStatusLabel(c.status)} size="small" color="primary" />
                   </Stack>
                   <Typography variant="body2" sx={{ mb: 1.5 }}>
                     {c.message}

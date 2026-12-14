@@ -83,6 +83,7 @@ model OperationsConfig {
   bankAccountNumber   String   @default("PS92PALS04581234567890")
   walletName          String   @default("محفظة PalPay الإلكترونية")
   walletNumber        String   @default("0599-800-900")
+  paymentQr            String? // data URL uploaded by an admin
   paymentNoteAr       String   @default("يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع")
   bankTransferEnabled Boolean  @default(true)
   eWalletEnabled      Boolean  @default(true)

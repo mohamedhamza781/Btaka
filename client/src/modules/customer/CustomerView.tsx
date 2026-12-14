@@ -58,6 +58,7 @@ import { AdBannerCarousel } from "../../components/AdBannerCarousel.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
+import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -189,6 +190,7 @@ export function CustomerView({
     walletName: "محفظة PalPay الإلكترونية",
     walletNumber: "0599-800-900",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
+    paymentQr: "",
     bankTransferEnabled: true,
     eWalletEnabled: true,
   });
@@ -312,7 +314,7 @@ export function CustomerView({
   const promptedPushRef = useRef(false);
   useEffect(() => {
     if (promptedPushRef.current) return;
-    if (typeof Notification !== "undefined" && pushPermission !== "granted") {
+    if (customer && typeof Notification !== "undefined" && pushPermission !== "granted") {
       promptedPushRef.current = true;
       showDialog({
         kind: "info",
@@ -326,7 +328,7 @@ export function CustomerView({
         closeLabel: "لاحقاً",
       });
     }
-  }, [pushPermission]);
+  }, [pushPermission, customer]);
 
   useEffect(() => {
     void (async () => {
@@ -768,6 +770,7 @@ export function CustomerView({
 
             {/* Single-Slide Swipeable Ad Banner Carousel */}
             <AdBannerCarousel onDefaultClick={() => setTab("send")} />
+            <InstallAppPrompt />
 
             {/* Recent Orders Header */}
             <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1131,7 +1134,6 @@ export function CustomerView({
                       });
                       return;
                     }
-                    void fetchQuote();
                     setWizardStep(2);
                   }}
                   sx={{ py: 1.4, borderRadius: 999, fontWeight: 800 }}
@@ -1190,7 +1192,7 @@ export function CustomerView({
 
                   <Box sx={{ p: 2, borderRadius: 3, bgcolor: "#EBF1FC", mb: 2 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
-                      <Typography fontWeight={700}>رسوم التوصيل حسب المسافة:</Typography>
+                      <Typography fontWeight={700}>رسوم التوصيل:</Typography>
                       <Typography fontWeight={800} color="primary">
                         {quoteFee} ₪
                       </Typography>
@@ -1260,49 +1262,17 @@ export function CustomerView({
                     </Stack>
                   </Box>
 
-                  {/* QR Code Box */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: 3,
-                      border: "1px solid #E2E8F0",
-                      bgcolor: "#FFFFFF",
-                      textAlign: "center",
-                      mb: 2,
-                    }}
-                  >
-                    <Typography variant="subtitle2" fontWeight={800} gutterBottom>
-                      امسح رمز QR للدفع السريع
-                    </Typography>
-                    <Box sx={{ display: "inline-flex", p: 1.25, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}>
-                      <svg width="116" height="116" viewBox="0 0 116 116" fill="none" aria-label="Payment QR Code">
-                        <rect width="116" height="116" fill="#FFFFFF" />
-                        <rect x="8" y="8" width="28" height="28" stroke="#1241B0" strokeWidth="5" />
-                        <rect x="16" y="16" width="12" height="12" fill="#1241B0" />
-                        <rect x="80" y="8" width="28" height="28" stroke="#1241B0" strokeWidth="5" />
-                        <rect x="88" y="16" width="12" height="12" fill="#1241B0" />
-                        <rect x="8" y="80" width="28" height="28" stroke="#1241B0" strokeWidth="5" />
-                        <rect x="16" y="88" width="12" height="12" fill="#1241B0" />
-                        <rect x="46" y="10" width="8" height="8" fill="#1241B0" />
-                        <rect x="62" y="14" width="8" height="8" fill="#1241B0" />
-                        <rect x="48" y="28" width="16" height="8" fill="#1241B0" />
-                        <rect x="10" y="48" width="12" height="8" fill="#1241B0" />
-                        <rect x="30" y="46" width="8" height="14" fill="#1241B0" />
-                        <rect x="46" y="46" width="24" height="24" rx="4" fill="#FFC700" />
-                        <rect x="52" y="52" width="12" height="12" rx="2" fill="#1241B0" />
-                        <rect x="78" y="46" width="10" height="10" fill="#1241B0" />
-                        <rect x="96" y="48" width="10" height="16" fill="#1241B0" />
-                        <rect x="46" y="80" width="10" height="10" fill="#1241B0" />
-                        <rect x="64" y="78" width="14" height="8" fill="#1241B0" />
-                        <rect x="84" y="84" width="20" height="8" fill="#1241B0" />
-                        <rect x="52" y="96" width="20" height="10" fill="#1241B0" />
-                        <rect x="82" y="98" width="10" height="10" fill="#1241B0" />
-                      </svg>
+                  {paymentSettings.paymentQr && (
+                    <Box sx={{ p: 2, borderRadius: 3, border: "1px solid #E2E8F0", bgcolor: "#FFFFFF", textAlign: "center", mb: 2 }}>
+                      <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                        امسح رمز QR للدفع
+                      </Typography>
+                      <Box component="img" src={paymentSettings.paymentQr} alt="رمز QR للدفع" sx={{ width: 180, maxWidth: "100%", objectFit: "contain" }} />
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                        المبلغ المطلوب: {quoteFee} ₪
+                      </Typography>
                     </Box>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                      المبلغ المطلوب: {quoteFee} ₪ · مرجع الدفع الفوري
-                    </Typography>
-                  </Box>
+                  )}
 
                   {/* Upload Transfer Receipt Image */}
                   <Box
@@ -1509,7 +1479,7 @@ export function CustomerView({
                               الوقت المتبقي للتوصيل
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                              المدة المقدرة حسب المسافة: {estMinutes} دقيقة
+                              المدة التقديرية: {estMinutes} دقيقة
                             </Typography>
                           </Box>
                           <Typography

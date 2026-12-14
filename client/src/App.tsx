@@ -4,7 +4,6 @@ import { batkaTheme } from "./theme/batkaTheme.ts";
 import { LoginView, type LoginRole, type StaffAuthPayload } from "./modules/auth/LoginView.tsx";
 import { CustomerLoginView, type CustomerSession } from "./modules/auth/CustomerLoginView.tsx";
 import { SplashLoader } from "./components/SplashLoader.tsx";
-import { InstallAppPrompt } from "./components/InstallAppPrompt.tsx";
 import { NotificationProvider } from "./components/NotificationProvider.tsx";
 
 // Each portal is downloaded only when it is opened.
@@ -140,11 +139,6 @@ export function App() {
     <ThemeProvider theme={batkaTheme}>
       <CssBaseline />
       <NotificationProvider>
-      {/* Floating install invitation inside the portals; login pages place their own inline */}
-      {!loading &&
-        (route === "/customer" ||
-          (Boolean(customerSession) && (route === "/" || route === "/login/customer")) ||
-          (route === "/merchant" && authedRoles.merchant)) && <InstallAppPrompt />}
 
       {loading ? (
         <SplashLoader />

@@ -253,3 +253,5 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 | 14.9 | A customer order already approved | The customer cancels | A cancellation request is stored for staff to approve or reject |
 
 Changing the delivery address after submission is postponed, which defers AC 3.1 and 3.2 for addresses.
+
+| 14.10 | A payment QR image | An admin has not uploaded one | No code is shown to the customer |

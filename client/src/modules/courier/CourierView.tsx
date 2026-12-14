@@ -529,7 +529,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               />
               <KpiStatCard
                 compact
-                title="طرود اليوم المكتملة"
+                title="طرود اليوم"
                 value={wallet.todayDeliveredCount}
                 icon={<CheckIcon color="success" fontSize="small" />}
               />

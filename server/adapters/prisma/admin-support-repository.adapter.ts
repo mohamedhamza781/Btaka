@@ -207,6 +207,7 @@ export class PrismaAdminSupportRepository
     paymentNoteAr: string;
     bankTransferEnabled: boolean;
     eWalletEnabled: boolean;
+    paymentQr: string;
   }) {
     return prisma.operationsConfig.upsert({
       where: { id: "singleton" },
@@ -953,6 +954,7 @@ export class PrismaAdminSupportRepository
         walletName: config.walletName,
         walletNumber: config.walletNumber,
         paymentNoteAr: config.paymentNoteAr,
+        paymentQr: config.paymentQr ?? "",
         bankTransferEnabled: config.bankTransferEnabled,
         eWalletEnabled: config.eWalletEnabled,
       },

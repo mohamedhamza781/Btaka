@@ -754,7 +754,7 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
           </Button>
         </Box>
 
-        <InstallAppPrompt inline />
+        <InstallAppPrompt />
       </Container>
 
       {/* Premium Parcel Delivery Scene Illustration */}

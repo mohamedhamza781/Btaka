@@ -53,6 +53,7 @@ export const operationsState = {
     walletName: "محفظة PalPay الإلكترونية",
     walletNumber: "0599-800-900",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
+    paymentQr: "",
     bankTransferEnabled: true,
     eWalletEnabled: true,
   },
