@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { catchAsyncErrors } from "../../shared/http-errors.ts";
+import { validate } from "../../shared/validation.ts";
+import { b2bSchemas } from "../../shared/schemas.ts";
 import {
   createB2BOrder,
   markOrderReadyForPickup,
@@ -13,8 +16,10 @@ import {
 import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
+import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
-export const b2bRouter = Router();
+export const b2bRouter = catchAsyncErrors(Router());
 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaMerchant = useDb ? new PrismaMerchantRepository() : null;
@@ -38,10 +43,8 @@ const b2bOrderRepo = {
   },
 };
 
-b2bRouter.get("/orders", async (req, res) => {
-  const merchantId = typeof req.query.merchantId === "string" && req.query.merchantId
-    ? req.query.merchantId
-    : "merch_1";
+b2bRouter.get("/orders", validate(b2bSchemas.list), async (req, res) => {
+  const merchantId = String(res.locals.userId);
   if (prismaMerchant) {
     const orders = await prismaMerchant.listByMerchant(merchantId);
     res.json({ ok: true, orders, chats: merchantChats });
@@ -50,14 +53,25 @@ b2bRouter.get("/orders", async (req, res) => {
   res.json({ ok: true, orders: b2bOrders, chats: merchantChats });
 });
 
-b2bRouter.post("/orders", async (req, res) => {
-  const merchantId = typeof req.body?.merchantId === "string" && req.body.merchantId
-    ? req.body.merchantId
-    : "merch_1";
+b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  if (!isUploadedReceipt(req.body?.receiptUrl)) {
+    res.status(400).json(RECEIPT_REQUIRED);
+    return;
+  }
+  const receiptUrl = prismaMerchant
+    ? await storeReceiptImage(req.body.receiptUrl)
+    : req.body.receiptUrl;
   const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
   const result = await createB2BOrder(
     {
       ...sharedPorts,
+      zonePricing: prismaConfigRepo
+        ? {
+            findFixedFee: (from, to, serviceType) =>
+              prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
+          }
+        : sharedPorts.zonePricing,
       operations: cfg
         ? {
             async isAcceptingOrders() {
@@ -78,6 +92,7 @@ b2bRouter.post("/orders", async (req, res) => {
     },
     {
       ...req.body,
+      receiptUrl,
       merchantId,
       expectedReadyAt: req.body?.expectedReadyAt
         ? new Date(req.body.expectedReadyAt)
@@ -91,10 +106,8 @@ b2bRouter.post("/orders", async (req, res) => {
   res.status(201).json(result);
 });
 
-b2bRouter.post("/orders/:orderId/ready", async (req, res) => {
-  const merchantId = typeof req.body?.merchantId === "string" && req.body.merchantId
-    ? req.body.merchantId
-    : "merch_1";
+b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req, res) => {
+  const merchantId = String(res.locals.userId);
   const result = await markOrderReadyForPickup(
     {
       orders: b2bOrderRepo,
@@ -111,7 +124,7 @@ b2bRouter.post("/orders/:orderId/ready", async (req, res) => {
   res.json(result);
 });
 
-b2bRouter.post("/chat", (req, res) => {
+b2bRouter.post("/chat", validate(b2bSchemas.chat), (req, res) => {
   const text = String(req.body?.text ?? "").trim();
   if (!text) {
     res.status(400).json({ ok: false, messageAr: "يرجى كتابة نص الرسالة" });

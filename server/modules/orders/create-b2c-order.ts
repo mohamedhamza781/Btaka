@@ -27,6 +27,10 @@ export interface B2COrderDeps {
   distanceMatrix: DistanceMatrixPort;
   pricingRules: PricingRulePort;
   paymentGateway: PaymentGatewayPort;
+  /** Admin-defined flat fee between two areas; overrides the distance price. */
+  zonePricing?: {
+    findFixedFee(fromArea: string, toArea: string, serviceType: ServiceType): Promise<number | null>;
+  };
   clock: ClockPort;
   ids: IdGeneratorPort;
 }
@@ -166,6 +170,15 @@ export async function quoteB2COrder(
     };
   }
 
+  const fixed = await deps.zonePricing?.findFixedFee(
+    input.sender.address.area,
+    input.recipient.address.area,
+    input.serviceType,
+  );
+  if (fixed !== undefined && fixed !== null) {
+    return { ok: true, quote: { ...quoteRes.quote, feeAmount: fixed, fixedZonePricing: true } };
+  }
+
   return { ok: true, quote: quoteRes.quote };
 }
 
@@ -230,6 +243,7 @@ export async function confirmAndPayB2COrder(
     method: input.paymentMethod,
     receiptUrl: sanitizeReceiptUrl(input.receiptUrl),
     paidAt: charge.paidAt,
+    status: "PENDING_REVIEW",
   };
 
   const confirmedOrder: B2COrder = {

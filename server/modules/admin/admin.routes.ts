@@ -1,4 +1,12 @@
-import { Router } from "express";
+import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
+import { Router, type Response } from "express";
+import { canAct } from "../orders/state-guards.ts";
+import { catchAsyncErrors } from "../../shared/http-errors.ts";
+import { validate } from "../../shared/validation.ts";
+import { adminSchemas } from "../../shared/schemas.ts";
+import { currentStaff } from "../iam/accounts.ts";
+import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "../iam/passwords.ts";
+import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState, isValidTimeHHmm } from "../operations/intake-window.ts";
@@ -15,9 +23,35 @@ import {
   couriers,
   nextId,
   operationsState,
+  serviceZones,
+  zonePairRules,
 } from "../../shared/store.ts";
+import { paymentBlocksDispatch } from "../payments/review.ts";
 
-export const adminRouter = Router();
+export const adminRouter = catchAsyncErrors(Router());
+
+function rejectState(res: Response): void {
+  res.status(409).json({
+    ok: false,
+    error: "InvalidOrderState",
+    messageAr: "لا يمكن تنفيذ الإجراء على الطلب في حالته الحالية",
+  });
+}
+
+function rejectUnpaid(res: Response): void {
+  res.status(409).json({
+    ok: false,
+    error: "PaymentNotConfirmed",
+    messageAr: "يجب تأكيد استلام الدفع من إشعار التحويل أولاً",
+  });
+}
+
+const PASSWORD_MESSAGE = `كلمة المرور يجب أن تكون ${MIN_STAFF_PASSWORD_LENGTH} أحرف على الأقل`;
+
+function readNewPassword(raw: unknown): string | null {
+  const password = typeof raw === "string" ? raw : "";
+  return password.length >= MIN_STAFF_PASSWORD_LENGTH ? hashPassword(password) : null;
+}
 
 export const inMemoryAds: Array<{
   id: string;
@@ -62,19 +96,68 @@ const complaintPort = {
   },
 };
 
-const opsAdmin = {
-  staffId: "staff_ops",
-  roleName: "OperationsLead",
-  permissions: [
-    "dispatch:assign",
-    "refund:approve",
-    "pricing:edit",
-    "support:manage",
-    "audit:view",
-  ] as const,
-};
+/** Stored configuration when a database exists; partial updates build on it. */
+async function currentConfig(): Promise<typeof operationsState> {
+  if (!prismaAdminRepo) return operationsState;
+  const c = await prismaAdminRepo.getOperationsConfig();
+  return {
+    acceptingOrders: c.acceptingOrders,
+    pauseMessageAr: c.pauseMessageAr,
+    blackoutEnabled: c.blackoutEnabled,
+    blackoutStart: c.blackoutStart,
+    blackoutEnd: c.blackoutEnd,
+    driverCommissionPct: c.driverCommissionPct,
+    pricingRule: {
+      baseFee: c.baseFee,
+      perKmRate: c.perKmRate,
+      expressMultiplier: c.expressMult,
+      minFee: c.minFee,
+    },
+    paymentSettings: {
+      paymentBeneficiary: c.paymentBeneficiary,
+      bankName: c.bankName,
+      bankAccountNumber: c.bankAccountNumber,
+      walletName: c.walletName,
+      walletNumber: c.walletNumber,
+      paymentNoteAr: c.paymentNoteAr,
+      bankTransferEnabled: c.bankTransferEnabled,
+      eWalletEnabled: c.eWalletEnabled,
+    },
+  };
+}
 
-adminRouter.get("/overview", async (_req, res) => {
+const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
+  [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
+  [/^\/(dispatch|orders|intake)(\/|$)/, "dispatch:assign"],
+  [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
+  [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
+  [/^\/(complaints|ads)(\/|$)/, "support:manage"],
+];
+
+// Every admin route needs an active staff session; mutations also need a permission.
+adminRouter.use(async (req, res, next) => {
+  const staff = await currentStaff(req);
+  if (!staff) {
+    unauthorized(res);
+    return;
+  }
+  const rule = PERMISSION_RULES.find(([pattern]) => pattern.test(req.path));
+  const readOnly = req.method === "GET" && !req.path.startsWith("/staff");
+  if (!readOnly && (!rule || !staff.permissions.includes(rule[1]))) {
+    forbidden(res);
+    return;
+  }
+  res.locals.staff = {
+    staffId: staff.id,
+    email: staff.displayName,
+    roleName: staff.roleName ?? "",
+    permissions: staff.permissions,
+  };
+  next();
+});
+
+adminRouter.get("/overview", validate(), async (_req, res) => {
   if (prismaAdminRepo) {
     const overview = await prismaAdminRepo.getOverview();
     const intake = evaluateIntakeState(overview);
@@ -101,43 +184,45 @@ adminRouter.get("/overview", async (_req, res) => {
     paymentSettings: operationsState.paymentSettings,
     b2cCount: b2cOrders.length,
     b2bCount: b2bOrders.length,
-    orders: b2cOrders,
+    orders: b2cOrders.map((o) => ({ ...o, payment: o.receipt })),
     couriers,
     complaints: Array.from(complaints.values()),
     auditEntries,
     ads: inMemoryAds,
+    serviceZones,
+    zonePricingRules: zonePairRules,
   });
 });
 
-adminRouter.post("/dispatch", async (req, res) => {
-  const { orderId, courierId, actorId, driverFee } = req.body as {
+adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) => {
+  const { orderId, courierId, driverFee } = req.body as {
     orderId: string;
     courierId: string;
-    actorId?: string;
     driverFee?: number;
   };
   const parsedDriverFee =
     driverFee !== undefined && driverFee !== null && Number.isFinite(Number(driverFee))
       ? Number(driverFee)
       : undefined;
-  let actor = opsAdmin as {
-    staffId: string;
-    roleName: string;
-    permissions: readonly string[];
-  };
-  if (actorId && prismaAdminRepo) {
-    const found = await prismaAdminRepo.findStaffById(actorId);
-    if (!found) {
-      res.status(403).json({
-        ok: false,
-        error: "PermissionDenied",
-        messageAr: "حساب الموظف غير نشط أو غير موجود",
-      });
+  const unpaid = prismaAdminRepo
+    ? await prismaAdminRepo.hasUnconfirmedPayment(orderId)
+    : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === orderId)?.receipt);
+  if (unpaid) {
+    rejectUnpaid(res);
+    return;
+  }
+  if (prismaAdminRepo) {
+    if (!(await prismaAdminRepo.isAssignable(orderId, courierId))) {
+      rejectState(res);
       return;
     }
-    actor = found;
+  } else {
+    const current = b2cOrders.find((o) => o.orderId === orderId);
+    if (current && !canAct("assign", current.status)) {
+      rejectState(res);
+      return;
+    }
   }
-
   const courier = couriers.find((c) => c.courierId === courierId);
   const result = await assignCourierWithAudit(
     {
@@ -157,7 +242,7 @@ adminRouter.post("/dispatch", async (req, res) => {
         }
       },
     },
-    actor as Parameters<typeof assignCourierWithAudit>[1],
+    res.locals.staff,
     orderId,
     courierId,
   );
@@ -176,8 +261,7 @@ adminRouter.post("/dispatch", async (req, res) => {
     bodyAr: `تم إسناد الطرد (${orderId}) إليك — يرجى القبول لبدء التوصيل.`,
     orderId,
   });
-  publishNotification({
-    channel: "customer",
+  await notifyOrderCustomer({
     eventType: "COURIER_ASSIGNED",
     titleAr: "تم ترشيح سائق لطلبك",
     bodyAr: "تم تعيين سائق لتوصيل طردك وبانتظار تأكيده.",
@@ -186,16 +270,16 @@ adminRouter.post("/dispatch", async (req, res) => {
   res.json(result);
 });
 
-adminRouter.get("/staff", async (_req, res) => {
+adminRouter.get("/staff", validate(), async (_req, res) => {
   if (prismaAdminRepo) {
     const staffUsers = await prismaAdminRepo.listStaffUsers();
     res.json({ ok: true, staffUsers });
     return;
   }
-  res.json({ ok: true, staffUsers: [opsAdmin] });
+  res.json({ ok: true, staffUsers: [res.locals.staff] });
 });
 
-adminRouter.post("/staff", async (req, res) => {
+adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) => {
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const roleName = String(req.body?.roleName ?? "OperationsMonitor").trim();
   const permissions = Array.isArray(req.body?.permissions)
@@ -208,9 +292,19 @@ adminRouter.post("/staff", async (req, res) => {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال بريد إلكتروني صحيح" });
     return;
   }
+  if (email === res.locals.staff.email) {
+    forbidden(res);
+    return;
+  }
+  const passwordHash = readNewPassword(req.body?.password);
+  if (!passwordHash) {
+    res.status(400).json({ ok: false, messageAr: PASSWORD_MESSAGE });
+    return;
+  }
   if (prismaAdminRepo) {
     const staff = await prismaAdminRepo.upsertStaffUser({
       email,
+      passwordHash,
       roleName,
       permissions,
       isActive: true,
@@ -226,8 +320,12 @@ adminRouter.post("/staff", async (req, res) => {
   });
 });
 
-adminRouter.patch("/staff/:staffId", async (req, res) => {
+adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (req, res) => {
   const { staffId } = req.params;
+  if (staffId === res.locals.staff.staffId) {
+    forbidden(res);
+    return;
+  }
   const permissions = Array.isArray(req.body?.permissions)
     ? req.body.permissions.map(String)
     : undefined;
@@ -251,7 +349,7 @@ adminRouter.patch("/staff/:staffId", async (req, res) => {
   res.json({ ok: true });
 });
 
-adminRouter.post("/refunds", async (req, res) => {
+adminRouter.post("/refunds", validate(adminSchemas.refund), async (req, res) => {
   const { orderId, amount, status } = req.body as {
     orderId: string;
     amount: number;
@@ -269,7 +367,7 @@ adminRouter.post("/refunds", async (req, res) => {
         }
       },
     },
-    opsAdmin,
+    res.locals.staff,
     {
       refundId,
       orderId,
@@ -281,27 +379,28 @@ adminRouter.post("/refunds", async (req, res) => {
   res.json(result);
 });
 
-adminRouter.post("/intake", async (req, res) => {
+adminRouter.post("/intake", validate(adminSchemas.intake), async (req, res) => {
+  const current = await currentConfig();
   const acceptingOrders =
     typeof req.body?.acceptingOrders === "boolean"
       ? req.body.acceptingOrders
-      : operationsState.acceptingOrders;
+      : current.acceptingOrders;
   const pauseMessageAr =
     typeof req.body?.pauseMessageAr === "string" && req.body.pauseMessageAr.trim()
       ? req.body.pauseMessageAr.trim()
-      : operationsState.pauseMessageAr;
+      : current.pauseMessageAr;
   const blackoutEnabled =
     typeof req.body?.blackoutEnabled === "boolean"
       ? req.body.blackoutEnabled
-      : operationsState.blackoutEnabled;
+      : current.blackoutEnabled;
   const blackoutStart =
     typeof req.body?.blackoutStart === "string"
       ? req.body.blackoutStart.trim()
-      : operationsState.blackoutStart;
+      : current.blackoutStart;
   const blackoutEnd =
     typeof req.body?.blackoutEnd === "string"
       ? req.body.blackoutEnd.trim()
-      : operationsState.blackoutEnd;
+      : current.blackoutEnd;
 
   if (!isValidTimeHHmm(blackoutStart) || !isValidTimeHHmm(blackoutEnd)) {
     res.status(400).json({
@@ -348,11 +447,12 @@ adminRouter.post("/intake", async (req, res) => {
   });
 });
 
-adminRouter.post("/pricing", async (req, res) => {
-  const baseFee = Number(req.body?.baseFee ?? operationsState.pricingRule.baseFee);
-  const perKmRate = Number(req.body?.perKmRate ?? operationsState.pricingRule.perKmRate);
+adminRouter.post("/pricing", validate(adminSchemas.pricing), async (req, res) => {
+  const current = await currentConfig();
+  const baseFee = Number(req.body?.baseFee ?? current.pricingRule.baseFee);
+  const perKmRate = Number(req.body?.perKmRate ?? current.pricingRule.perKmRate);
   const driverCommissionPct = Number(
-    req.body?.driverCommissionPct ?? operationsState.driverCommissionPct,
+    req.body?.driverCommissionPct ?? current.driverCommissionPct,
   );
   operationsState.pricingRule = { ...operationsState.pricingRule, baseFee, perKmRate };
   operationsState.driverCommissionPct = driverCommissionPct;
@@ -383,28 +483,31 @@ adminRouter.post("/pricing", async (req, res) => {
   });
 });
 
-adminRouter.post("/payment-settings", async (req, res) => {
+adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), async (req, res) => {
+  const saved = (await currentConfig()).paymentSettings;
   const input = {
     paymentBeneficiary:
-      String(req.body?.paymentBeneficiary ?? operationsState.paymentSettings.paymentBeneficiary).trim() ||
-      operationsState.paymentSettings.paymentBeneficiary,
+      String(req.body?.paymentBeneficiary ?? saved.paymentBeneficiary).trim() ||
+      saved.paymentBeneficiary,
     bankName:
-      String(req.body?.bankName ?? operationsState.paymentSettings.bankName).trim() ||
-      operationsState.paymentSettings.bankName,
+      String(req.body?.bankName ?? saved.bankName).trim() ||
+      saved.bankName,
     bankAccountNumber:
-      String(req.body?.bankAccountNumber ?? operationsState.paymentSettings.bankAccountNumber).trim() ||
-      operationsState.paymentSettings.bankAccountNumber,
+      String(req.body?.bankAccountNumber ?? saved.bankAccountNumber).trim() ||
+      saved.bankAccountNumber,
     walletName:
-      String(req.body?.walletName ?? operationsState.paymentSettings.walletName).trim() ||
-      operationsState.paymentSettings.walletName,
+      String(req.body?.walletName ?? saved.walletName).trim() ||
+      saved.walletName,
     walletNumber:
-      String(req.body?.walletNumber ?? operationsState.paymentSettings.walletNumber).trim() ||
-      operationsState.paymentSettings.walletNumber,
+      String(req.body?.walletNumber ?? saved.walletNumber).trim() ||
+      saved.walletNumber,
     paymentNoteAr:
-      String(req.body?.paymentNoteAr ?? operationsState.paymentSettings.paymentNoteAr).trim() ||
-      operationsState.paymentSettings.paymentNoteAr,
-    bankTransferEnabled: req.body?.bankTransferEnabled !== false,
-    eWalletEnabled: req.body?.eWalletEnabled !== false,
+      String(req.body?.paymentNoteAr ?? saved.paymentNoteAr).trim() ||
+      saved.paymentNoteAr,
+    bankTransferEnabled:
+      typeof req.body?.bankTransferEnabled === "boolean" ? req.body.bankTransferEnabled : saved.bankTransferEnabled,
+    eWalletEnabled:
+      typeof req.body?.eWalletEnabled === "boolean" ? req.body.eWalletEnabled : saved.eWalletEnabled,
   };
   operationsState.paymentSettings = input;
 
@@ -429,7 +532,7 @@ adminRouter.post("/payment-settings", async (req, res) => {
   res.json({ ok: true, paymentSettings: operationsState.paymentSettings });
 });
 
-adminRouter.post("/complaints/:complaintId/reply", async (req, res) => {
+adminRouter.post("/complaints/:complaintId/reply", validate(adminSchemas.complaintReply), async (req, res) => {
   const result = await adminUpdateComplaint(
     {
       complaints: complaintPort,
@@ -449,7 +552,7 @@ adminRouter.post("/complaints/:complaintId/reply", async (req, res) => {
   res.json(result);
 });
 
-adminRouter.post("/ads", async (req, res) => {
+adminRouter.post("/ads", validate(adminSchemas.createAd), async (req, res) => {
   const title = String(req.body?.title ?? "").trim() || "إعلان بتكه";
   const imageData = String(req.body?.imageData ?? "");
   const linkUrl = req.body?.linkUrl ? String(req.body.linkUrl).trim() : null;
@@ -471,7 +574,7 @@ adminRouter.post("/ads", async (req, res) => {
   res.status(201).json({ ok: true, ad });
 });
 
-adminRouter.delete("/ads/:adId", async (req, res) => {
+adminRouter.delete("/ads/:adId", validate(adminSchemas.deleteAd), async (req, res) => {
   const { adId } = req.params;
   if (prismaAdminRepo) {
     await prismaAdminRepo.deleteAd(adId);
@@ -483,7 +586,7 @@ adminRouter.delete("/ads/:adId", async (req, res) => {
   res.json({ ok: true });
 });
 
-adminRouter.post("/couriers", async (req, res) => {
+adminRouter.post("/couriers", validate(adminSchemas.createCourier), async (req, res) => {
   const name = String(req.body?.name ?? "").trim();
   const phone = String(req.body?.phone ?? "").trim();
   const zone = String(req.body?.zone ?? "غزة").trim();
@@ -501,9 +604,16 @@ adminRouter.post("/couriers", async (req, res) => {
     return;
   }
 
+  const passwordHash = readNewPassword(req.body?.password);
+  if (!passwordHash) {
+    res.status(400).json({ ok: false, messageAr: PASSWORD_MESSAGE });
+    return;
+  }
+
   if (prismaAdminRepo) {
     try {
       const courier = await prismaAdminRepo.createCourier({
+        passwordHash,
         name,
         phone,
         zone,
@@ -512,7 +622,7 @@ adminRouter.post("/couriers", async (req, res) => {
         shiftStart,
         shiftEnd,
       });
-      res.status(201).json({ ok: true, courier });
+      res.status(201).json({ ok: true, courier: { ...courier, passwordHash: undefined } });
     } catch {
       res.status(400).json({ ok: false, messageAr: "رقم الجوال مسجل مسبقاً" });
     }
@@ -533,7 +643,7 @@ adminRouter.post("/couriers", async (req, res) => {
   res.status(201).json({ ok: true, courier: c });
 });
 
-adminRouter.patch("/couriers/:courierId/active", async (req, res) => {
+adminRouter.patch("/couriers/:courierId/active", validate(adminSchemas.courierActive), async (req, res) => {
   const isActive = Boolean(req.body?.isActive);
   if (prismaAdminRepo) {
     await prismaAdminRepo.toggleCourierActive(req.params.courierId, isActive);
@@ -544,7 +654,7 @@ adminRouter.patch("/couriers/:courierId/active", async (req, res) => {
   res.json({ ok: true, isActive });
 });
 
-adminRouter.patch("/couriers/:courierId/shift", async (req, res) => {
+adminRouter.patch("/couriers/:courierId/shift", validate(adminSchemas.courierShift), async (req, res) => {
   const shiftStart = String(req.body?.shiftStart ?? "08:00");
   const shiftEnd = String(req.body?.shiftEnd ?? "16:00");
   if (prismaAdminRepo) {
@@ -553,7 +663,7 @@ adminRouter.patch("/couriers/:courierId/shift", async (req, res) => {
   res.json({ ok: true, shiftStart, shiftEnd });
 });
 
-adminRouter.post("/merchants", async (req, res) => {
+adminRouter.post("/merchants", validate(adminSchemas.createMerchant), async (req, res) => {
   const name = String(req.body?.name ?? "").trim();
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const baseFee = Number(req.body?.baseFee ?? 8);
@@ -568,16 +678,23 @@ adminRouter.post("/merchants", async (req, res) => {
     return;
   }
 
+  const passwordHash = readNewPassword(req.body?.password);
+  if (!passwordHash) {
+    res.status(400).json({ ok: false, messageAr: PASSWORD_MESSAGE });
+    return;
+  }
+
   if (prismaAdminRepo) {
     try {
       const merchant = await prismaAdminRepo.createMerchant({
+        passwordHash,
         name,
         email,
         baseFee,
         perKmRate,
         feePayer,
       });
-      res.status(201).json({ ok: true, merchant });
+      res.status(201).json({ ok: true, merchant: { ...merchant, passwordHash: undefined } });
     } catch {
       res.status(400).json({ ok: false, messageAr: "البريد الإلكتروني مسجل لمتجر آخر" });
     }
@@ -587,7 +704,7 @@ adminRouter.post("/merchants", async (req, res) => {
   res.status(201).json({ ok: true, merchant: { merchantId: nextId("merch"), name, email } });
 });
 
-adminRouter.patch("/merchants/:merchantId/active", async (req, res) => {
+adminRouter.patch("/merchants/:merchantId/active", validate(adminSchemas.merchantActive), async (req, res) => {
   const isActive = Boolean(req.body?.isActive);
   if (prismaAdminRepo) {
     await prismaAdminRepo.toggleMerchantActive(req.params.merchantId, isActive);
@@ -595,7 +712,7 @@ adminRouter.patch("/merchants/:merchantId/active", async (req, res) => {
   res.json({ ok: true, isActive });
 });
 
-adminRouter.post("/finance/settle-cod", async (req, res) => {
+adminRouter.post("/finance/settle-cod", validate(adminSchemas.courierMoney), async (req, res) => {
   const courierId = String(req.body?.courierId ?? "");
   const amount = Number(req.body?.amount ?? 0);
   if (prismaAdminRepo) {
@@ -609,7 +726,7 @@ adminRouter.post("/finance/settle-cod", async (req, res) => {
   res.json({ ok: true, messageAr: `تم استلام وتصفير عهدة COD (${amount} ₪) وتوثيقها في سجل التدقيق` });
 });
 
-adminRouter.post("/finance/approve-payout", async (req, res) => {
+adminRouter.post("/finance/approve-payout", validate(adminSchemas.courierMoney), async (req, res) => {
   const courierId = String(req.body?.courierId ?? "");
   const amount = Number(req.body?.amount ?? 0);
   if (prismaAdminRepo) {
@@ -623,7 +740,7 @@ adminRouter.post("/finance/approve-payout", async (req, res) => {
   res.json({ ok: true, messageAr: `تم اعتماد صرف أرباح السائق (${amount} ₪) وتوثيقها في سجل التدقيق` });
 });
 
-adminRouter.post("/finance/settle-merchant", async (req, res) => {
+adminRouter.post("/finance/settle-merchant", validate(adminSchemas.merchantMoney), async (req, res) => {
   const merchantId = String(req.body?.merchantId ?? "");
   const amount = Number(req.body?.amount ?? 0);
   if (prismaAdminRepo) {
@@ -637,34 +754,45 @@ adminRouter.post("/finance/settle-merchant", async (req, res) => {
   res.json({ ok: true, messageAr: `تمت تسوية مستحقات المتجر (${amount} ₪) وتوثيقها في سجل التدقيق` });
 });
 
-adminRouter.post("/orders/:orderId/resolve-issue", async (req, res) => {
+adminRouter.post("/orders/:orderId/resolve-issue", validate(adminSchemas.resolveIssue), async (req, res) => {
   const details = String(req.body?.details ?? "").trim();
   const retryOrder = Boolean(req.body?.retryOrder ?? true);
   if (!details) {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال تفاصيل العنوان أو الملاحظة" });
     return;
   }
-  if (prismaAdminRepo) {
-    await prismaAdminRepo.resolveOrderIssue(req.params.orderId, details, retryOrder);
+  if (prismaAdminRepo && !(await prismaAdminRepo.resolveOrderIssue(req.params.orderId, details, retryOrder))) {
+    rejectState(res);
+    return;
   }
   res.json({ ok: true, messageAr: "تم تحديث العنوان وإعادة جدولة الطرد للتوصيل" });
 });
 
-adminRouter.post("/orders/:orderId/return-to-sender", async (req, res) => {
-  if (prismaAdminRepo) {
-    await prismaAdminRepo.markReturnedToSender(req.params.orderId);
+adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orderOnly), async (req, res) => {
+  if (prismaAdminRepo && !(await prismaAdminRepo.markReturnedToSender(req.params.orderId))) {
+    rejectState(res);
+    return;
   }
   res.json({ ok: true, messageAr: "تم توثيق إعادة الطرد المرتجع إلى المُرسِل / المتجر" });
 });
 
-adminRouter.post("/orders/:orderId/ops-decision", async (req, res) => {
+adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "APPROVED";
   const note = typeof req.body?.note === "string" ? req.body.note.trim() : undefined;
-  if (prismaAdminRepo) {
-    await prismaAdminRepo.setOpsDecision(req.params.orderId, decision, note);
+  if (decision === "APPROVED") {
+    const unpaid = prismaAdminRepo
+      ? await prismaAdminRepo.hasUnconfirmedPayment(req.params.orderId)
+      : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === req.params.orderId)?.receipt);
+    if (unpaid) {
+      rejectUnpaid(res);
+      return;
+    }
   }
-  publishNotification({
-    channel: "customer",
+  if (prismaAdminRepo && !(await prismaAdminRepo.setOpsDecision(req.params.orderId, decision, note))) {
+    rejectState(res);
+    return;
+  }
+  await notifyOrderCustomer({
     eventType: decision === "APPROVED" ? "OPS_APPROVED" : "OPS_REJECTED",
     titleAr: decision === "APPROVED" ? "تمت الموافقة على طلبك" : "تم رفض طلبك",
     bodyAr:
@@ -683,7 +811,61 @@ adminRouter.post("/orders/:orderId/ops-decision", async (req, res) => {
   });
 });
 
-adminRouter.post("/zones", async (req, res) => {
+adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paymentDecision), async (req, res) => {
+  const { orderId } = req.params;
+  const decision = req.body?.decision === "CONFIRMED" ? "CONFIRMED" : "REJECTED";
+  const note = typeof req.body?.note === "string" ? req.body.note.trim() : undefined;
+  let decided = false;
+  if (prismaAdminRepo) {
+    decided = await prismaAdminRepo.reviewPayment({
+      orderId,
+      decision,
+      note,
+      reviewerId: res.locals.staff.staffId,
+    });
+  } else {
+    const order =
+      b2cOrders.find((o) => o.orderId === orderId) ?? b2bOrders.find((o) => o.orderId === orderId);
+    if (order?.receipt?.status === "PENDING_REVIEW") {
+      order.receipt.status = decision;
+      if (decision === "REJECTED") order.status = "CANCELLED";
+      decided = true;
+    }
+  }
+  if (!decided) {
+    res.status(409).json({
+      ok: false,
+      error: "PaymentNotPending",
+      messageAr: "لا توجد دفعة بانتظار المراجعة لهذا الطلب",
+    });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: decision === "CONFIRMED" ? "PAYMENT_CONFIRMED" : "PAYMENT_REJECTED",
+    targetEntityId: orderId,
+    beforeState: { paymentStatus: "PENDING_REVIEW" },
+    afterState: { paymentStatus: decision, note: note ?? null },
+    occurredAt: new Date(),
+  });
+  await notifyOrderCustomer({
+    eventType: decision === "CONFIRMED" ? "PAYMENT_CONFIRMED" : "PAYMENT_REJECTED",
+    titleAr: decision === "CONFIRMED" ? "تم تأكيد الدفع" : "لم يتم تأكيد الدفع",
+    bodyAr:
+      decision === "CONFIRMED"
+        ? "تأكدنا من إشعار التحويل، وطلبك قيد المتابعة."
+        : `تعذر تأكيد إشعار التحويل وتم إلغاء الطلب. ${note ?? ""}`.trim(),
+    orderId,
+  });
+  res.json({
+    ok: true,
+    decision,
+    messageAr: decision === "CONFIRMED" ? "تم تسجيل الطلب كمدفوع" : "تم رفض الدفع وإلغاء الطلب",
+  });
+});
+
+adminRouter.post("/zones", validate(adminSchemas.createZone), async (req, res) => {
   const name = String(req.body?.name ?? "").trim();
   const governorate = String(req.body?.governorate ?? "GAZA") as
     | "NORTH_GAZA"
@@ -691,38 +873,56 @@ adminRouter.post("/zones", async (req, res) => {
     | "MIDDLE_AREA"
     | "KHAN_YUNIS"
     | "RAFAH";
+  const deliveryFee = Number(req.body?.deliveryFee) > 0 ? Number(req.body.deliveryFee) : null;
   if (name.length < 2) {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال اسم المنطقة" });
     return;
   }
   if (prismaAdminRepo) {
     try {
-      const zone = await prismaAdminRepo.createServiceZone({ name, governorate });
+      const zone = await prismaAdminRepo.createServiceZone({ name, governorate, deliveryFee });
       res.status(201).json({ ok: true, zone });
     } catch {
       res.status(400).json({ ok: false, messageAr: "المنطقة موجودة مسبقاً" });
     }
     return;
   }
-  res.status(201).json({ ok: true, zone: { id: nextId("zone"), name, governorate, isActive: true } });
-});
-
-adminRouter.patch("/zones/:zoneId", async (req, res) => {
-  const isActive = Boolean(req.body?.isActive);
-  if (prismaAdminRepo) {
-    await prismaAdminRepo.toggleServiceZone(req.params.zoneId, isActive);
+  if (serviceZones.some((z) => z.name === name)) {
+    res.status(400).json({ ok: false, messageAr: "المنطقة موجودة مسبقاً" });
+    return;
   }
-  res.json({ ok: true, isActive });
+  const zone = { id: nextId("zone"), name, governorate, isActive: true, deliveryFee };
+  serviceZones.push(zone);
+  res.status(201).json({ ok: true, zone });
 });
 
-adminRouter.delete("/zones/:zoneId", async (req, res) => {
+adminRouter.patch("/zones/:zoneId", validate(adminSchemas.updateZone), async (req, res) => {
+  const patch: { isActive?: boolean; deliveryFee?: number | null } = {};
+  if (typeof req.body?.isActive === "boolean") patch.isActive = req.body.isActive;
+  // Zero or null clears the fee so the flat base fee applies again.
+  if (req.body?.deliveryFee !== undefined) {
+    patch.deliveryFee = Number(req.body.deliveryFee) > 0 ? Number(req.body.deliveryFee) : null;
+  }
+  if (prismaAdminRepo) {
+    await prismaAdminRepo.updateServiceZone(req.params.zoneId, patch);
+  } else {
+    const zone = serviceZones.find((z) => z.id === req.params.zoneId);
+    if (zone) Object.assign(zone, patch);
+  }
+  res.json({ ok: true, ...patch });
+});
+
+adminRouter.delete("/zones/:zoneId", validate(adminSchemas.deleteZone), async (req, res) => {
   if (prismaAdminRepo) {
     await prismaAdminRepo.deleteServiceZone(req.params.zoneId);
+  } else {
+    const index = serviceZones.findIndex((z) => z.id === req.params.zoneId);
+    if (index >= 0) serviceZones.splice(index, 1);
   }
   res.json({ ok: true });
 });
 
-adminRouter.post("/zone-pricing", async (req, res) => {
+adminRouter.post("/zone-pricing", validate(adminSchemas.zonePricing), async (req, res) => {
   const fromZone = String(req.body?.fromZone ?? "").trim();
   const toZone = String(req.body?.toZone ?? "").trim();
   const fixedFee = Number(req.body?.fixedFee ?? 0);
@@ -741,12 +941,19 @@ adminRouter.post("/zone-pricing", async (req, res) => {
     res.status(201).json({ ok: true, rule });
     return;
   }
-  res.status(201).json({ ok: true });
+  const rule = { id: nextId("rule"), fromZone, toZone, fixedFee, expressFee };
+  const index = zonePairRules.findIndex((r) => r.fromZone === fromZone && r.toZone === toZone);
+  if (index >= 0) zonePairRules[index] = { ...rule, id: zonePairRules[index].id };
+  else zonePairRules.push(rule);
+  res.status(201).json({ ok: true, rule });
 });
 
-adminRouter.delete("/zone-pricing/:ruleId", async (req, res) => {
+adminRouter.delete("/zone-pricing/:ruleId", validate(adminSchemas.deleteZonePricing), async (req, res) => {
   if (prismaAdminRepo) {
     await prismaAdminRepo.deleteZonePricingRule(req.params.ruleId);
+  } else {
+    const index = zonePairRules.findIndex((r) => r.id === req.params.ruleId);
+    if (index >= 0) zonePairRules.splice(index, 1);
   }
   res.json({ ok: true });
 });

@@ -14,7 +14,6 @@ import { join } from "node:path";
 import test, { describe } from "node:test";
 
 import {
-  BUILTIN_PROFILES,
   DEFAULT_POLICY,
   GateStatus,
   evaluateGate,
@@ -32,15 +31,13 @@ import {
   hashText,
   isKeyFingerprintAuthorized,
   loadGovernanceState,
-  normalizeKey,
   resolveStrictEnforcement,
   saveGovernanceState,
   verifyAuditChain,
   verifyCriteriaIntegrity,
-  verifyThreatModelCoverage,
 } from "../../scripts/state-guardian.mjs";
 
-import { detectStacks, isExecutableAvailable, runStage } from "../../scripts/stack-runner.mjs";
+import { detectStacks, isExecutableAvailable } from "../../scripts/stack-runner.mjs";
 import { generateVerdict, getGateBadge, loadLatestVerdict } from "../../scripts/verdict-engine.mjs";
 import { buildTraceabilityMatrix } from "../../scripts/traceability.mjs";
 import {
@@ -250,7 +247,7 @@ describe("Governance Core Integration Tests", () => {
     test("manages story lifecycle and deprecation without false violations", () => {
       const tempDir = mkdtempSync(join(tmpdir(), "gov-story-test-"));
       try {
-        const govDir = getGovernanceStateDir(tempDir);
+        getGovernanceStateDir(tempDir);
         const state = {
           version: "1.0.0",
           specVersion: "1.0.0",
@@ -873,7 +870,7 @@ Some descriptive text without any table.
           },
         ];
 
-        const verdict = generateVerdict(
+        generateVerdict(
           { gateResults, policy: { profile: "standard" }, stacks: [], startTime: Date.now() },
           tempDir,
         );

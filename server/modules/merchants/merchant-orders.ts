@@ -1,6 +1,7 @@
 import type { DistanceMatrixPort } from "../pricing/calculator.ts";
 import type { PaymentGatewayPort } from "../payments/ports.ts";
 import { sanitizeReceiptUrl } from "../operations/intake-window.ts";
+import type { ServiceType } from "../../shared/types.ts";
 import type {
   ClockPort,
   IdGeneratorPort,
@@ -24,6 +25,10 @@ export interface MerchantOrderDeps {
   distanceMatrix: DistanceMatrixPort;
   paymentGateway: PaymentGatewayPort;
   adminNotify: AdminNotificationPort;
+  /** Fixed neighborhood price; the merchant agreement applies when it is null. */
+  zonePricing?: {
+    findFixedFee(fromArea: string, toArea: string, serviceType: ServiceType): Promise<number | null>;
+  };
   clock: ClockPort;
   ids: IdGeneratorPort;
 }
@@ -134,7 +139,12 @@ export async function createB2BOrder(
     input.serviceType === "EXPRESS"
       ? rawFee * agreement.expressMultiplier
       : rawFee;
-  const feeAmount = Math.round(adjustedFee * 100) / 100;
+  const zoneFee = await deps.zonePricing?.findFixedFee(
+    input.pickupAddress.area,
+    input.recipient.address.area,
+    input.serviceType,
+  );
+  const feeAmount = zoneFee ?? Math.round(adjustedFee * 100) / 100;
 
   const orderId = deps.ids.nextId("b2b");
   const charge = await deps.paymentGateway.charge({
@@ -181,6 +191,7 @@ export async function createB2BOrder(
       method: input.paymentMethod,
       receiptUrl: sanitizeReceiptUrl(input.receiptUrl),
       paidAt: charge.paidAt,
+      status: "PENDING_REVIEW",
     },
     createdAt: now,
   };

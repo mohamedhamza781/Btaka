@@ -1,9 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../../server/app.ts";
+
+process.env.DATABASE_URL = ""; // in-memory mode
 
 describe("Batka Express API Integration", () => {
   it("serves health, auth, B2C quote/order/track, and Admin dispatch with audit log", async () => {
+    const { createApp } = await import("../../server/app.ts");
     const app = createApp();
     const server = app.listen(0);
     const addr = server.address();
@@ -22,7 +24,7 @@ describe("Batka Express API Integration", () => {
       const login = await fetch(`${base}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "merchant", identifier: "store@example.test", password: "secret" }),
+        body: JSON.stringify({ role: "merchant", identifier: "store@example.test", password: "123456" }),
       });
       assert.equal(login.status, 200);
 
@@ -45,6 +47,7 @@ describe("Batka Express API Integration", () => {
           serviceType: "STANDARD",
           scheduleType: "IMMEDIATE",
           paymentMethod: "BANK_CARD",
+          receiptUrl: "data:image/png;base64,iVBORw0KGgo=",
         }),
       });
       assert.equal(b2cCreate.status, 201);

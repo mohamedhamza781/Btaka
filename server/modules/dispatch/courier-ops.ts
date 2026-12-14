@@ -138,7 +138,9 @@ export async function syncOfflineMutations(
 
   const outcomes: SyncItemOutcome[] = [];
   for (const item of mutations) {
-    if (await deps.idempotency.hasProcessed(item.idempotencyKey)) {
+    // Keys are chosen by the client, so they are only unique per courier.
+    const key = `${courierId}:${item.idempotencyKey}`;
+    if (await deps.idempotency.hasProcessed(key)) {
       outcomes.push({
         idempotencyKey: item.idempotencyKey,
         orderId: item.orderId,
@@ -173,7 +175,7 @@ export async function syncOfflineMutations(
       status: item.targetStatus,
     };
     await deps.tasks.saveOrder(updated);
-    await deps.idempotency.markProcessed(item.idempotencyKey);
+    await deps.idempotency.markProcessed(key);
 
     outcomes.push({
       idempotencyKey: item.idempotencyKey,

@@ -120,6 +120,21 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     })();
   }, []);
 
+  const [zones, setZones] = useState<Array<{ name: string; governorate: string }>>([]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await (await fetch("/api/zones")).json();
+        if (data.ok) setZones(data.zones);
+      } catch {
+        // The selects stay on their defaults.
+      }
+    })();
+  }, []);
+
+  const governorateOf = (area: string) => zones.find((z) => z.name === area)?.governorate ?? "GAZA";
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     const res = await fetch("/api/b2b/orders", {
@@ -132,7 +147,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
           name: customerName,
           phone: customerPhone,
           address: {
-            governorate: "GAZA",
+            governorate: governorateOf(deliveryArea),
             city: "غزة",
             area: deliveryArea.trim() || "تل الهوا",
             neighborhood: deliveryArea.trim() || "تل الهوا",
@@ -140,7 +155,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
           },
         },
         pickupAddress: {
-          governorate: "GAZA",
+          governorate: governorateOf(pickupArea),
           city: "غزة",
           area: pickupArea.trim() || "الرمال",
           neighborhood: pickupArea.trim() || "الرمال",
@@ -314,12 +329,19 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField
+                    select
                     fullWidth
-                    label="منطقة الاستلام (يدوي)"
+                    label="منطقة الاستلام"
                     value={pickupArea}
                     onChange={(e) => setPickupArea(e.target.value)}
                     required
-                  />
+                  >
+                    {[...new Set([pickupArea, ...zones.map((z) => z.name)])].map((name) => (
+                      <MenuItem key={name} value={name}>
+                        {name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField
@@ -332,12 +354,19 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField
+                    select
                     fullWidth
-                    label="منطقة التسليم (يدوي)"
+                    label="منطقة التسليم"
                     value={deliveryArea}
                     onChange={(e) => setDeliveryArea(e.target.value)}
                     required
-                  />
+                  >
+                    {[...new Set([deliveryArea, ...zones.map((z) => z.name)])].map((name) => (
+                      <MenuItem key={name} value={name}>
+                        {name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField

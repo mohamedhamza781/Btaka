@@ -1,4 +1,10 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import { rateLimit } from "../../shared/rate-limit.ts";
+import { catchAsyncErrors } from "../../shared/http-errors.ts";
+import { validate } from "../../shared/validation.ts";
+import { b2cSchemas } from "../../shared/schemas.ts";
+import { prisma } from "../../adapters/prisma/client.ts";
+import { readSession, unauthorized } from "../iam/session.ts";
 import {
   confirmAndPayB2COrder,
   lookupGuestOrder,
@@ -9,8 +15,27 @@ import { PrismaOrderRepository } from "../../adapters/prisma/order-repository.ad
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
+import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
-export const b2cRouter = Router();
+const requireOwner: RequestHandler<Record<string, string>> = async (req, res, next) => {
+  const session = readSession(req, "customer");
+  if (!session || !(await ownsOrder(session.sub, String(req.params.orderId)))) {
+    unauthorized(res);
+    return;
+  }
+  next();
+};
+
+export const b2cRouter = catchAsyncErrors(Router());
+
+/** True when the signed-in customer owns the order (AC 7.5). */
+async function ownsOrder(customerId: string, orderId: string): Promise<boolean> {
+  if (prismaRepo) {
+    return (await prisma.order.findFirst({ where: { id: orderId, customerId } })) !== null;
+  }
+  return b2cOrders.some((o) => o.orderId === orderId && o.customerId === customerId);
+}
 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaRepo = useDb ? new PrismaOrderRepository() : null;
@@ -24,6 +49,10 @@ async function getLiveB2CPorts() {
   return {
     ...sharedPorts,
     orders: orderRepo,
+    zonePricing: {
+      findFixedFee: (from: string, to: string, serviceType: "STANDARD" | "EXPRESS") =>
+        prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
+    },
     operations: {
       async isAcceptingOrders() {
         return evaluateIntakeState(cfg);
@@ -60,65 +89,46 @@ const orderRepo = {
   },
 };
 
-b2cRouter.get("/orders", async (req, res) => {
-  const customerId = typeof req.query.customerId === "string" ? req.query.customerId : undefined;
-  const phone = typeof req.query.phone === "string" ? req.query.phone : undefined;
+b2cRouter.get("/orders", validate(b2cSchemas.list), async (req, res) => {
+  const customerId = readSession(req, "customer")?.sub;
+  if (!customerId) {
+    res.json({ ok: true, orders: [] });
+    return;
+  }
   if (prismaRepo) {
-    const orders = await prismaRepo.listRecent(10, { customerId, phone });
+    const orders = await prismaRepo.listRecent(10, { customerId });
     res.json({ ok: true, orders });
     return;
   }
-  const filtered =
-    customerId || phone
-      ? b2cOrders.filter(
-          (o) =>
-            (customerId && o.customerId === customerId) ||
-            (phone && o.sender.phone === phone),
-        )
-      : b2cOrders;
+  const filtered = b2cOrders.filter((o) => o.customerId === customerId);
   res.json({ ok: true, orders: filtered.slice(0, 10) });
 });
 
-b2cRouter.post("/quote", async (req, res) => {
+b2cRouter.post("/quote", validate(b2cSchemas.quote), async (req, res) => {
   const ports = await getLiveB2CPorts();
   const result = await quoteB2COrder(ports, req.body);
   if (!result.ok) {
     res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
     return;
   }
-  if (prismaConfigRepo) {
-    const fromArea = String(req.body?.sender?.address?.area ?? "");
-    const toArea = String(req.body?.recipient?.address?.area ?? "");
-    const svc = req.body?.serviceType === "EXPRESS" ? "EXPRESS" : "STANDARD";
-    const fixed = await prismaConfigRepo.findFixedZoneFee(fromArea, toArea, svc);
-    if (fixed !== null) {
-      res.json({
-        ...result,
-        quote: { ...result.quote, feeAmount: fixed, fixedZonePricing: true },
-      });
-      return;
-    }
-  }
   res.json(result);
 });
 
-b2cRouter.post("/orders", async (req, res) => {
+b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), async (req, res) => {
+  const customerId = readSession(req, "customer")?.sub ?? null;
+  if (!isUploadedReceipt(req.body?.receiptUrl)) {
+    res.status(400).json(RECEIPT_REQUIRED);
+    return;
+  }
+  const receiptUrl = prismaRepo
+    ? await storeReceiptImage(req.body.receiptUrl)
+    : req.body.receiptUrl;
+  req.body = { ...req.body, customerId, isGuest: !customerId, receiptUrl };
   const ports = await getLiveB2CPorts();
-  const fixed = prismaConfigRepo
-    ? await prismaConfigRepo.findFixedZoneFee(
-        String(req.body?.sender?.address?.area ?? ""),
-        String(req.body?.recipient?.address?.area ?? ""),
-        req.body?.serviceType === "EXPRESS" ? "EXPRESS" : "STANDARD",
-      )
-    : null;
   const result = await confirmAndPayB2COrder(ports, req.body);
   if (!result.ok) {
     res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
     return;
-  }
-  if (fixed !== null && result.order) {
-    result.order.quote.feeAmount = fixed;
-    await orderRepo.save(result.order);
   }
   if (result.order) {
     for (const channel of ["ops", "admin"] as const) {
@@ -135,7 +145,7 @@ b2cRouter.post("/orders", async (req, res) => {
   res.status(201).json(result);
 });
 
-b2cRouter.get("/track", async (req, res) => {
+b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async (req, res) => {
   const trackingNumber = String(req.query.trackingNumber ?? "");
   const phone = String(req.query.phone ?? "");
   const result = await lookupGuestOrder({ orders: orderRepo }, { trackingNumber, phone });
@@ -167,7 +177,7 @@ b2cRouter.get("/track", async (req, res) => {
   });
 });
 
-b2cRouter.post("/orders/:orderId/cancel", async (req, res) => {
+b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.cancel), async (req, res) => {
   if (prismaRepo) {
     const out = await prismaRepo.cancelByCustomer(req.params.orderId);
     if (!out.found) {
@@ -211,7 +221,7 @@ b2cRouter.post("/orders/:orderId/cancel", async (req, res) => {
   res.json({ ok: true, mode: "APPLIED_DIRECTLY", order: ord });
 });
 
-b2cRouter.post("/orders/:orderId/rate", (req, res) => {
+b2cRouter.post("/orders/:orderId/rate", requireOwner, validate(b2cSchemas.rate), async (req, res) => {
   const stars = Number(req.body?.stars ?? 0);
   const comment = String(req.body?.comment ?? "");
   if (stars < 1 || stars > 5) {
@@ -222,7 +232,7 @@ b2cRouter.post("/orders/:orderId/rate", (req, res) => {
   res.status(201).json({ ok: true, messageAr: "شكراً لتقييمك!" });
 });
 
-b2cRouter.get("/payment-settings", async (_req, res) => {
+b2cRouter.get("/payment-settings", validate(), async (_req, res) => {
   if (prismaConfigRepo) {
     const cfg = await prismaConfigRepo.getOperationsConfig();
     const intake = evaluateIntakeState(cfg);

@@ -1,3 +1,4 @@
+import { logoutFromPortal } from "../../utils/logout.ts";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -1071,7 +1072,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               variant="outlined"
               color="error"
               startIcon={<LogoutIcon />}
-              href="/login/courier"
+              onClick={() => void logoutFromPortal("/login/courier")}
               sx={{ borderRadius: 2, py: 1.25, fontWeight: 700 }}
             >
               تسجيل الخروج

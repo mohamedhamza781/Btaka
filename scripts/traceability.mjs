@@ -7,7 +7,7 @@
  * @license MIT
  */
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { extractCriteriaBlocks, loadGovernanceState } from "./state-guardian.mjs";
 import { getEvidenceDir } from "./verdict-engine.mjs";

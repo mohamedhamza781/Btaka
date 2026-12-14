@@ -2,6 +2,8 @@
  * Core domain types for Batka (بتكه) parcel delivery platform.
  */
 
+import type { PaymentStatus } from "../modules/payments/review.ts";
+
 export type GazaGovernorate =
   | "NORTH_GAZA"
   | "GAZA"
@@ -25,6 +27,8 @@ export type ScheduleType = "IMMEDIATE" | "SCHEDULED";
 
 export type ElectronicPaymentMethod = "BANK_CARD" | "E_WALLET";
 
+export type { PaymentStatus };
+
 export interface Address {
   governorate: GazaGovernorate;
   city: string;
@@ -46,6 +50,8 @@ export interface PricingQuote {
   currency: "ILS";
   serviceType: ServiceType;
   calculatedAt: Date;
+  /** Set when an admin flat zone fee replaced the distance price. */
+  fixedZonePricing?: boolean;
 }
 
 export interface OrderTimelineEvent {
@@ -61,6 +67,8 @@ export interface PaymentReceipt {
   method: ElectronicPaymentMethod;
   receiptUrl?: string | null;
   paidAt: Date;
+  /** Manual review state of the transfer (Story 10). */
+  status?: PaymentStatus;
 }
 
 export interface B2COrder {

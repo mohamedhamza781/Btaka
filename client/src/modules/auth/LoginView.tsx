@@ -97,8 +97,10 @@ const ROLE_META: Record<
  */
 export function LoginView({ role, onSuccess }: LoginViewProps) {
   const meta = ROLE_META[role];
-  const [identifier, setIdentifier] = useState(meta.defaultIdentifier);
-  const [password, setPassword] = useState("123456");
+  // Demo credentials are prefilled only by the local development server.
+  const isDev = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
+  const [identifier, setIdentifier] = useState(isDev ? meta.defaultIdentifier : "");
+  const [password, setPassword] = useState(isDev ? "123456" : "");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [identifierError, setIdentifierError] = useState("");

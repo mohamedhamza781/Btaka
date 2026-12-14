@@ -1,0 +1,326 @@
+import { z } from "zod";
+import {
+  address,
+  amount,
+  contact,
+  dateTime,
+  governorate,
+  id,
+  idParams,
+  party,
+  password,
+  phone,
+  receiptUrl,
+  text,
+  time,
+} from "./validation.ts";
+
+/**
+ * One entry per input-accepting route. Identity fields still sent by the client
+ * (courierId, merchantId, customerId, actorId) are accepted and ignored: the
+ * session decides identity. Business rules with their own messages stay in the
+ * handlers; schemas enforce types, sizes and the set of allowed properties.
+ */
+const channel = z.enum(["customer", "courier", "ops", "admin"]).optional();
+const paymentMethod = z.enum(["BANK_CARD", "E_WALLET"]);
+const serviceType = z.enum(["STANDARD", "EXPRESS"]);
+const role = z.enum(["customer", "merchant", "courier", "admin", "ops"]);
+const vehicleType = z.enum(["BICYCLE", "CAR", "VAN", "PICKUP_TRUCK"]);
+const permissions = z.array(z.string().regex(/^[a-z_]+:[a-z_]+$/)).max(20);
+const legacyId = text(80).nullish();
+
+export const appSchemas = {
+  notifications: { query: z.strictObject({ channel, targetId: text(80).optional() }) },
+  login: {
+    body: z.strictObject({
+      role: text(20).optional(),
+      identifier: text(120).optional(),
+      password: password.nullish(),
+    }),
+  },
+  logout: { body: z.strictObject({ role: role.optional() }) },
+  complaint: {
+    body: z.strictObject({
+      customerId: legacyId,
+      orderId: id.nullish(),
+      message: z.string().max(5000).optional(),
+    }),
+  },
+};
+
+const quoteFields = {
+  sender: party,
+  recipient: party,
+  parcelBrief: text(1000),
+  serviceType,
+  scheduleType: z.enum(["IMMEDIATE", "SCHEDULED"]),
+  scheduledAt: z.coerce.date().nullish(),
+};
+
+export const b2cSchemas = {
+  list: { query: z.strictObject({ customerId: legacyId, phone: phone.optional() }) },
+  quote: { body: z.strictObject(quoteFields) },
+  create: {
+    body: z.strictObject({
+      ...quoteFields,
+      customerId: legacyId,
+      isGuest: z.boolean().optional(),
+      paymentMethod,
+      receiptUrl,
+    }),
+  },
+  track: { query: z.strictObject({ trackingNumber: text(40).optional(), phone: phone.optional() }) },
+  cancel: { params: idParams("orderId") },
+  rate: {
+    params: idParams("orderId"),
+    body: z.strictObject({ stars: amount.optional(), comment: text(1000).optional() }),
+  },
+};
+
+export const b2bSchemas = {
+  list: { query: z.strictObject({ merchantId: legacyId }) },
+  create: {
+    body: z.strictObject({
+      merchantId: legacyId,
+      customer: contact,
+      recipient: party,
+      pickupAddress: address,
+      parcelBrief: text(1000),
+      serviceType,
+      readinessStatus: z.enum(["READY_FOR_PICKUP", "NEEDS_PREPARATION"]),
+      expectedReadyAt: dateTime.nullish(),
+      paymentMethod,
+      receiptUrl,
+    }),
+  },
+  ready: { params: idParams("orderId"), body: z.strictObject({ merchantId: legacyId }) },
+  chat: { body: z.strictObject({ text: text(2000).optional() }) },
+};
+
+const mutation = z.strictObject({
+  idempotencyKey: text(120).min(1),
+  orderId: id,
+  targetStatus: z.enum(["PARCEL_PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"]),
+  clientTimestamp: dateTime.optional(),
+});
+
+export const courierSchemas = {
+  own: { query: z.strictObject({ courierId: legacyId }) },
+  sync: {
+    body: z.strictObject({ courierId: legacyId, mutations: z.array(mutation).max(100).optional() }),
+  },
+  maintenance: {
+    body: z.strictObject({ courierId: legacyId, description: text(2000).optional() }),
+  },
+  leave: {
+    body: z.strictObject({
+      courierId: legacyId,
+      requestType: z.enum(["LEAVE", "SHIFT_CHANGE"]).optional(),
+      details: text(2000).optional(),
+    }),
+  },
+  accept: { body: z.strictObject({ courierId: legacyId, orderId: id.optional() }) },
+  availability: { body: z.strictObject({ courierId: legacyId, isAvailable: z.boolean() }) },
+  fail: {
+    body: z.strictObject({ courierId: legacyId, orderId: id, reason: text(500).optional() }),
+  },
+  payout: { body: z.strictObject({ courierId: legacyId, amount: amount.optional() }) },
+  respond: {
+    body: z.strictObject({
+      courierId: legacyId,
+      orderId: id.optional(),
+      decision: z.enum(["ACCEPTED", "REJECTED"]),
+      reason: text(500).optional(),
+    }),
+  },
+};
+
+export const customerSchemas = {
+  checkPhone: { body: z.strictObject({ phone: phone.optional() }) },
+  sendOtp: {
+    body: z.strictObject({ phone: phone.optional(), purpose: text(20).optional() }),
+  },
+  verifyOtp: { body: z.strictObject({ phone: phone.optional(), otp: text(10).optional() }) },
+  completeProfile: {
+    body: z.strictObject({
+      phone: phone.optional(),
+      resetToken: text(64).optional(),
+      name: text(120).optional(),
+      password: password.optional(),
+      governorate: governorate.optional(),
+      city: text(80).optional(),
+      area: text(120).optional(),
+      details: text(300).optional(),
+    }),
+  },
+  loginPassword: {
+    body: z.strictObject({ phone: phone.optional(), password: password.optional() }),
+  },
+  resetPassword: {
+    body: z.strictObject({
+      phone: phone.optional(),
+      resetToken: text(64).optional(),
+      newPassword: password.optional(),
+    }),
+  },
+  profile: {
+    body: z.strictObject({
+      phone: phone.optional(),
+      name: text(120).optional(),
+      governorate: governorate.optional(),
+      city: text(80).optional(),
+      area: text(120).optional(),
+      details: text(300).optional(),
+      newPassword: password.optional(),
+    }),
+  },
+  deactivate: { body: z.strictObject({ phone: phone.optional() }) },
+};
+
+const shift = { shiftStart: time.optional(), shiftEnd: time.optional() };
+const toggle = (key: string) => ({
+  params: idParams(key),
+  body: z.strictObject({ isActive: z.boolean() }),
+});
+
+export const adminSchemas = {
+  dispatch: {
+    body: z.strictObject({
+      orderId: id,
+      courierId: id,
+      actorId: legacyId,
+      driverFee: amount.optional(),
+    }),
+  },
+  createStaff: {
+    body: z.strictObject({
+      email: text(120).optional(),
+      password: password.optional(),
+      roleName: text(80).optional(),
+      permissions: permissions.optional(),
+      ...shift,
+    }),
+  },
+  updateStaff: {
+    params: idParams("staffId"),
+    body: z.strictObject({
+      permissions: permissions.optional(),
+      isActive: z.boolean().optional(),
+      ...shift,
+    }),
+  },
+  refund: {
+    body: z.strictObject({
+      orderId: id,
+      amount,
+      status: z.enum(["APPROVED", "REJECTED"]),
+    }),
+  },
+  intake: {
+    body: z.strictObject({
+      acceptingOrders: z.boolean().optional(),
+      pauseMessageAr: text(500).optional(),
+      blackoutEnabled: z.boolean().optional(),
+      blackoutStart: text(8).optional(),
+      blackoutEnd: text(8).optional(),
+    }),
+  },
+  pricing: {
+    body: z.strictObject({
+      baseFee: amount.optional(),
+      perKmRate: amount.optional(),
+      driverCommissionPct: amount.pipe(z.number().max(100)).optional(),
+    }),
+  },
+  paymentSettings: {
+    body: z.strictObject({
+      paymentBeneficiary: text(120).optional(),
+      bankName: text(120).optional(),
+      bankAccountNumber: text(60).optional(),
+      walletName: text(120).optional(),
+      walletNumber: text(40).optional(),
+      paymentNoteAr: text(500).optional(),
+      bankTransferEnabled: z.boolean().optional(),
+      eWalletEnabled: z.boolean().optional(),
+    }),
+  },
+  complaintReply: {
+    params: idParams("complaintId"),
+    body: z.strictObject({
+      nextStatus: z.enum(["NEW", "IN_PROGRESS", "AWAITING_CUSTOMER", "CLOSED"]).optional(),
+      replyMessage: text(5000).optional(),
+    }),
+  },
+  createAd: {
+    body: z.strictObject({
+      title: text(120).optional(),
+      imageData: z.string().max(5_500_000).optional(),
+      linkUrl: text(500).nullish(),
+      objectPos: text(40).optional(),
+    }),
+  },
+  deleteAd: { params: idParams("adId") },
+  createCourier: {
+    body: z.strictObject({
+      name: text(120).optional(),
+      phone: phone.optional(),
+      password: password.optional(),
+      zone: text(120).optional(),
+      vehicleType: vehicleType.optional(),
+      maxWeightKg: amount.optional(),
+      ...shift,
+    }),
+  },
+  courierActive: toggle("courierId"),
+  courierShift: { params: idParams("courierId"), body: z.strictObject(shift) },
+  createMerchant: {
+    body: z.strictObject({
+      name: text(120).optional(),
+      email: text(120).optional(),
+      password: password.optional(),
+      baseFee: amount.optional(),
+      perKmRate: amount.optional(),
+      feePayer: z.enum(["MERCHANT", "CUSTOMER", "SPLIT"]).optional(),
+    }),
+  },
+  merchantActive: toggle("merchantId"),
+  courierMoney: { body: z.strictObject({ courierId: id, amount }) },
+  merchantMoney: { body: z.strictObject({ merchantId: id, amount }) },
+  resolveIssue: {
+    params: idParams("orderId"),
+    body: z.strictObject({ details: text(500).optional(), retryOrder: z.boolean().optional() }),
+  },
+  orderOnly: { params: idParams("orderId") },
+  opsDecision: {
+    params: idParams("orderId"),
+    body: z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]), note: text(500).optional() }),
+  },
+  createZone: {
+    body: z.strictObject({
+      name: text(120).optional(),
+      governorate: governorate.optional(),
+      deliveryFee: amount.nullish(),
+    }),
+  },
+  updateZone: {
+    params: idParams("zoneId"),
+    body: z.strictObject({ isActive: z.boolean().optional(), deliveryFee: amount.nullish() }),
+  },
+  paymentDecision: {
+    params: idParams("orderId"),
+    body: z.strictObject({
+      decision: z.enum(["CONFIRMED", "REJECTED"]),
+      note: text(500).optional(),
+    }),
+  },
+  deleteZone: { params: idParams("zoneId") },
+  zonePricing: {
+    body: z.strictObject({
+      fromZone: text(120).optional(),
+      toZone: text(120).optional(),
+      fixedFee: amount.optional(),
+      expressFee: amount.nullish(),
+    }),
+  },
+  deleteZonePricing: { params: idParams("ruleId") },
+};

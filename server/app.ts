@@ -1,7 +1,23 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
+import helmet from "helmet";
+import { rateLimit } from "./shared/rate-limit.ts";
+import { appSchemas } from "./shared/schemas.ts";
+import { validate } from "./shared/validation.ts";
 import { PrismaAdminSupportRepository } from "./adapters/prisma/admin-support-repository.adapter.ts";
-import { prisma } from "./adapters/prisma/client.ts";
-import { submitTextComplaint } from "./modules/support/complaints-and-notify.ts";
+import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
+import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
+import { clearFailures, isBlocked, recordFailure } from "./modules/iam/login-limiter.ts";
+import {
+  assertSessionConfig,
+  endSession,
+  readSession,
+  requireRole,
+  startSession,
+  unauthorized,
+  type SessionRole,
+} from "./modules/iam/session.ts";
+import { guestCustomerId, submitTextComplaint } from "./modules/support/complaints-and-notify.ts";
 import { b2cRouter } from "./modules/orders/b2c.routes.ts";
 import { b2bRouter } from "./modules/merchants/b2b.routes.ts";
 import { courierRouter } from "./modules/dispatch/courier.routes.ts";
@@ -12,10 +28,13 @@ import {
   registerNotificationStream,
   type NotificationChannel,
 } from "./modules/support/realtime-hub.ts";
-import { complaints, nextId, operationsState } from "./shared/store.ts";
+import { complaints, nextId, operationsState, serviceZones, zonePairRules } from "./shared/store.ts";
 
 export function createApp() {
-  const app = express();
+  assertSessionConfig();
+  const app = catchAsyncErrors(express());
+  // Number of reverse proxies in front of the API; decides what `req.ip` is.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.use((req, res, next) => {
     const allowedOrigin = process.env.CORS_ORIGIN || "*";
     res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
@@ -27,25 +46,54 @@ export function createApp() {
     }
     next();
   });
-  app.use(express.json({ limit: "6mb" }));
+  app.use(helmet());
+  // Correlates a client report with the server log line.
+  app.use((_req, res, next) => {
+    res.locals.requestId = randomUUID();
+    res.setHeader("X-Request-Id", res.locals.requestId);
+    next();
+  });
+  // Only image-carrying routes may send large bodies.
+  app.use(
+    ["/api/admin/ads", "/api/b2c/orders", "/api/b2b/orders"],
+    express.json({ limit: "6mb" }),
+  );
+  app.use(express.json({ limit: "100kb" }));
 
   const useDb = Boolean(process.env.DATABASE_URL);
   const prismaSupportRepo = useDb ? new PrismaAdminSupportRepository() : null;
 
-  app.get("/api/notifications/stream", (req, res) => {
-    registerNotificationStream(req, res);
-  });
-
-  app.get("/api/notifications/history", (req, res) => {
+  /** Returns the notification scope the caller may read, or null (AC 7.3). */
+  async function notificationScope(req: express.Request) {
     const channel = String(req.query.channel ?? "customer") as NotificationChannel;
-    const targetId =
-      typeof req.query.targetId === "string" && req.query.targetId.trim()
-        ? req.query.targetId.trim()
-        : null;
-    res.json({ ok: true, notifications: listNotificationHistory(channel, targetId) });
+    if (channel === "admin" || channel === "ops") {
+      const requested = typeof req.query.targetId === "string" ? req.query.targetId.trim() : "";
+      return (await currentStaff(req)) ? { channel, targetId: requested || null } : null;
+    }
+    if (channel !== "courier" && channel !== "customer") return null;
+    const session = readSession(req, channel);
+    return session ? { channel, targetId: session.sub } : null;
+  }
+
+  app.get("/api/notifications/stream", validate(appSchemas.notifications), async (req, res) => {
+    const scope = await notificationScope(req);
+    if (!scope) {
+      unauthorized(res);
+      return;
+    }
+    registerNotificationStream(req, res, scope.channel, scope.targetId);
   });
 
-  app.get("/api/ads", async (_req, res) => {
+  app.get("/api/notifications/history", validate(appSchemas.notifications), async (req, res) => {
+    const scope = await notificationScope(req);
+    if (!scope) {
+      unauthorized(res);
+      return;
+    }
+    res.json({ ok: true, notifications: listNotificationHistory(scope.channel, scope.targetId) });
+  });
+
+  app.get("/api/ads", validate(), async (_req, res) => {
     if (prismaSupportRepo) {
       const ads = await prismaSupportRepo.listActiveAds();
       res.json({ ok: true, ads });
@@ -54,7 +102,7 @@ export function createApp() {
     res.json({ ok: true, ads: inMemoryAds });
   });
 
-  app.get("/api/zones", async (_req, res) => {
+  app.get("/api/zones", validate(), async (_req, res) => {
     if (prismaSupportRepo) {
       const [zones, pricingRules] = await Promise.all([
         prismaSupportRepo.listServiceZones(),
@@ -69,20 +117,12 @@ export function createApp() {
     }
     res.json({
       ok: true,
-      zones: [
-        { id: "z1", name: "الرمال", governorate: "GAZA", isActive: true },
-        { id: "z2", name: "تل الهوا", governorate: "GAZA", isActive: true },
-        { id: "z3", name: "الشيخ رضوان", governorate: "GAZA", isActive: true },
-        { id: "z4", name: "شمال غزة — جباليا", governorate: "NORTH_GAZA", isActive: true },
-        { id: "z5", name: "الوسطى — دير البلح", governorate: "MIDDLE_AREA", isActive: true },
-        { id: "z6", name: "خانيونس — البلد", governorate: "KHAN_YUNIS", isActive: true },
-        { id: "z7", name: "رفح — وسط البلد", governorate: "RAFAH", isActive: true },
-      ],
-      pricingRules: [],
+      zones: serviceZones.filter((z) => z.isActive),
+      pricingRules: zonePairRules,
     });
   });
 
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", validate(), async (_req, res) => {
     if (prismaSupportRepo) {
       const cfg = await prismaSupportRepo.getOperationsConfig();
       res.json({
@@ -99,13 +139,12 @@ export function createApp() {
     });
   });
 
-  app.post("/api/auth/login", async (req, res) => {
-    const { role, identifier, password } = req.body as {
-      role?: string;
-      identifier?: string;
-      password?: string | null;
-    };
-    if (!role || !identifier || identifier.trim().length < 4) {
+  app.post("/api/auth/login", validate(appSchemas.login), async (req, res) => {
+    const role = String(req.body?.role ?? "") as PortalRole;
+    const identifier = String(req.body?.identifier ?? "").trim();
+    const password = String(req.body?.password ?? "");
+    const knownRole = ["merchant", "courier", "admin", "ops"].includes(role);
+    if (!knownRole || identifier.length < 4 || !password) {
       res.status(400).json({
         ok: false,
         error: "InvalidCredentials",
@@ -113,82 +152,61 @@ export function createApp() {
       });
       return;
     }
-    if (role !== "customer" && (!password || password.trim().length < 4)) {
-      res.status(400).json({
+    const limitKey = `${role}:${identifier.toLowerCase()}:${req.ip}`;
+    if (isBlocked(limitKey)) {
+      res.status(429).json({
         ok: false,
-        error: "InvalidCredentials",
-        messageAr: "كلمة المرور مطلوبة",
+        error: "TooManyAttempts",
+        messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة",
       });
       return;
     }
-
-    const normalizedId = identifier.trim();
-    if (useDb) {
-      if (role === "merchant") {
-        const merchant = await prisma.merchant.findFirst({
-          where: { email: normalizedId, isActive: true },
-        });
-        if (!merchant) {
-          res.status(401).json({
-            ok: false,
-            error: "InvalidCredentials",
-            messageAr: "بيانات التاجر غير صحيحة أو الحساب معطل",
-          });
-          return;
-        }
-        res.json({ ok: true, role, userId: merchant.id, displayName: merchant.name });
-        return;
-      }
-      if (role === "courier") {
-        const courier = await prisma.courier.findFirst({
-          where: { phone: normalizedId, isActive: true },
-        });
-        if (!courier) {
-          res.status(401).json({
-            ok: false,
-            error: "InvalidCredentials",
-            messageAr: "بيانات المندوب غير صحيحة أو الحساب معطل",
-          });
-          return;
-        }
-        res.json({ ok: true, role, userId: courier.id, displayName: courier.name });
-        return;
-      }
-      if (role === "admin" || role === "ops") {
-        const staff = await prisma.staffUser.findFirst({
-          where: { email: normalizedId.toLowerCase(), isActive: true },
-        });
-        if (!staff) {
-          res.status(401).json({
-            ok: false,
-            error: "InvalidCredentials",
-            messageAr: "بيانات الموظف غير صحيحة أو الحساب معطل",
-          });
-          return;
-        }
-        res.json({
-          ok: true,
-          role,
-          userId: staff.id,
-          roleName: staff.roleName,
-          permissions: staff.permissions,
-          displayName: staff.email,
-        });
-        return;
-      }
+    const account = await authenticate(role, identifier, password);
+    if (!account) {
+      recordFailure(limitKey);
+      res.status(401).json({
+        ok: false,
+        error: "InvalidCredentials",
+        messageAr: "بيانات الدخول غير صحيحة أو الحساب معطل",
+      });
+      return;
     }
+    clearFailures(limitKey);
+    startSession(res, role, account.id);
+    res.json({
+      ok: true,
+      role,
+      userId: account.id,
+      roleName: account.roleName,
+      permissions: account.permissions,
+      displayName: account.displayName,
+    });
+  });
 
-    res.json({ ok: true, role, displayName: normalizedId });
+  app.post("/api/auth/logout", validate(appSchemas.logout), (req, res) => {
+    const role = String(req.body?.role ?? "") as SessionRole;
+    if (["customer", "merchant", "courier", "admin", "ops"].includes(role)) {
+      endSession(res, role);
+    }
+    res.json({ ok: true });
   });
 
   app.use("/api/auth/customer", customerAuthRouter);
 
   app.use("/api/b2c", b2cRouter);
-  app.use("/api/b2b", b2bRouter);
-  app.use("/api/courier", courierRouter);
+  app.use(
+    "/api/b2b",
+    requireRole("merchant", (id) => isActiveAccount("merchant", id)),
+    b2bRouter,
+  );
+  app.use(
+    "/api/courier",
+    requireRole("courier", (id) => isActiveAccount("courier", id)),
+    courierRouter,
+  );
   app.use("/api/admin", adminRouter);
 
-  app.post("/api/complaints", async (req, res) => {
+  app.post("/api/complaints", rateLimit(20, 60_000), validate(appSchemas.complaint), async (req, res) => {
     const result = await submitTextComplaint(
       {
         complaints: {
@@ -209,7 +227,11 @@ export function createApp() {
         nextId,
         now: () => new Date(),
       },
-      req.body,
+      {
+        ...req.body,
+        customerId:
+          readSession(req, "customer")?.sub ?? guestCustomerId(req.body?.customerId),
+      },
     );
     if (!result.ok) {
       res.status(400).json(result);
@@ -218,5 +240,6 @@ export function createApp() {
     res.status(201).json(result);
   });
 
+  app.use(errorHandler);
   return app;
 }

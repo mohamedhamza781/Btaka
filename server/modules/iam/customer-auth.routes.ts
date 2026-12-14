@@ -1,7 +1,16 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { Router } from "express";
+import { randomBytes, randomInt } from "node:crypto";
+import { Router, type RequestHandler } from "express";
+import { rateLimit } from "../../shared/rate-limit.ts";
+import { catchAsyncErrors } from "../../shared/http-errors.ts";
+import { validate } from "../../shared/validation.ts";
+import { customerSchemas } from "../../shared/schemas.ts";
 import { prisma } from "../../adapters/prisma/client.ts";
 import type { GazaGovernorate } from "../../shared/types.ts";
+import { smsSender } from "../sms/sms-sender.ts";
+import { ExpiringStore } from "./expiring-store.ts";
+import { clearFailures, isBlocked, recordFailure } from "./login-limiter.ts";
+import { hashPassword, verifyPassword } from "./passwords.ts";
+import { isProduction, readSession, startSession, unauthorized } from "./session.ts";
 
 interface InMemoryCustomer {
   customerId: string;
@@ -17,8 +26,8 @@ interface InMemoryCustomer {
 }
 
 const useDb = Boolean(process.env.DATABASE_URL);
-const customerOtpStore = new Map<string, string>();
-const resetTokenStore = new Map<string, string>();
+const customerOtpStore = new ExpiringStore(5 * 60_000);
+const resetTokenStore = new ExpiringStore(15 * 60_000);
 const inMemoryCustomers = new Map<string, InMemoryCustomer>();
 
 function normalizePhone(raw: unknown): string | null {
@@ -37,22 +46,6 @@ function normalizePhone(raw: unknown): string | null {
   return local;
 }
 
-function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString("hex");
-  const derived = scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
-}
-
-function verifyPassword(password: string, storedHash: string | null): boolean {
-  if (!storedHash || !storedHash.includes(":")) return false;
-  const [salt, keyHex] = storedHash.split(":");
-  if (!salt || !keyHex) return false;
-  const derived = scryptSync(password, salt, 64);
-  const storedBuf = Buffer.from(keyHex, "hex");
-  if (derived.length !== storedBuf.length) return false;
-  return timingSafeEqual(derived, storedBuf);
-}
-
 async function findCustomerByPhone(phone: string) {
   if (useDb) {
     const row = await prisma.customer.findUnique({
@@ -65,6 +58,7 @@ async function findCustomerByPhone(phone: string) {
       phone: row.phone,
       name: row.name,
       passwordHash: row.passwordHash,
+      isActive: row.isActive,
       address: row.addresses[0]
         ? {
             governorate: row.addresses[0].governorate as GazaGovernorate,
@@ -78,9 +72,17 @@ async function findCustomerByPhone(phone: string) {
   return inMemoryCustomers.get(phone) ?? null;
 }
 
-export const customerAuthRouter = Router();
+const requireCustomer: RequestHandler = (req, res, next) => {
+  if (!readSession(req, "customer")) {
+    unauthorized(res);
+    return;
+  }
+  next();
+};
 
-customerAuthRouter.post("/check-phone", async (req, res) => {
+export const customerAuthRouter = catchAsyncErrors(Router());
+
+customerAuthRouter.post("/check-phone", rateLimit(60, 60_000), validate(customerSchemas.checkPhone), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   if (!phone) {
     res.status(400).json({
@@ -104,13 +106,33 @@ customerAuthRouter.post("/check-phone", async (req, res) => {
   });
 });
 
-customerAuthRouter.post("/send-otp", (req, res) => {
+customerAuthRouter.post("/send-otp", rateLimit(5, 15 * 60_000, (req) => String(req.body?.phone)), validate(customerSchemas.sendOtp), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   if (!phone) {
     res.status(400).json({
       ok: false,
       error: "InvalidPhone",
       messageAr: "يرجى إدخال رقم هاتف صحيح مبدوءاً بـ 05",
+    });
+    return;
+  }
+  const sms = smsSender();
+  if (sms) {
+    const code = String(randomInt(1000, 10_000));
+    if (!(await sms.send(phone, `رمز التحقق الخاص بك في بتكه: ${code}`))) {
+      res.status(502).json({ ok: false, error: "SmsFailed", messageAr: "تعذر إرسال الرسالة، حاول مجدداً" });
+      return;
+    }
+    customerOtpStore.set(phone, code);
+    res.json({ ok: true, phone, messageAr: "تم إرسال رمز التحقق (OTP) عبر SMS إلى رقم هاتفك" });
+    return;
+  }
+  // Without an SMS provider the fixed demo code must never protect real accounts (AC 7.7).
+  if (isProduction() && process.env.ALLOW_DEMO_OTP !== "true") {
+    res.status(503).json({
+      ok: false,
+      error: "OtpUnavailable",
+      messageAr: "خدمة رمز التحقق غير مفعلة حالياً",
     });
     return;
   }
@@ -124,7 +146,7 @@ customerAuthRouter.post("/send-otp", (req, res) => {
   });
 });
 
-customerAuthRouter.post("/verify-otp", async (req, res) => {
+customerAuthRouter.post("/verify-otp", validate(customerSchemas.verifyOtp), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   const otp = String(req.body?.otp ?? "").trim();
   if (!phone) {
@@ -136,8 +158,13 @@ customerAuthRouter.post("/verify-otp", async (req, res) => {
     return;
   }
 
+  if (isBlocked(`otp:${phone}`)) {
+    res.status(429).json({ ok: false, messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة" });
+    return;
+  }
   const expected = customerOtpStore.get(phone);
   if (!expected || otp !== expected) {
+    recordFailure(`otp:${phone}`);
     res.status(400).json({
       ok: false,
       error: "InvalidOtp",
@@ -152,6 +179,9 @@ customerAuthRouter.post("/verify-otp", async (req, res) => {
 
   const existing = await findCustomerByPhone(phone);
   const profileComplete = Boolean(existing?.name && existing?.passwordHash);
+  if (profileComplete && existing) {
+    startSession(res, "customer", existing.customerId);
+  }
 
   res.json({
     ok: true,
@@ -170,7 +200,7 @@ customerAuthRouter.post("/verify-otp", async (req, res) => {
   });
 });
 
-customerAuthRouter.post("/complete-profile", async (req, res) => {
+customerAuthRouter.post("/complete-profile", validate(customerSchemas.completeProfile), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   const name = String(req.body?.name ?? "").trim();
   const password = String(req.body?.password ?? "");
@@ -204,6 +234,15 @@ customerAuthRouter.post("/complete-profile", async (req, res) => {
     return;
   }
 
+  const resetToken = String(req.body?.resetToken ?? "");
+  if (!resetToken || resetTokenStore.get(phone) !== resetToken) {
+    res.status(401).json({
+      ok: false,
+      field: "general",
+      messageAr: "انتهت صلاحية التحقق، يرجى طلب رمز OTP جديد",
+    });
+    return;
+  }
   const passwordHash = hashPassword(password);
   resetTokenStore.delete(phone);
 
@@ -229,6 +268,7 @@ customerAuthRouter.post("/complete-profile", async (req, res) => {
         isDefault: true,
       },
     });
+    startSession(res, "customer", customer.id);
     res.json({
       ok: true,
       role: "customer",
@@ -251,6 +291,7 @@ customerAuthRouter.post("/complete-profile", async (req, res) => {
   };
   inMemoryCustomers.set(phone, record);
 
+  startSession(res, "customer", record.customerId);
   res.json({
     ok: true,
     role: "customer",
@@ -263,7 +304,7 @@ customerAuthRouter.post("/complete-profile", async (req, res) => {
   });
 });
 
-customerAuthRouter.post("/login-password", async (req, res) => {
+customerAuthRouter.post("/login-password", validate(customerSchemas.loginPassword), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   const password = String(req.body?.password ?? "");
   if (!phone) {
@@ -275,8 +316,15 @@ customerAuthRouter.post("/login-password", async (req, res) => {
     return;
   }
 
+  const limitKey = `customer:${phone}:${req.ip}`;
+  if (isBlocked(limitKey)) {
+    res.status(429).json({ ok: false, messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة" });
+    return;
+  }
   const customer = await findCustomerByPhone(phone);
-  if (!customer || !verifyPassword(password, customer.passwordHash)) {
+  const inactive = customer !== null && "isActive" in customer && !customer.isActive;
+  if (!customer || inactive || !verifyPassword(password, customer.passwordHash)) {
+    recordFailure(limitKey);
     res.status(401).json({
       ok: false,
       error: "InvalidCredentials",
@@ -285,6 +333,8 @@ customerAuthRouter.post("/login-password", async (req, res) => {
     return;
   }
 
+  clearFailures(limitKey);
+  startSession(res, "customer", customer.customerId);
   res.json({
     ok: true,
     role: "customer",
@@ -297,7 +347,7 @@ customerAuthRouter.post("/login-password", async (req, res) => {
   });
 });
 
-customerAuthRouter.post("/reset-password", async (req, res) => {
+customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPassword), async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   const resetToken = String(req.body?.resetToken ?? "");
   const newPassword = String(req.body?.newPassword ?? "");
@@ -326,6 +376,7 @@ customerAuthRouter.post("/reset-password", async (req, res) => {
       update: { passwordHash },
       create: { phone, name: "عميل بتكه", passwordHash },
     });
+    startSession(res, "customer", customer.id);
     res.json({
       ok: true,
       role: "customer",
@@ -344,6 +395,7 @@ customerAuthRouter.post("/reset-password", async (req, res) => {
     return;
   }
   existing.passwordHash = passwordHash;
+  startSession(res, "customer", existing.customerId);
   res.json({
     ok: true,
     role: "customer",
@@ -356,8 +408,30 @@ customerAuthRouter.post("/reset-password", async (req, res) => {
   });
 });
 
-customerAuthRouter.put("/profile", async (req, res) => {
-  const phone = normalizePhone(req.body?.phone);
+async function sessionPhone(customerId: string): Promise<string | null> {
+  if (useDb) {
+    const row = await prisma.customer.findUnique({ where: { id: customerId } });
+    return row?.isActive ? row.phone : null;
+  }
+  return [...inMemoryCustomers.values()].find((c) => c.customerId === customerId)?.phone ?? null;
+}
+
+customerAuthRouter.get("/session", validate(), async (req, res) => {
+  const session = readSession(req, "customer");
+  if (!session || !(await sessionPhone(session.sub))) {
+    unauthorized(res);
+    return;
+  }
+  res.json({ ok: true });
+});
+
+customerAuthRouter.put("/profile", requireCustomer, validate(customerSchemas.profile), async (req, res) => {
+  const session = readSession(req, "customer");
+  const phone = session ? await sessionPhone(session.sub) : null;
+  if (!phone) {
+    unauthorized(res);
+    return;
+  }
   const name = String(req.body?.name ?? "").trim();
   const governorate = String(req.body?.governorate ?? "GAZA") as GazaGovernorate;
   const area = String(req.body?.area ?? "").trim();
@@ -365,10 +439,6 @@ customerAuthRouter.put("/profile", async (req, res) => {
   const city = String(req.body?.city ?? (governorate === "GAZA" ? "غزة" : governorate)).trim();
   const newPassword = String(req.body?.newPassword ?? "").trim();
 
-  if (!phone) {
-    res.status(400).json({ ok: false, messageAr: "رقم الهاتف غير صحيح" });
-    return;
-  }
   if (name.length < 2) {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال الاسم الكامل" });
     return;
@@ -437,10 +507,11 @@ customerAuthRouter.put("/profile", async (req, res) => {
   res.status(404).json({ ok: false, messageAr: "الحساب غير موجود" });
 });
 
-customerAuthRouter.post("/deactivate", async (req, res) => {
-  const phone = normalizePhone(req.body?.phone);
+customerAuthRouter.post("/deactivate", requireCustomer, validate(customerSchemas.deactivate), async (req, res) => {
+  const session = readSession(req, "customer");
+  const phone = session ? await sessionPhone(session.sub) : null;
   if (!phone) {
-    res.status(400).json({ ok: false, messageAr: "رقم الهاتف غير صحيح" });
+    unauthorized(res);
     return;
   }
   if (useDb) {

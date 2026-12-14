@@ -1,4 +1,6 @@
-import type { Address, B2COrder, GazaGovernorate } from "./types.ts";
+import { randomInt, randomUUID } from "node:crypto";
+import type { Address, B2COrder, GazaGovernorate, ServiceType } from "./types.ts";
+import { resolveZoneFee } from "../modules/pricing/zone-fee.ts";
 import type { B2BOrder, MerchantAgreement } from "../modules/merchants/types.ts";
 import type {
   CourierAccount,
@@ -10,10 +12,12 @@ import type { AuditLogEntry } from "../modules/iam/rbac-audit.ts";
 import type { Complaint } from "../modules/support/complaints-and-notify.ts";
 import { evaluateIntakeState } from "../modules/operations/intake-window.ts";
 
-let seq = 10260;
-export const nextId = (prefix: string) => `${prefix}_${Date.now()}_${++seq}`;
+export const nextId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, "")}`;
+
+// No 0/O or 1/I so a number can be read aloud.
+const TRACKING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const nextTracking = () =>
-  `BTK-${String(Date.now()).slice(-6)}-${++seq}`;
+  `BTK-${Array.from({ length: 8 }, () => TRACKING_ALPHABET[randomInt(TRACKING_ALPHABET.length)]).join("")}`;
 
 const now = new Date("2026-11-30T10:00:00Z");
 
@@ -248,15 +252,54 @@ export const merchantChats: Array<{ id: string; sender: "MERCHANT" | "ADMIN"; te
 ];
 export const ratings: Array<{ orderId: string; stars: number; comment: string; at: Date }> = [];
 
+const defaultZones: ReadonlyArray<readonly [string, GazaGovernorate]> = [
+  ["الرمال", "GAZA"],
+  ["تل الهوا", "GAZA"],
+  ["الشيخ رضوان", "GAZA"],
+  ["شمال غزة — جباليا", "NORTH_GAZA"],
+  ["الوسطى — دير البلح", "MIDDLE_AREA"],
+  ["خانيونس — البلد", "KHAN_YUNIS"],
+  ["رفح — وسط البلد", "RAFAH"],
+];
+
+/** In-memory zones and pair prices used when no database is configured. */
+export const serviceZones: Array<{
+  id: string;
+  name: string;
+  governorate: GazaGovernorate;
+  isActive: boolean;
+  deliveryFee: number | null;
+}> = defaultZones.map(([name, governorate], index) => ({
+  id: `z${index + 1}`,
+  name,
+  governorate,
+  isActive: true,
+  deliveryFee: null,
+}));
+
+export const zonePairRules: Array<{
+  id: string;
+  fromZone: string;
+  toZone: string;
+  fixedFee: number;
+  expressFee: number | null;
+}> = [];
+
 export const sharedPorts = {
   operations: {
     async isAcceptingOrders() {
       return evaluateIntakeState(operationsState);
     },
   },
+  // Prices come from zones (Story 11); distance never changes the fee.
   distanceMatrix: {
-    async getDistanceKm(from: Address, to: Address) {
-      return from.governorate === to.governorate ? 5 : 14;
+    async getDistanceKm() {
+      return 0;
+    },
+  },
+  zonePricing: {
+    async findFixedFee(from: string, to: string, serviceType: ServiceType) {
+      return resolveZoneFee(serviceZones, zonePairRules, from, to, serviceType);
     },
   },
   pricingRules: {

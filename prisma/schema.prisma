@@ -113,6 +113,8 @@ model SavedAddress {
   neighborhood String
   details      String
   isDefault    Boolean         @default(false)
+
+  @@index([customerId])
 }
 
 model Merchant {
@@ -194,6 +196,11 @@ model Order {
   refunds         RefundRequest[]
   complaints      Complaint[]
   createdAt       DateTime        @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([merchantId, createdAt])
+  @@index([courierId, createdAt])
+  @@index([createdAt])
 }
 
 model OrderTimelineEvent {
@@ -203,6 +210,8 @@ model OrderTimelineEvent {
   status     OrderStatus
   note       String?
   occurredAt DateTime    @default(now())
+
+  @@index([orderId, occurredAt])
 }
 
 model PaymentTransaction {
@@ -215,6 +224,16 @@ model PaymentTransaction {
   method        ElectronicPaymentMethod
   receiptUrl    String?
   paidAt        DateTime                @default(now())
+  status        PaymentStatus           @default(PENDING_REVIEW)
+  reviewedAt    DateTime?
+  reviewedBy    String?
+  reviewNote    String?
+}
+
+enum PaymentStatus {
+  PENDING_REVIEW
+  CONFIRMED
+  REJECTED
 }
 
 model RefundRequest {
@@ -226,6 +245,8 @@ model RefundRequest {
   status    String   @default("PENDING_REVIEW")
   adminNote String?
   createdAt DateTime @default(now())
+
+  @@index([orderId])
 }
 
 model IdempotencyKey {
@@ -264,6 +285,9 @@ model Complaint {
   status     ComplaintStatus  @default(NEW)
   replies    ComplaintReply[]
   createdAt  DateTime         @default(now())
+
+  @@index([customerId])
+  @@index([createdAt])
 }
 
 model ComplaintReply {
@@ -273,6 +297,8 @@ model ComplaintReply {
   authorRole  String
   message     String
   createdAt   DateTime  @default(now())
+
+  @@index([complaintId])
 }
 
 model StaffUser {
@@ -295,6 +321,8 @@ model AuditLog {
   beforeState    Json?
   afterState     Json
   occurredAt     DateTime @default(now())
+
+  @@index([occurredAt])
 }
 
 model AdBanner {
@@ -313,6 +341,7 @@ model ServiceZone {
   name        String          @unique
   governorate GazaGovernorate @default(GAZA)
   isActive    Boolean         @default(true)
+  deliveryFee Float?
   createdAt   DateTime        @default(now())
 }
 

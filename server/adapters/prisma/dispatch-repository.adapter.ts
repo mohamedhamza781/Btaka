@@ -11,6 +11,7 @@ import type {
   MaintenanceReport,
 } from "../../modules/dispatch/types.ts";
 import type { Address } from "../../shared/types.ts";
+import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -225,20 +226,21 @@ export class PrismaDispatchRepository
   }
 
   async acceptOrder(courierId: string, orderId: string) {
-    const order = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!order || (order.courierId && order.courierId !== courierId)) {
+    // Conditional update: two couriers cannot both win the same order.
+    const { count } = await prisma.order.updateMany({
+      where: {
+        id: orderId,
+        opsStatus: "APPROVED",
+        status: { in: ALLOWED_FROM.courierAccept },
+        OR: [{ courierId: null }, { courierId }],
+      },
+      data: { courierId, status: "COURIER_ASSIGNED", courierAccept: "ACCEPTED" },
+    });
+    if (count === 0) {
       return { ok: false as const, messageAr: "الطلب غير متاح أو تم قبوله من مندوب آخر" };
     }
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        courierId,
-        status: "COURIER_ASSIGNED",
-        courierAccept: "ACCEPTED",
-        timeline: {
-          create: { status: "COURIER_ASSIGNED", note: "Accepted by courier" },
-        },
-      },
+    await prisma.orderTimelineEvent.create({
+      data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted by courier" },
     });
     return { ok: true as const };
   }
@@ -252,6 +254,9 @@ export class PrismaDispatchRepository
     const order = await prisma.order.findUnique({ where: { id: orderId } });
     if (!order || order.courierId !== courierId) {
       return { ok: false as const, messageAr: "الطلب غير مسند لهذا السائق" };
+    }
+    if (!canAct("courierRespond", order.status)) {
+      return { ok: false as const, messageAr: "لا يمكن الرد على الطلب في حالته الحالية" };
     }
     if (decision === "ACCEPTED") {
       await prisma.order.update({
@@ -298,6 +303,9 @@ export class PrismaDispatchRepository
     const order = await prisma.order.findUnique({ where: { id: orderId } });
     if (!order || order.courierId !== courierId) {
       return { ok: false as const, messageAr: "الطلب غير مسند لهذا المندوب" };
+    }
+    if (!canAct("courierFail", order.status)) {
+      return { ok: false as const, messageAr: "لا يمكن تسجيل تعذر التسليم لهذا الطلب" };
     }
     await prisma.order.update({
       where: { id: orderId },

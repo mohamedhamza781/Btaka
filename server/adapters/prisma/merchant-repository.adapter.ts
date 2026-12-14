@@ -5,6 +5,7 @@ import type {
 } from "../../modules/merchants/ports.ts";
 import type { B2BOrder, MerchantAgreement } from "../../modules/merchants/types.ts";
 import type { Address } from "../../shared/types.ts";
+import { presentReceiptUrl } from "../cloudflare/images.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -120,8 +121,9 @@ export class PrismaMerchantRepository
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: row.payment.receiptUrl ?? null,
+            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
+            status: row.payment.status,
           }
         : null,
       createdAt: row.createdAt,
@@ -163,8 +165,9 @@ export class PrismaMerchantRepository
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: row.payment.receiptUrl ?? null,
+            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
+            status: row.payment.status,
           }
         : null,
       createdAt: row.createdAt,

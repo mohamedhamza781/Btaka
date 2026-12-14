@@ -38,7 +38,6 @@ import {
   ContentCopy as CopyIcon,
   DescriptionOutlined as DocIcon,
   EditOutlined as EditIcon,
-  KeyboardArrowDown as DownIcon,
   Logout as LogoutIcon,
   MoreHoriz as MoreIcon,
   SettingsOutlined as SettingsIcon,
@@ -48,7 +47,6 @@ import {
   LineBellIcon as BellIcon,
   LineHomeIcon as HomeIcon,
   LineLocationIcon as LocationIcon,
-  LineMoreIcon as GridIcon,
   LineOrdersIcon as OrdersIcon,
   LineParcelIcon as ParcelIcon,
   LineSearchIcon as SearchIcon,
@@ -232,7 +230,7 @@ export function CustomerView({
 
   const [orderFilter, setOrderFilter] = useState("الكل");
   const [trackNumber, setTrackNumber] = useState("");
-  const [trackPhone, setTrackPhone] = useState(customer?.phone || "");
+  const [trackPhone] = useState(customer?.phone || "");
   const [tracked, setTracked] = useState<TrackedOrder | null>(null);
   const [recentOrders, setRecentOrders] = useState<
     Array<{

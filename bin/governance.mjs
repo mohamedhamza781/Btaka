@@ -31,7 +31,6 @@ import {
   approveSpec,
   rebaselineSpec,
   deprecateStory,
-  lockCriteria,
   resolveStrictEnforcement,
 } from "../scripts/state-guardian.mjs";
 import { loadPolicy, evaluateGate, GateStatus } from "../scripts/policy-engine.mjs";
@@ -702,15 +701,6 @@ Options:
    --help, -h     Show this help guide
    --version, -v  Print Governance engine version
 `);
-}
-
-function runNpmScript(scriptName) {
-  const result = spawnSync("npm", ["run", scriptName], {
-    cwd: rootDir,
-    stdio: "inherit",
-    shell: true,
-  });
-  process.exit(result.status ?? 0);
 }
 
 function runScript(scriptRelativePath, extraArgs = []) {

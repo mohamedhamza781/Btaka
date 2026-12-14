@@ -233,6 +233,7 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
         return;
       }
 
+      setResetToken(String(data.resetToken ?? ""));
       setProfileErrors({});
       setStep("complete_profile");
     } catch {
@@ -298,6 +299,7 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: normalizedPhone,
+          resetToken,
           name: fullName.trim(),
           password: profilePassword,
           governorate,

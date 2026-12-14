@@ -7,6 +7,10 @@ import type {
   Complaint,
   ComplaintRepository,
 } from "../../modules/support/complaints-and-notify.ts";
+import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
+import { paymentBlocksDispatch, type PaymentDecision } from "../../modules/payments/review.ts";
+import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
+import { presentReceiptUrl } from "../cloudflare/images.ts";
 import { prisma } from "./client.ts";
 
 /**
@@ -138,6 +142,9 @@ export class PrismaAdminSupportRepository
   }
 
   async getOperationsConfig() {
+    // Read first: a write on every request would serialize all traffic on one row.
+    const existing = await prisma.operationsConfig.findUnique({ where: { id: "singleton" } });
+    if (existing) return existing;
     return prisma.operationsConfig.upsert({
       where: { id: "singleton" },
       update: {},
@@ -206,79 +213,126 @@ export class PrismaAdminSupportRepository
     });
   }
 
-  async assignCourier(
-    orderId: string,
-    courierId: string,
-    driverFee?: number,
-  ): Promise<void> {
+  async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { payment: true },
+    });
+    return paymentBlocksDispatch(order?.payment);
+  }
+
+  /** Decides a pending transfer once; a rejected transfer cancels the order. */
+  async reviewPayment(input: {
+    orderId: string;
+    decision: PaymentDecision;
+    reviewerId: string;
+    note?: string;
+  }): Promise<boolean> {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const { count } = await tx.paymentTransaction.updateMany({
+        where: { orderId: input.orderId, status: "PENDING_REVIEW" },
+        data: {
+          status: input.decision,
+          reviewedAt: new Date(),
+          reviewedBy: input.reviewerId,
+          reviewNote: input.note ?? null,
+        },
+      });
+      if (count === 0) return false;
+      if (input.decision === "REJECTED") {
+        const message = input.note || "لم يتم تأكيد إشعار التحويل";
+        await tx.order.updateMany({
+          where: { id: input.orderId, status: { in: ALLOWED_FROM.opsReject } },
+          data: {
+            status: "CANCELLED",
+            opsStatus: "REJECTED",
+            opsNote: message,
+            failureReason: message,
+          },
+        });
+      }
+      const order = await tx.order.findUnique({ where: { id: input.orderId } });
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId: input.orderId,
+          status: order?.status ?? "CANCELLED",
+          note:
+            input.decision === "CONFIRMED"
+              ? "تم تأكيد استلام الدفع"
+              : `تم رفض إشعار الدفع${input.note ? `: ${input.note}` : ""}`,
+        },
+      });
+      return true;
+    });
+  }
+
+  async isAssignable(orderId: string, courierId: string): Promise<boolean> {
+    const [order, courier] = await Promise.all([
+      prisma.order.findUnique({ where: { id: orderId } }),
+      prisma.courier.findUnique({ where: { id: courierId } }),
+    ]);
+    return Boolean(
+      order && courier?.isActive && order.opsStatus !== "REJECTED" && canAct("assign", order.status),
+    );
+  }
+
+  async assignCourier(orderId: string, courierId: string, driverFee?: number): Promise<boolean> {
     const courier = await prisma.courier.findUnique({ where: { id: courierId } });
-    if (!courier) return;
-    await prisma.order.updateMany({
-      where: { id: orderId },
-      data: {
-        courierId: courier.id,
-        status: "COURIER_ASSIGNED",
-        opsStatus: "APPROVED",
-        courierAccept: "PENDING",
-        ...(typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0
-          ? { driverFee }
-          : {}),
-      },
-    });
-    const orderExists = await prisma.order.findUnique({
-      where: { id: orderId },
-      select: { id: true },
-    });
-    if (orderExists) {
-      await prisma.orderTimelineEvent.create({
+    if (!courier?.isActive) return false;
+    if (await this.hasUnconfirmedPayment(orderId)) return false;
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: { in: ALLOWED_FROM.assign },
+          opsStatus: { not: "REJECTED" },
+        },
+        data: {
+          courierId: courier.id,
+          status: "COURIER_ASSIGNED",
+          opsStatus: "APPROVED",
+          courierAccept: "PENDING",
+          ...(typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0
+            ? { driverFee }
+            : {}),
+        },
+      });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({
         data: {
           orderId,
           status: "COURIER_ASSIGNED",
           note: `Assigned to ${courier.name} — awaiting driver acceptance`,
         },
       });
-    }
+      return true;
+    });
   }
 
   async setOpsDecision(
     orderId: string,
     decision: "APPROVED" | "REJECTED",
     note?: string,
-  ) {
-    const row = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!row) return;
-    if (decision === "APPROVED") {
-      await prisma.order.update({
-        where: { id: orderId },
-        data: {
-          opsStatus: "APPROVED",
-          opsNote: note ?? "تمت الموافقة على الطلب من العمليات",
-          timeline: {
-            create: {
-              status: row.status,
-              note: note ?? "Ops approved parcel order",
-            },
-          },
+  ): Promise<boolean> {
+    const approved = decision === "APPROVED";
+    const message = note?.trim() || (approved ? "تمت الموافقة على الطلب من العمليات" : "تم رفض الطلب من العمليات");
+    if (approved && (await this.hasUnconfirmedPayment(orderId))) return false;
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: { in: approved ? ALLOWED_FROM.opsApprove : ALLOWED_FROM.opsReject },
         },
+        data: approved
+          ? { opsStatus: "APPROVED", opsNote: message }
+          : { opsStatus: "REJECTED", opsNote: message, status: "CANCELLED", failureReason: message },
       });
-      return;
-    }
-
-    const rejectMsg = note?.trim() || "تم رفض الطلب من العمليات";
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        opsStatus: "REJECTED",
-        opsNote: rejectMsg,
-        status: "CANCELLED",
-        failureReason: rejectMsg,
-        timeline: {
-          create: {
-            status: "CANCELLED",
-            note: rejectMsg,
-          },
-        },
-      },
+      if (count === 0) return false;
+      const row = await tx.order.findUnique({ where: { id: orderId } });
+      await tx.orderTimelineEvent.create({
+        data: { orderId, status: row?.status ?? "CANCELLED", note: message },
+      });
+      return true;
     });
   }
 
@@ -363,6 +417,7 @@ export class PrismaAdminSupportRepository
   }
 
   async upsertStaffUser(input: {
+    passwordHash: string;
     email: string;
     roleName: string;
     permissions: string[];
@@ -373,6 +428,7 @@ export class PrismaAdminSupportRepository
     const s = await prisma.staffUser.upsert({
       where: { email: input.email.trim().toLowerCase() },
       update: {
+        passwordHash: input.passwordHash,
         roleName: input.roleName,
         permissions: input.permissions,
         ...(typeof input.isActive === "boolean" ? { isActive: input.isActive } : {}),
@@ -381,7 +437,7 @@ export class PrismaAdminSupportRepository
       },
       create: {
         email: input.email.trim().toLowerCase(),
-        passwordHash: "hashed_placeholder",
+        passwordHash: input.passwordHash,
         roleName: input.roleName,
         permissions: input.permissions,
         isActive: input.isActive ?? true,
@@ -434,6 +490,7 @@ export class PrismaAdminSupportRepository
   }
 
   async createCourier(input: {
+    passwordHash: string;
     name: string;
     phone: string;
     zone: string;
@@ -446,7 +503,7 @@ export class PrismaAdminSupportRepository
       data: {
         name: input.name,
         phone: input.phone,
-        passwordHash: "hashed_placeholder",
+        passwordHash: input.passwordHash,
         zone: input.zone,
         vehicleType: input.vehicleType,
         maxWeightKg: input.maxWeightKg,
@@ -473,6 +530,7 @@ export class PrismaAdminSupportRepository
   }
 
   async createMerchant(input: {
+    passwordHash: string;
     name: string;
     email: string;
     baseFee: number;
@@ -483,7 +541,7 @@ export class PrismaAdminSupportRepository
       data: {
         name: input.name,
         email: input.email.trim().toLowerCase(),
-        passwordHash: "hashed_placeholder",
+        passwordHash: input.passwordHash,
         isActive: true,
         agreement: {
           create: {
@@ -524,42 +582,52 @@ export class PrismaAdminSupportRepository
     });
   }
 
-  async resolveOrderIssue(orderId: string, updatedDetails: string, retryOrder: boolean) {
-    const row = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!row) return;
-    const prevAddr = (row.recipientAddress as Record<string, unknown>) ?? {};
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        recipientAddress: { ...prevAddr, details: updatedDetails } as Prisma.InputJsonValue,
-        ...(retryOrder ? { status: "AWAITING_COURIER_ASSIGNMENT", failureReason: null } : {}),
-        timeline: {
-          create: {
-            status: retryOrder ? "AWAITING_COURIER_ASSIGNMENT" : row.status,
-            note: `Ops updated address/note: ${updatedDetails}`,
-          },
+  async resolveOrderIssue(
+    orderId: string,
+    updatedDetails: string,
+    retryOrder: boolean,
+  ): Promise<boolean> {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const row = await tx.order.findUnique({ where: { id: orderId } });
+      if (!row) return false;
+      const prevAddr = (row.recipientAddress as Record<string, unknown>) ?? {};
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: { in: ALLOWED_FROM.resolveIssue } },
+        data: {
+          recipientAddress: { ...prevAddr, details: updatedDetails } as Prisma.InputJsonValue,
+          ...(retryOrder ? { status: "AWAITING_COURIER_ASSIGNMENT", failureReason: null } : {}),
         },
-      },
+      });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: retryOrder ? "AWAITING_COURIER_ASSIGNMENT" : row.status,
+          note: `Ops updated address/note: ${updatedDetails}`,
+        },
+      });
+      return true;
     });
   }
 
-  async markReturnedToSender(orderId: string) {
-    const row = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!row) return;
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        status: "CANCELLED",
-        failureReason: row.failureReason
-          ? `${row.failureReason} — تمت الإعادة للمُرسِل`
-          : "تمت الإعادة للمُرسِل",
-        timeline: {
-          create: {
-            status: "CANCELLED",
-            note: "Returned to sender/merchant by Ops",
-          },
+  async markReturnedToSender(orderId: string): Promise<boolean> {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const row = await tx.order.findUnique({ where: { id: orderId } });
+      if (!row) return false;
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: { in: ALLOWED_FROM.returnToSender } },
+        data: {
+          status: "CANCELLED",
+          failureReason: row.failureReason
+            ? `${row.failureReason} — تمت الإعادة للمُرسِل`
+            : "تمت الإعادة للمُرسِل",
         },
-      },
+      });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({
+        data: { orderId, status: "CANCELLED", note: "Returned to sender/merchant by Ops" },
+      });
+      return true;
     });
   }
 
@@ -585,17 +653,23 @@ export class PrismaAdminSupportRepository
   async createServiceZone(input: {
     name: string;
     governorate: "NORTH_GAZA" | "GAZA" | "MIDDLE_AREA" | "KHAN_YUNIS" | "RAFAH";
+    deliveryFee?: number | null;
   }) {
     return prisma.serviceZone.create({
-      data: { name: input.name, governorate: input.governorate, isActive: true },
+      data: {
+        name: input.name,
+        governorate: input.governorate,
+        deliveryFee: input.deliveryFee ?? null,
+        isActive: true,
+      },
     });
   }
 
-  async toggleServiceZone(zoneId: string, isActive: boolean) {
-    return prisma.serviceZone.update({
-      where: { id: zoneId },
-      data: { isActive },
-    });
+  async updateServiceZone(
+    zoneId: string,
+    patch: { isActive?: boolean; deliveryFee?: number | null },
+  ) {
+    return prisma.serviceZone.update({ where: { id: zoneId }, data: patch });
   }
 
   async deleteServiceZone(zoneId: string) {
@@ -644,20 +718,19 @@ export class PrismaAdminSupportRepository
     serviceType: "STANDARD" | "EXPRESS",
   ): Promise<number | null> {
     if (!fromZone || !toZone) return null;
-    const rule = await prisma.zonePricingRule.findFirst({
-      where: {
-        isActive: true,
-        OR: [
-          { fromZone, toZone },
-          { fromZone: toZone, toZone: fromZone },
-        ],
-      },
-    });
-    if (!rule) return null;
-    if (serviceType === "EXPRESS" && rule.expressFee != null) {
-      return rule.expressFee;
-    }
-    return serviceType === "EXPRESS" ? Math.round(rule.fixedFee * 1.5) : rule.fixedFee;
+    const [zones, rules] = await Promise.all([
+      prisma.serviceZone.findMany({ where: { name: { in: [fromZone, toZone] } } }),
+      prisma.zonePricingRule.findMany({
+        where: {
+          isActive: true,
+          OR: [
+            { fromZone, toZone },
+            { fromZone: toZone, toZone: fromZone },
+          ],
+        },
+      }),
+    ]);
+    return resolveZoneFee(zones, rules, fromZone, toZone, serviceType);
   }
 
   async getOverview() {
@@ -836,7 +909,8 @@ export class PrismaAdminSupportRepository
                 amount: row.payment.amount,
                 currency: row.payment.currency,
                 method: row.payment.method,
-                receiptUrl: row.payment.receiptUrl ?? null,
+                receiptUrl: presentReceiptUrl(row.payment.receiptUrl ?? null),
+                status: row.payment.status,
                 paidAt: row.payment.paidAt,
               }
             : null,

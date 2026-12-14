@@ -1,0 +1,43 @@
+/**
+ * Which order states each privileged action may start from. Delivered and
+ * cancelled orders are terminal for every action.
+ */
+export type GuardedStatus =
+  | "CREATED"
+  | "AWAITING_COURIER_ASSIGNMENT"
+  | "COURIER_ASSIGNED"
+  | "PARCEL_PICKED_UP"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "DELIVERY_FAILED"
+  | "CANCELLED";
+
+const BEFORE_PICKUP: GuardedStatus[] = [
+  "CREATED",
+  "AWAITING_COURIER_ASSIGNMENT",
+  "COURIER_ASSIGNED",
+];
+
+const OPEN: GuardedStatus[] = [
+  ...BEFORE_PICKUP,
+  "PARCEL_PICKED_UP",
+  "OUT_FOR_DELIVERY",
+  "DELIVERY_FAILED",
+];
+
+export const ALLOWED_FROM = {
+  courierAccept: BEFORE_PICKUP,
+  courierRespond: ["COURIER_ASSIGNED"],
+  courierFail: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"],
+  assign: OPEN,
+  opsApprove: BEFORE_PICKUP,
+  opsReject: BEFORE_PICKUP,
+  resolveIssue: OPEN,
+  returnToSender: OPEN,
+} satisfies Record<string, GuardedStatus[]>;
+
+export type GuardedAction = keyof typeof ALLOWED_FROM;
+
+export function canAct(action: GuardedAction, status: string): boolean {
+  return (ALLOWED_FROM[action] as string[]).includes(status);
+}

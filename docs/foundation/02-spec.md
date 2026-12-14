@@ -126,3 +126,97 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 | 6.1 | Customer or merchant uploads a transfer receipt image (`data:image/...` or URL) when submitting an order | Order is persisted | `PaymentTransaction.receiptUrl` stores the receipt image and both Admin and Operations dashboards display the image with full-size preview for payment verification |
 | 6.2 | Admin or Operations configures a daily blackout window (`blackoutEnabled = true`, `blackoutStart`, `blackoutEnd` in `HH:mm` format, supporting both same-day and overnight ranges) | Current local time falls inside `[blackoutStart, blackoutEnd)` | `isAcceptingOrders()` returns `{ accepting: false }` with the configured pause message, and both B2C and B2B order creation endpoints + UIs block new orders |
 | 6.3 | Manual `acceptingOrders` is `true` and current local time is outside the blackout window (or `blackoutEnabled = false`) | Customer or merchant submits an order | Order intake is allowed normally |
+
+---
+
+### Story 7: Authentication and Access Control
+
+**As a** platform owner,
+**I want** every account to prove its identity and reach only its own data,
+**So that** the system can be exposed on the public internet.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 7.1 | A staff, merchant or courier account exists | Login is attempted | A session is issued only when the password matches the stored scrypt hash and the account is active; repeated failures are rate-limited |
+| 7.2 | A successful login | The server responds | The session is a signed, expiring, `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production) |
+| 7.3 | A request without a valid session for the required role | It targets admin, courier, merchant, customer-data or notification endpoints | It is rejected with `401` (order listing returns an empty list) and no state changes |
+| 7.4 | A signed-in staff member lacks the permission for an action | The action is attempted | It is rejected with `403`; staff cannot change their own permissions |
+| 7.5 | A signed-in merchant, courier or customer | The request names another account id | The session identity is used and the supplied id is ignored |
+| 7.6 | A customer password is being set | The caller has no verified OTP token for that phone | The request is rejected |
+| 7.7 | The server runs in production | Demo OTP delivery is not explicitly enabled | OTP issuance is refused |
+
+---
+
+### Story 8: Reliability and Order Integrity
+
+**As a** platform owner,  
+**I want** failures and illegal actions to be refused safely,  
+**So that** orders and payments stay consistent.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 8.1 | The database is unavailable | Any request needs it | The API answers `503` and keeps running; malformed JSON answers `400` without internal details |
+| 8.2 | A fixed fee exists between two areas | A B2C order is quoted and paid | Quote, charge, receipt and order carry the same fee |
+| 8.3 | A guest files a complaint | It is stored | It is filed under the guest phone and can never be filed under a registered account |
+| 8.4 | An order is delivered or cancelled, or not in the required state | Assignment, acceptance, rejection, failure, return or ops decision is attempted | It is refused with no write |
+| 8.5 | Configuration was saved earlier | A partial update arrives | Omitted settings keep their stored values |
+
+---
+
+### Story 9: Request Validation and HTTP Hardening
+
+**As a** platform owner,
+**I want** every request checked before it reaches business logic,
+**So that** malformed or hostile input cannot change data or exhaust the server.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 9.1 | Any API route | A request carries unknown properties, wrong types or malformed ids in body, query or params | It is rejected with `400 ValidationError` |
+| 9.2 | Any API response | It is sent | Security headers are present and the framework is not disclosed |
+| 9.3 | A route that does not carry images | The JSON body exceeds 100 kB | It is rejected with `413` |
+| 9.4 | An unauthenticated endpoint | One client repeats it beyond its limit | It is rejected with `429` |
+
+---
+
+### Story 10: Manual Transfer Payment Review
+
+**As an** operations staff member,
+**I want** to check the transfer notification image of an order and record it as paid,
+**So that** no parcel is dispatched before the money is verified.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 10.1 | A customer or merchant | Submits an order without an uploaded PNG, JPEG or WebP receipt image | It is rejected with `400 ReceiptRequired`; remote links are not accepted |
+| 10.2 | An order whose payment is pending review | Staff approve it or assign a courier | It is rejected with `409` until the payment is confirmed |
+| 10.3 | A pending payment | Staff reject it | The order is cancelled and the payment cannot be decided again |
+| 10.4 | A payment decision | It is made | Only staff with `dispatch:assign` may make it, and it is written to the audit log |
+
+---
+
+### Story 11: Zone Delivery Pricing
+
+**As an** administrator,
+**I want** to set a fixed delivery price per neighborhood from the dashboard,
+**So that** prices do not depend on a distance estimate.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 11.1 | A pickup and a delivery neighborhood | The fee is computed | The pair rule applies; otherwise the higher of the two zone fees; otherwise the base fee (B2C) or the merchant agreement (B2B) |
+| 11.2 | No zone fee is configured | A customer asks for a quote | The flat base fee applies whatever the governorates are |
+| 11.3 | Staff with `pricing:edit` | They change a zone fee | The next quote uses it |
+| 11.4 | An anonymous caller | Tries to change a zone fee | It is rejected with `401` |
+
+---
+
+### Story 12: External Provider Readiness
+
+**As a** platform owner,
+**I want** image storage and SMS to be switched on by configuration,
+**So that** the platform keeps working until those accounts exist.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 12.1 | Any Cloudflare variable is missing | A receipt is submitted | It stays in the database |
+| 12.2 | Cloudflare is configured | A receipt is submitted | It is uploaded as a private image and shown through a link that expires |
+| 12.3 | The upload fails | A receipt is submitted | The order keeps the receipt in the database |
+| 12.4 | No SMS provider adapter is configured | An OTP is requested | The demo behaviour of Story 7.7 applies |

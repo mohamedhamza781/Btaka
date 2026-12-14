@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogTitle,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import { ReceiptLongOutlined as ReceiptIcon, ZoomIn as ZoomInIcon } from "@mui/icons-material";
@@ -19,7 +20,14 @@ export interface OrderPaymentInfo {
   method: string;
   receiptUrl?: string | null;
   paidAt?: string;
+  status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED";
 }
+
+const PAYMENT_STATUS = {
+  PENDING_REVIEW: { label: "بانتظار تأكيد الدفع", color: "warning" },
+  CONFIRMED: { label: "مدفوع", color: "success" },
+  REJECTED: { label: "الدفع مرفوض", color: "error" },
+} as const;
 
 function translatePaymentMethod(method: string): string {
   if (method === "E_WALLET") return "محفظة إلكترونية";
@@ -60,7 +68,11 @@ export function PaymentReceiptBadge({
       color="primary"
       variant="outlined"
       icon={<ReceiptIcon fontSize="small" />}
-      label="عرض إشعار التحويل"
+      label={
+        payment.status
+          ? `${PAYMENT_STATUS[payment.status].label} · عرض الإشعار`
+          : "عرض إشعار التحويل"
+      }
       onClick={onInspect}
       sx={{ cursor: onInspect ? "pointer" : "default", fontWeight: 700 }}
     />
@@ -74,11 +86,39 @@ export function PaymentReceiptBadge({
 export function PaymentReceiptSection({
   payment,
   trackingNumber,
+  orderId,
+  onDecided,
 }: {
   payment?: OrderPaymentInfo | null;
   trackingNumber?: string;
+  orderId?: string;
+  /** Called after Operations confirms or rejects, with the server message. */
+  onDecided?: (message: string) => void;
 }) {
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function decide(decision: "CONFIRMED" | "REJECTED") {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/payment-decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, note: note.trim() || undefined }),
+      });
+      const data = await res.json();
+      if (data.ok) onDecided?.(data.messageAr);
+      else setError(data.messageAr ?? "تعذر تسجيل القرار");
+    } catch {
+      setError("تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
@@ -90,8 +130,16 @@ export function PaymentReceiptSection({
           {payment ? (
             <Chip
               size="small"
-              color={payment.receiptUrl ? "success" : "warning"}
-              label={payment.receiptUrl ? "مرفق صورة الإشعار" : "بدون صورة إشعار"}
+              color={
+                payment.status
+                  ? PAYMENT_STATUS[payment.status].color
+                  : payment.receiptUrl ? "success" : "warning"
+              }
+              label={
+                payment.status
+                  ? PAYMENT_STATUS[payment.status].label
+                  : payment.receiptUrl ? "مرفق صورة الإشعار" : "بدون صورة إشعار"
+              }
             />
           ) : (
             <Chip size="small" label="غير مدفوع إلكترونياً" />
@@ -143,6 +191,30 @@ export function PaymentReceiptSection({
               <Typography variant="caption" color="warning.main" fontWeight={700}>
                 لم يقم المرسل برفع صورة إشعار التحويل مع هذا الطلب.
               </Typography>
+            )}
+
+            {payment.status === "PENDING_REVIEW" && orderId && (
+              <Stack spacing={1} sx={{ pt: 1 }}>
+                <TextField
+                  size="small"
+                  label="ملاحظة (تظهر للزبون عند الرفض)"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <Stack direction="row" spacing={1}>
+                  <Button variant="contained" color="success" disabled={busy} onClick={() => void decide("CONFIRMED")}>
+                    تأكيد استلام الدفع
+                  </Button>
+                  <Button variant="outlined" color="error" disabled={busy} onClick={() => void decide("REJECTED")}>
+                    رفض وإلغاء الطلب
+                  </Button>
+                </Stack>
+                {error && (
+                  <Typography variant="caption" color="error">
+                    {error}
+                  </Typography>
+                )}
+              </Stack>
             )}
           </Stack>
         )}

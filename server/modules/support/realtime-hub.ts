@@ -35,6 +35,8 @@ export function listNotificationHistory(
 ): RealtimeNotificationEvent[] {
   return notificationHistory.filter((ev) => {
     if (ev.channel !== channel) return false;
+    // Customer events are private: only an exact owner match is visible.
+    if (channel === "customer") return Boolean(targetId) && ev.targetId === targetId;
     if (ev.targetId && targetId && ev.targetId !== targetId) return false;
     return true;
   });
@@ -43,13 +45,12 @@ export function listNotificationHistory(
 /**
  * Registers a Server-Sent Events (SSE) client for real-time order and dispatch push notifications.
  */
-export function registerNotificationStream(req: Request, res: Response): void {
-  const channel = String(req.query.channel ?? "ops") as NotificationChannel;
-  const targetId =
-    typeof req.query.targetId === "string" && req.query.targetId.trim()
-      ? req.query.targetId.trim()
-      : null;
-
+export function registerNotificationStream(
+  req: Request,
+  res: Response,
+  channel: NotificationChannel,
+  targetId: string | null,
+): void {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
@@ -90,6 +91,7 @@ export function publishNotification(
   const payload = `data: ${JSON.stringify(event)}\n\n`;
   for (const sub of subscribers.values()) {
     if (sub.channel !== event.channel) continue;
+    if (event.channel === "customer" && sub.targetId !== event.targetId) continue;
     if (event.targetId && sub.targetId && sub.targetId !== event.targetId) {
       continue;
     }

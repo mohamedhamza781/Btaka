@@ -241,9 +241,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [newZoneName, setNewZoneName] = useState("");
   const [newZoneGov, setNewZoneGov] = useState("GAZA");
   const [priceFromZone, setPriceFromZone] = useState("");
-  const [priceToZone, setPriceToZone] = useState("");
-  const [priceFixedFee, setPriceFixedFee] = useState(15);
-  const [priceExpressFee, setPriceExpressFee] = useState(22);
+  const [, setPriceToZone] = useState("");
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<"ALL" | "B2C" | "B2B">("ALL");
   const [selectedCourierByOrder, setSelectedCourierByOrder] = useState<Record<string, string>>({});
@@ -417,6 +415,12 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         onPrimaryAction: targetOrder ? () => setTimelineOrder(targetOrder) : undefined,
       });
       await loadData();
+    } else {
+      showDialog({
+        kind: "error",
+        title: "تعذر تنفيذ القرار",
+        message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
+      });
     }
   }
 
@@ -1530,6 +1534,12 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
               <PaymentReceiptSection
                 payment={timelineOrder.payment}
                 trackingNumber={timelineOrder.trackingNumber}
+                orderId={timelineOrder.orderId}
+                onDecided={(message) => {
+                  setTimelineOrder(null);
+                  showDialog({ kind: "info", title: "مراجعة الدفع", message });
+                  void loadData();
+                }}
               />
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Button

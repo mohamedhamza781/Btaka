@@ -155,10 +155,9 @@ export function isPathProtected(relPath, protectedPaths = DEFAULT_AGENT_CONTRACT
  * Inspects modified and deleted files from git status / diff.
  *
  * @param {string} [projectRoot]
- * @param {{ baseRef?: string }} [options]
  * @returns {{ passed: boolean, violations: string[], warnings: string[], auditedFiles: string[] }}
  */
-export function auditAgentChanges(projectRoot = process.cwd(), options = {}) {
+export function auditAgentChanges(projectRoot = process.cwd()) {
   const contract = loadAgentContract(projectRoot);
   const violations = [];
   const warnings = [];

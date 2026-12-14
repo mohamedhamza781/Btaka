@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { batkaTheme } from "./theme/batkaTheme.ts";
 import { LoginView, type LoginRole, type StaffAuthPayload } from "./modules/auth/LoginView.tsx";
 import { CustomerLoginView, type CustomerSession } from "./modules/auth/CustomerLoginView.tsx";
-import { CustomerView } from "./modules/customer/CustomerView.tsx";
-import { MerchantView } from "./modules/merchant/MerchantView.tsx";
-import { CourierView } from "./modules/courier/CourierView.tsx";
-import { AdminView } from "./modules/admin/AdminView.tsx";
-import { OpsMonitorView } from "./modules/admin/OpsMonitorView.tsx";
 import { SplashLoader } from "./components/SplashLoader.tsx";
 import { NotificationProvider } from "./components/NotificationProvider.tsx";
+
+// Each portal is downloaded only when it is opened.
+const CustomerView = lazy(() => import("./modules/customer/CustomerView.tsx").then((m) => ({ default: m.CustomerView })));
+const MerchantView = lazy(() => import("./modules/merchant/MerchantView.tsx").then((m) => ({ default: m.MerchantView })));
+const CourierView = lazy(() => import("./modules/courier/CourierView.tsx").then((m) => ({ default: m.CourierView })));
+const AdminView = lazy(() => import("./modules/admin/AdminView.tsx").then((m) => ({ default: m.AdminView })));
+const OpsMonitorView = lazy(() => import("./modules/admin/OpsMonitorView.tsx").then((m) => ({ default: m.OpsMonitorView })));
 
 type RoutePath =
   | "/"
@@ -75,6 +77,14 @@ export function App() {
   const [merchantAuth, setMerchantAuth] = useState<StaffAuthPayload | null>(null);
   const [courierAuth, setCourierAuth] = useState<StaffAuthPayload | null>(null);
 
+  // Drop a remembered customer whose server session has expired.
+  useEffect(() => {
+    if (!loadStoredCustomerSession()) return;
+    void fetch("/api/auth/customer/session").then((res) => {
+      if (res.status === 401) handleCustomerLogout();
+    });
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => setLoading(false), 1100);
     return () => window.clearTimeout(timer);
@@ -110,6 +120,11 @@ export function App() {
   }
 
   function handleCustomerLogout() {
+    void fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "customer" }),
+    });
     try {
       window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
     } catch {
@@ -128,7 +143,7 @@ export function App() {
       {loading ? (
         <SplashLoader />
       ) : (
-        <>
+        <Suspense fallback={<SplashLoader />}>
           {/* Root "/" and "/login/customer" open CustomerLoginView unless already signed in */}
           {(route === "/" || route === "/login/customer") && !customerSession && (
             <CustomerLoginView
@@ -200,7 +215,7 @@ export function App() {
             />
           )}
           {route === "/ops" && authedRoles.ops && <OpsMonitorView staff={staffAuth} />}
-        </>
+        </Suspense>
       )}
       </NotificationProvider>
     </ThemeProvider>

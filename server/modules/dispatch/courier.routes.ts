@@ -1,4 +1,8 @@
+import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
 import { Router } from "express";
+import { catchAsyncErrors } from "../../shared/http-errors.ts";
+import { validate } from "../../shared/validation.ts";
+import { courierSchemas } from "../../shared/schemas.ts";
 import {
   getActiveCourierTasks,
   submitLeaveOrShiftRequest,
@@ -17,7 +21,7 @@ import {
 import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 
-export const courierRouter = Router();
+export const courierRouter = catchAsyncErrors(Router());
 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaDispatch = useDb ? new PrismaDispatchRepository() : null;
@@ -70,20 +74,16 @@ const adminAlert = {
   async notifyLeaveOrShiftRequest() {},
 };
 
-courierRouter.get("/tasks", async (req, res) => {
-  const courierId = typeof req.query.courierId === "string" && req.query.courierId
-    ? req.query.courierId
-    : "drv_1";
+courierRouter.get("/tasks", validate(courierSchemas.own), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const result = await getActiveCourierTasks({ couriers: courierRepo, tasks: taskRepo }, courierId);
   res.json(result);
 });
 
 // Emit real-time updates after sync/fail/respond
 
-courierRouter.post("/sync", async (req, res) => {
-  const courierId = typeof req.body?.courierId === "string" && req.body.courierId
-    ? req.body.courierId
-    : "drv_1";
+courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const mutations = (req.body?.mutations ?? []) as OfflineMutation[];
   const result = await syncOfflineMutations(
     {
@@ -117,8 +117,7 @@ courierRouter.post("/sync", async (req, res) => {
         orderId: last.orderId,
       });
     }
-    publishNotification({
-      channel: "customer",
+    await notifyOrderCustomer({
       eventType: "DELIVERY_STAGE_UPDATED",
       titleAr: "تحديث حالة طردك",
       bodyAr:
@@ -133,10 +132,8 @@ courierRouter.post("/sync", async (req, res) => {
   res.json(result);
 });
 
-courierRouter.post("/maintenance", async (req, res) => {
-  const courierId = typeof req.body?.courierId === "string" && req.body.courierId
-    ? req.body.courierId
-    : "drv_1";
+courierRouter.post("/maintenance", validate(courierSchemas.maintenance), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const description = String(req.body?.description ?? "");
   const result = await submitMaintenanceReport(
     {
@@ -156,10 +153,8 @@ courierRouter.post("/maintenance", async (req, res) => {
   res.status(201).json(result);
 });
 
-courierRouter.post("/leave", async (req, res) => {
-  const courierId = typeof req.body?.courierId === "string" && req.body.courierId
-    ? req.body.courierId
-    : "drv_1";
+courierRouter.post("/leave", validate(courierSchemas.leave), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const requestType = req.body?.requestType === "SHIFT_CHANGE" ? "SHIFT_CHANGE" : "LEAVE";
   const details = String(req.body?.details ?? "");
   const result = await submitLeaveOrShiftRequest(
@@ -181,11 +176,8 @@ courierRouter.post("/leave", async (req, res) => {
   res.status(201).json(result);
 });
 
-courierRouter.get("/dashboard", async (req, res) => {
-  const courierId =
-    typeof req.query.courierId === "string" && req.query.courierId
-      ? req.query.courierId
-      : "drv_1";
+courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) => {
+  const courierId = String(res.locals.userId);
 
   if (prismaDispatch) {
     const data = await prismaDispatch.getDriverDashboard(courierId);
@@ -227,11 +219,8 @@ courierRouter.get("/dashboard", async (req, res) => {
   });
 });
 
-courierRouter.post("/accept", async (req, res) => {
-  const courierId =
-    typeof req.body?.courierId === "string" && req.body.courierId
-      ? req.body.courierId
-      : "drv_1";
+courierRouter.post("/accept", validate(courierSchemas.accept), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const orderId = String(req.body?.orderId ?? "");
   if (!orderId) {
     res.status(400).json({ ok: false, messageAr: "معرف الطلب مطلوب" });
@@ -249,11 +238,8 @@ courierRouter.post("/accept", async (req, res) => {
   res.json({ ok: true });
 });
 
-courierRouter.post("/availability", async (req, res) => {
-  const courierId =
-    typeof req.body?.courierId === "string" && req.body.courierId
-      ? req.body.courierId
-      : "drv_1";
+courierRouter.post("/availability", validate(courierSchemas.availability), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const isAvailable = Boolean(req.body?.isAvailable);
   if (prismaDispatch) {
     await prismaDispatch.updateAvailability(courierId, isAvailable);
@@ -264,11 +250,8 @@ courierRouter.post("/availability", async (req, res) => {
   res.json({ ok: true, isAvailable });
 });
 
-courierRouter.post("/fail", async (req, res) => {
-  const courierId =
-    typeof req.body?.courierId === "string" && req.body.courierId
-      ? req.body.courierId
-      : "drv_1";
+courierRouter.post("/fail", validate(courierSchemas.fail), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const orderId = String(req.body?.orderId ?? "");
   const reason = String(req.body?.reason ?? "تعذر التسليم");
   if (prismaDispatch) {
@@ -287,8 +270,7 @@ courierRouter.post("/fail", async (req, res) => {
       orderId,
     });
   }
-  publishNotification({
-    channel: "customer",
+  await notifyOrderCustomer({
     eventType: "DELIVERY_FAILED",
     titleAr: "تحديث بخصوص طردك",
     bodyAr: `تعذر التسليم: ${reason} — ستتواصل معك العمليات.`,
@@ -297,7 +279,7 @@ courierRouter.post("/fail", async (req, res) => {
   res.json({ ok: true, reason });
 });
 
-courierRouter.post("/payout", (req, res) => {
+courierRouter.post("/payout", validate(courierSchemas.payout), (req, res) => {
   const amount = Number(req.body?.amount ?? 0);
   if (amount <= 0) {
     res.status(400).json({ ok: false, messageAr: "لا يوجد رصيد متاح للصرف" });
@@ -306,11 +288,8 @@ courierRouter.post("/payout", (req, res) => {
   res.json({ ok: true, messageAr: `تم إرسال طلب صرف أرباح بقيمة ${amount} ₪ للإدارة` });
 });
 
-courierRouter.post("/respond", async (req, res) => {
-  const courierId =
-    typeof req.body?.courierId === "string" && req.body.courierId
-      ? req.body.courierId
-      : "drv_1";
+courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const orderId = String(req.body?.orderId ?? "");
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "ACCEPTED";
   const reason = typeof req.body?.reason === "string" ? req.body.reason : undefined;
@@ -339,8 +318,7 @@ courierRouter.post("/respond", async (req, res) => {
       orderId,
     });
   }
-  publishNotification({
-    channel: "customer",
+  await notifyOrderCustomer({
     eventType: decision === "ACCEPTED" ? "DRIVER_ACCEPTED" : "DRIVER_REJECTED",
     titleAr: decision === "ACCEPTED" ? "السائق في طريقه لاستلام طردك" : "جاري تعيين سائق بديل",
     bodyAr:

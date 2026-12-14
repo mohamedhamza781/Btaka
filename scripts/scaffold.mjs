@@ -6,7 +6,7 @@
  * @license MIT
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, chmodSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -303,7 +303,6 @@ export function getStatus(targetDocsDir = getDocsDir()) {
   console.log(`   Target Workspace: ${projectRoot}`);
   console.log(`================================================================\n`);
 
-  const specPath = resolve(targetDocsDir, "foundation", "02-spec.md");
   const progressPath = resolve(targetDocsDir, "lifecycle", "progress.md");
   const adrDir = resolve(targetDocsDir, "foundation", "adr");
 

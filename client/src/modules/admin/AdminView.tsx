@@ -75,7 +75,13 @@ interface AdminOverview {
     bankTransferEnabled: boolean;
     eWalletEnabled: boolean;
   };
-  serviceZones?: Array<{ id: string; name: string; governorate: string; isActive: boolean }>;
+  serviceZones?: Array<{
+    id: string;
+    name: string;
+    governorate: string;
+    isActive: boolean;
+    deliveryFee?: number | null;
+  }>;
   zonePricingRules?: Array<{
     id: string;
     fromZone: string;
@@ -230,6 +236,7 @@ export function AdminView() {
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
+  const [newCourierPassword, setNewCourierPassword] = useState("");
   const [newCourierZone, setNewCourierZone] = useState("غزة");
   const [newCourierVehicle, setNewCourierVehicle] = useState("CAR");
   const [newCourierShiftStart, setNewCourierShiftStart] = useState("08:00");
@@ -237,6 +244,7 @@ export function AdminView() {
   const [shiftEdits, setShiftEdits] = useState<Record<string, { start: string; end: string }>>({});
   const [newMerchantName, setNewMerchantName] = useState("");
   const [newMerchantEmail, setNewMerchantEmail] = useState("");
+  const [newMerchantPassword, setNewMerchantPassword] = useState("");
   const [newMerchantFeePayer, setNewMerchantFeePayer] = useState("MERCHANT");
   const [coverageZones, setCoverageZones] = useState<string[]>([
     "شمال غزة",
@@ -257,13 +265,13 @@ export function AdminView() {
   const [orderTypeFilter, setOrderTypeFilter] = useState<"ALL" | "B2C" | "B2B">("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [staffEmail, setStaffEmail] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
   const [staffRoleName, setStaffRoleName] = useState("موظف متابعة ورقابة");
   const [staffPerms, setStaffPerms] = useState<string[]>(["dispatch:assign", "orders:monitor"]);
   const [staffShiftStart, setStaffShiftStart] = useState("08:00");
   const [staffShiftEnd, setStaffShiftEnd] = useState("16:00");
   const [auditSearch, setAuditSearch] = useState("");
   const [baseFee, setBaseFee] = useState(10);
-  const [perKmRate, setPerKmRate] = useState(2);
   const [intakePauseMessage, setIntakePauseMessage] = useState("تم إيقاف استقبال الطلبات مؤقتاً للصيانة");
   const [blackoutEnabled, setBlackoutEnabled] = useState(false);
   const [blackoutStart, setBlackoutStart] = useState("22:00");
@@ -309,7 +317,6 @@ export function AdminView() {
       if (data.ok) {
         setOverview(data);
         setBaseFee(data.pricingRule.baseFee);
-        setPerKmRate(data.pricingRule.perKmRate);
         if (typeof data.driverCommissionPct === "number") {
           setDriverCommissionPct(data.driverCommissionPct);
         }
@@ -402,6 +409,12 @@ export function AdminView() {
         message: data.messageAr,
       });
       await loadOverview();
+    } else {
+      showDialog({
+        kind: "error",
+        title: "تعذر تنفيذ القرار",
+        message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
+      });
     }
   }
 
@@ -466,7 +479,7 @@ export function AdminView() {
     const res = await fetch("/api/admin/pricing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseFee, perKmRate, driverCommissionPct }),
+      body: JSON.stringify({ baseFee, driverCommissionPct }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -855,6 +868,12 @@ export function AdminView() {
                                         referenceValue: d.auditEntry.entryId,
                                       });
                                       await loadOverview();
+                                    } else {
+                                      showDialog({
+                                        kind: "error",
+                                        title: "تعذر تعيين المندوب",
+                                        message: d.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
+                                      });
                                     }
                                   }}
                                 >
@@ -905,6 +924,15 @@ export function AdminView() {
                       label="رقم الجوال"
                       value={newCourierPhone}
                       onChange={(e) => setNewCourierPhone(e.target.value)}
+                    />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="password"
+                      autoComplete="new-password"
+                      label="كلمة المرور (8 أحرف على الأقل)"
+                      value={newCourierPassword}
+                      onChange={(e) => setNewCourierPassword(e.target.value)}
                     />
                   </Stack>
                   <Stack direction="row" spacing={1.5}>
@@ -959,6 +987,7 @@ export function AdminView() {
                           body: JSON.stringify({
                             name: newCourierName,
                             phone: newCourierPhone,
+                            password: newCourierPassword,
                             zone: newCourierZone,
                             vehicleType: newCourierVehicle,
                             shiftStart: newCourierShiftStart,
@@ -972,6 +1001,7 @@ export function AdminView() {
                         }
                         setNewCourierName("");
                         setNewCourierPhone("");
+                        setNewCourierPassword("");
                         setFeedback({ severity: "success", text: "تمت إضافة السائق في قاعدة البيانات" });
                         await loadOverview();
                       })();
@@ -1107,6 +1137,15 @@ export function AdminView() {
                       value={newMerchantEmail}
                       onChange={(e) => setNewMerchantEmail(e.target.value)}
                     />
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="password"
+                      autoComplete="new-password"
+                      label="كلمة المرور (8 أحرف على الأقل)"
+                      value={newMerchantPassword}
+                      onChange={(e) => setNewMerchantPassword(e.target.value)}
+                    />
                   </Stack>
                   <FormControl fullWidth size="small">
                     <InputLabel>جهة دفع رسوم التوصيل</InputLabel>
@@ -1130,6 +1169,7 @@ export function AdminView() {
                           body: JSON.stringify({
                             name: newMerchantName,
                             email: newMerchantEmail,
+                            password: newMerchantPassword,
                             feePayer: newMerchantFeePayer,
                           }),
                         });
@@ -1140,6 +1180,7 @@ export function AdminView() {
                         }
                         setNewMerchantName("");
                         setNewMerchantEmail("");
+                        setNewMerchantPassword("");
                         setFeedback({ severity: "success", text: "تمت إضافة المتجر واتفاقيته" });
                         await loadOverview();
                       })();
@@ -1582,15 +1623,6 @@ export function AdminView() {
                     <TextField
                       fullWidth
                       type="number"
-                      label="سعر الكيلومتر (₪)"
-                      value={perKmRate}
-                      onChange={(e) => setPerKmRate(Number(e.target.value))}
-                    />
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      fullWidth
-                      type="number"
                       label="نسبة عمولة السائق (%)"
                       value={driverCommissionPct}
                       onChange={(e) => setDriverCommissionPct(Number(e.target.value))}
@@ -1731,6 +1763,38 @@ export function AdminView() {
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                   تحديد وتحديث أسعار التوصيل الثابتة بين مناطق التغطية المعتمدة.
                 </Typography>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  سعر التوصيل لكل حي (₪)
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                  السعر المطبق: تسعيرة المسار أدناه إن وجدت، وإلا الأعلى بين حيّ الاستلام وحيّ التسليم، وإلا التعرفة الأساسية. اترك الحقل فارغاً للتعرفة الأساسية.
+                </Typography>
+                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} sx={{ mb: 3 }}>
+                  {(overview.serviceZones ?? []).map((z) => (
+                    <TextField
+                      key={`${z.id}-${z.deliveryFee ?? ""}`}
+                      size="small"
+                      type="number"
+                      label={z.name}
+                      defaultValue={z.deliveryFee ?? ""}
+                      sx={{ width: 190 }}
+                      onBlur={(e) => {
+                        const deliveryFee = e.target.value === "" ? null : Number(e.target.value);
+                        if (deliveryFee === (z.deliveryFee ?? null)) return;
+                        void (async () => {
+                          const r = await fetch(`/api/admin/zones/${z.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ deliveryFee }),
+                          });
+                          const d = await r.json();
+                          showToast(d.ok ? `تم حفظ سعر ${z.name}` : (d.messageAr ?? "تعذر حفظ السعر"), d.ok ? "success" : "error");
+                          await loadOverview();
+                        })();
+                      }}
+                    />
+                  ))}
+                </Stack>
                 <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2.5 }}>
                   <FormControl size="small" sx={{ minWidth: 160 }}>
                     <InputLabel>من منطقة</InputLabel>
@@ -2153,6 +2217,14 @@ export function AdminView() {
                   />
                   <TextField
                     fullWidth
+                    type="password"
+                    autoComplete="new-password"
+                    label="كلمة المرور (8 أحرف على الأقل)"
+                    value={staffPassword}
+                    onChange={(e) => setStaffPassword(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
                     label="المسمى الوظيفي"
                     value={staffRoleName}
                     onChange={(e) => setStaffRoleName(e.target.value)}
@@ -2213,6 +2285,7 @@ export function AdminView() {
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({
                             email: staffEmail,
+                            password: staffPassword,
                             roleName: staffRoleName,
                             permissions: staffPerms,
                             shiftStart: staffShiftStart,
@@ -2225,6 +2298,7 @@ export function AdminView() {
                           return;
                         }
                         setStaffEmail("");
+                        setStaffPassword("");
                         setFeedback({ severity: "success", text: "تم حفظ الموظف وصلاحياته بنجاح" });
                         await loadOverview();
                       })();
@@ -2494,6 +2568,12 @@ export function AdminView() {
               <PaymentReceiptSection
                 payment={selectedOrder.payment}
                 trackingNumber={selectedOrder.trackingNumber}
+                orderId={selectedOrder.orderId}
+                onDecided={(message) => {
+                  setSelectedOrder(null);
+                  showDialog({ kind: "info", title: "مراجعة الدفع", message });
+                  void loadOverview();
+                }}
               />
 
               {selectedOrder.timeline && selectedOrder.timeline.length > 0 && (

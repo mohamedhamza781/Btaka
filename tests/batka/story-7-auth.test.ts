@@ -1,0 +1,128 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import type { Server } from "node:http";
+
+process.env.DATABASE_URL = ""; // force in-memory mode, overriding any .env file
+
+let server: Server;
+let base = "";
+
+before(async () => {
+  const { createApp } = await import("../../server/app.ts");
+  server = createApp().listen(0);
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Expected numeric port");
+  base = `http://127.0.0.1:${addr.port}`;
+});
+
+after(() => {
+  server.close();
+});
+
+function call(path: string, init: { method?: string; body?: unknown; cookie?: string } = {}) {
+  return fetch(`${base}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.cookie ? { Cookie: init.cookie } : {}),
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
+}
+
+async function login(role: string, identifier: string, password = "123456") {
+  const res = await call("/api/auth/login", {
+    method: "POST",
+    body: { role, identifier, password },
+  });
+  return { res, cookie: (res.headers.get("set-cookie") ?? "").split(";")[0] };
+}
+
+describe("Story 7: authentication and access control", () => {
+  it("ac_7_1 rejects a wrong password and an unknown role", async () => {
+    assert.equal((await login("admin", "ops@example.test", "wrong-password")).res.status, 401);
+    assert.equal((await login("customer", "0599111222")).res.status, 400);
+  });
+
+  it("ac_7_1 rate-limits repeated failures", async () => {
+    for (let i = 0; i < 5; i += 1) await login("merchant", "nobody@example.test", "wrong-password");
+    assert.equal((await login("merchant", "nobody@example.test", "wrong-password")).res.status, 429);
+  });
+
+  it("ac_7_2 issues a HttpOnly cookie and rejects a forged one", async () => {
+    const { res, cookie } = await login("admin", "ops@example.test");
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("set-cookie") ?? "", /HttpOnly/);
+    assert.match(res.headers.get("set-cookie") ?? "", /SameSite=Lax/);
+    assert.equal((await call("/api/admin/overview", { cookie })).status, 200);
+    const forged = `${cookie.slice(0, -4)}AAAA`;
+    assert.equal((await call("/api/admin/overview", { cookie: forged })).status, 401);
+  });
+
+  it("ac_7_3 rejects anonymous access to protected endpoints", async () => {
+    for (const path of [
+      "/api/admin/overview",
+      "/api/admin/staff",
+      "/api/courier/dashboard",
+      "/api/b2b/orders",
+      "/api/notifications/history?channel=admin",
+    ]) {
+      assert.equal((await call(path)).status, 401, path);
+    }
+    const ads = await call("/api/admin/ads", {
+      method: "POST",
+      body: { imageData: "data:image/png;base64,AA" },
+    });
+    assert.equal(ads.status, 401);
+    const orders = await (await call("/api/b2c/orders?phone=0599111222")).json();
+    assert.deepEqual(orders.orders, []);
+  });
+
+  it("ac_7_3 rejects a courier session on admin endpoints", async () => {
+    const { cookie } = await login("courier", "0500000003");
+    assert.equal((await call("/api/courier/dashboard", { cookie })).status, 200);
+    assert.equal((await call("/api/admin/overview", { cookie })).status, 401);
+  });
+
+  it("ac_7_4 refuses self-modification of staff permissions", async () => {
+    const { cookie } = await login("admin", "ops@example.test");
+    const res = await call("/api/admin/staff/staff_ops", {
+      method: "PATCH",
+      cookie,
+      body: { permissions: ["rbac:manage"] },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  it("ac_7_6 refuses to set or change a customer password without proof", async () => {
+    const profile = {
+      phone: "0599000111",
+      name: "Test User",
+      password: "secret123",
+      area: "Rimal",
+      details: "Street 1",
+    };
+    const complete = await call("/api/auth/customer/complete-profile", {
+      method: "POST",
+      body: profile,
+    });
+    assert.equal(complete.status, 401);
+    const put = await call("/api/auth/customer/profile", { method: "PUT", body: profile });
+    assert.equal(put.status, 401);
+    const off = await call("/api/auth/customer/deactivate", { method: "POST", body: profile });
+    assert.equal(off.status, 401);
+  });
+
+  it("ac_7_7 refuses demo OTP in production", async () => {
+    process.env.NODE_ENV = "production";
+    try {
+      const res = await call("/api/auth/customer/send-otp", {
+        method: "POST",
+        body: { phone: "0599000111" },
+      });
+      assert.equal(res.status, 503);
+    } finally {
+      delete process.env.NODE_ENV;
+    }
+  });
+});

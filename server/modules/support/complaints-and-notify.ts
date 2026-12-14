@@ -161,3 +161,12 @@ export async function dispatchEventNotifications(
   }
   return { sentChannels };
 }
+
+/**
+ * Identity for an unauthenticated complaint. Only `guest_<phone>` is accepted from
+ * the client, so a guest can never file under a registered account.
+ */
+export function guestCustomerId(claimed: unknown): string {
+  const value = String(claimed ?? "");
+  return /^guest_(\d{7,15}|anon)$/.test(value) ? value : "guest_anon";
+}

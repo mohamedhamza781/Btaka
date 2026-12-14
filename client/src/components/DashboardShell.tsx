@@ -17,6 +17,7 @@ import {
   Logout as LogoutIcon,
   Menu as MenuIcon,
 } from "@mui/icons-material";
+import { logoutFromPortal } from "../utils/logout.ts";
 import { BatkaLogo } from "./BatkaLogo.tsx";
 
 export interface DashboardNavItem {
@@ -136,8 +137,7 @@ export function DashboardShell({
       </Box>
 
       <ListItemButton
-        component="a"
-        href={logoutHref}
+        onClick={() => void logoutFromPortal(logoutHref)}
         sx={{
           borderRadius: 1.5,
           py: 1,
