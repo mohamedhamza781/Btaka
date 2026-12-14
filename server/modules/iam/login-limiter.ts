@@ -1,27 +1,18 @@
-/** In-process failed-login limiter (AC 7.1). */
+/** Failed-login limiter (AC 7.1, 13.2). */
+import { keyValue } from "../../shared/key-value.ts";
+
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 5;
-const failures = new Map<string, { count: number; resetAt: number }>();
 
-export function isBlocked(key: string): boolean {
-  const entry = failures.get(key);
-  if (!entry) return false;
-  if (entry.resetAt < Date.now()) {
-    failures.delete(key);
-    return false;
-  }
-  return entry.count >= MAX_FAILURES;
+/**
+ * Counts the attempt before it is evaluated, so parallel guesses cannot all
+ * pass the check. A successful attempt clears the counter.
+ */
+export async function takeAttempt(key: string): Promise<boolean> {
+  const { count } = await keyValue.increment(`attempts:${key}`, WINDOW_MS);
+  return count <= MAX_FAILURES;
 }
 
-export function recordFailure(key: string): void {
-  const entry = failures.get(key);
-  if (!entry || entry.resetAt < Date.now()) {
-    failures.set(key, { count: 1, resetAt: Date.now() + WINDOW_MS });
-    return;
-  }
-  entry.count += 1;
-}
-
-export function clearFailures(key: string): void {
-  failures.delete(key);
+export async function clearAttempts(key: string): Promise<void> {
+  await keyValue.delete(`attempts:${key}`);
 }

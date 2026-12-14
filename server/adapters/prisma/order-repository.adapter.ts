@@ -227,26 +227,30 @@ export class PrismaOrderRepository implements OrderRepository {
   }
 
   async cancelByCustomer(orderId: string) {
+    const cancelled = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // One conditional write: an approval that lands first keeps the order.
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          isB2B: false,
+          opsStatus: "PENDING",
+          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT"] },
+        },
+        data: { status: "CANCELLED" },
+      });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({
+        data: { orderId, status: "CANCELLED", note: "Cancelled by customer" },
+      });
+      return true;
+    });
+    if (cancelled) return { found: true as const, mode: "APPLIED_DIRECTLY" as const };
+
     const row = await prisma.order.findUnique({ where: { id: orderId } });
     if (!row || row.isB2B) return { found: false as const };
-    if (row.opsStatus !== "PENDING") {
-      return { found: true as const, mode: "LOCKED_AFTER_APPROVAL" as const };
-    }
-    if (row.status !== "AWAITING_COURIER_ASSIGNMENT" && row.status !== "CREATED") {
-      return { found: true as const, mode: "QUEUED_FOR_ADMIN" as const };
-    }
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        status: "CANCELLED",
-        timeline: {
-          create: {
-            status: "CANCELLED",
-            note: "Cancelled by customer",
-          },
-        },
-      },
-    });
-    return { found: true as const, mode: "APPLIED_DIRECTLY" as const };
+    return {
+      found: true as const,
+      mode: row.opsStatus === "PENDING" ? ("QUEUED_FOR_ADMIN" as const) : ("LOCKED_AFTER_APPROVAL" as const),
+    };
   }
 }

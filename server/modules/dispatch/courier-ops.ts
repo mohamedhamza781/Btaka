@@ -174,7 +174,20 @@ export async function syncOfflineMutations(
       ...order,
       status: item.targetStatus,
     };
-    await deps.tasks.saveOrder(updated);
+    if ((await deps.tasks.saveOrder(updated, order.status)) === false) {
+      // Another request changed the order first; it may have been this same mutation.
+      outcomes.push(
+        (await deps.idempotency.hasProcessed(key))
+          ? { idempotencyKey: item.idempotencyKey, orderId: item.orderId, status: "IDEMPOTENT_REPLAY" }
+          : {
+              idempotencyKey: item.idempotencyKey,
+              orderId: item.orderId,
+              status: "CONFLICT",
+              reason: "Order changed by another request",
+            },
+      );
+      continue;
+    }
     await deps.idempotency.markProcessed(key);
 
     outcomes.push({

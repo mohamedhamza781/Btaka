@@ -12,7 +12,11 @@ export interface CourierRepository {
 export interface CourierTaskRepository {
   findByCourierId(courierId: string): Promise<CourierOrderRecord[]>;
   findOrderById(orderId: string): Promise<CourierOrderRecord | null>;
-  saveOrder(order: CourierOrderRecord): Promise<void>;
+  /** Resolves to false when the order is no longer in `fromStatus`. */
+  saveOrder(
+    order: CourierOrderRecord,
+    fromStatus?: CourierOrderRecord["status"],
+  ): Promise<boolean | void>;
 }
 
 export interface IdempotencyStorePort {

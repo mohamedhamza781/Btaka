@@ -223,6 +223,10 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
       return;
     }
   }
+  if (prismaAdminRepo && !(await prismaAdminRepo.assignCourier(orderId, courierId, parsedDriverFee))) {
+    rejectState(res);
+    return;
+  }
   const courier = couriers.find((c) => c.courierId === courierId);
   const result = await assignCourierWithAudit(
     {
@@ -230,10 +234,7 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
       nextAuditId: () => nextId("aud"),
       now: () => new Date(),
       async applyAssign(targetOrderId) {
-        if (prismaAdminRepo) {
-          await prismaAdminRepo.assignCourier(targetOrderId, courierId, parsedDriverFee);
-          return;
-        }
+        if (prismaAdminRepo) return;
         const ord = b2cOrders.find((o) => o.orderId === targetOrderId);
         if (ord && courier) {
           ord.status = "COURIER_ASSIGNED";

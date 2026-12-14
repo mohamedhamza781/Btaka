@@ -7,8 +7,8 @@ import { customerSchemas } from "../../shared/schemas.ts";
 import { prisma } from "../../adapters/prisma/client.ts";
 import type { GazaGovernorate } from "../../shared/types.ts";
 import { smsSender } from "../sms/sms-sender.ts";
-import { ExpiringStore } from "./expiring-store.ts";
-import { clearFailures, isBlocked, recordFailure } from "./login-limiter.ts";
+import { keyValue } from "../../shared/key-value.ts";
+import { clearAttempts, takeAttempt } from "./login-limiter.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 import { isProduction, readSession, startSession, unauthorized } from "./session.ts";
 
@@ -26,8 +26,8 @@ interface InMemoryCustomer {
 }
 
 const useDb = Boolean(process.env.DATABASE_URL);
-const customerOtpStore = new ExpiringStore(5 * 60_000);
-const resetTokenStore = new ExpiringStore(15 * 60_000);
+const OTP_TTL_MS = 5 * 60_000;
+const RESET_TTL_MS = 15 * 60_000;
 const inMemoryCustomers = new Map<string, InMemoryCustomer>();
 
 function normalizePhone(raw: unknown): string | null {
@@ -123,7 +123,7 @@ customerAuthRouter.post("/send-otp", rateLimit(5, 15 * 60_000, (req) => String(r
       res.status(502).json({ ok: false, error: "SmsFailed", messageAr: "تعذر إرسال الرسالة، حاول مجدداً" });
       return;
     }
-    customerOtpStore.set(phone, code);
+    await keyValue.set(`otp:${phone}`, code, OTP_TTL_MS);
     res.json({ ok: true, phone, messageAr: "تم إرسال رمز التحقق (OTP) عبر SMS إلى رقم هاتفك" });
     return;
   }
@@ -137,7 +137,7 @@ customerAuthRouter.post("/send-otp", rateLimit(5, 15 * 60_000, (req) => String(r
     return;
   }
   const otp = "1234";
-  customerOtpStore.set(phone, otp);
+  await keyValue.set(`otp:${phone}`, otp, OTP_TTL_MS);
   res.json({
     ok: true,
     phone,
@@ -158,13 +158,11 @@ customerAuthRouter.post("/verify-otp", validate(customerSchemas.verifyOtp), asyn
     return;
   }
 
-  if (isBlocked(`otp:${phone}`)) {
+  if (!(await takeAttempt(`otp:${phone}`))) {
     res.status(429).json({ ok: false, messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة" });
     return;
   }
-  const expected = customerOtpStore.get(phone);
-  if (!expected || otp !== expected) {
-    recordFailure(`otp:${phone}`);
+  if (!otp || !(await keyValue.takeIfEquals(`otp:${phone}`, otp))) {
     res.status(400).json({
       ok: false,
       error: "InvalidOtp",
@@ -172,10 +170,9 @@ customerAuthRouter.post("/verify-otp", validate(customerSchemas.verifyOtp), asyn
     });
     return;
   }
-  customerOtpStore.delete(phone);
 
   const resetToken = randomBytes(16).toString("hex");
-  resetTokenStore.set(phone, resetToken);
+  await keyValue.set(`reset:${phone}`, resetToken, RESET_TTL_MS);
 
   const existing = await findCustomerByPhone(phone);
   const profileComplete = Boolean(existing?.name && existing?.passwordHash);
@@ -235,7 +232,7 @@ customerAuthRouter.post("/complete-profile", validate(customerSchemas.completePr
   }
 
   const resetToken = String(req.body?.resetToken ?? "");
-  if (!resetToken || resetTokenStore.get(phone) !== resetToken) {
+  if (!resetToken || !(await keyValue.takeIfEquals(`reset:${phone}`, resetToken))) {
     res.status(401).json({
       ok: false,
       field: "general",
@@ -244,7 +241,6 @@ customerAuthRouter.post("/complete-profile", validate(customerSchemas.completePr
     return;
   }
   const passwordHash = hashPassword(password);
-  resetTokenStore.delete(phone);
 
   if (useDb) {
     const customer = await prisma.customer.upsert({
@@ -317,14 +313,13 @@ customerAuthRouter.post("/login-password", validate(customerSchemas.loginPasswor
   }
 
   const limitKey = `customer:${phone}:${req.ip}`;
-  if (isBlocked(limitKey)) {
+  if (!(await takeAttempt(limitKey))) {
     res.status(429).json({ ok: false, messageAr: "محاولات كثيرة، يرجى المحاولة بعد 15 دقيقة" });
     return;
   }
   const customer = await findCustomerByPhone(phone);
   const inactive = customer !== null && "isActive" in customer && !customer.isActive;
   if (!customer || inactive || !verifyPassword(password, customer.passwordHash)) {
-    recordFailure(limitKey);
     res.status(401).json({
       ok: false,
       error: "InvalidCredentials",
@@ -333,7 +328,7 @@ customerAuthRouter.post("/login-password", validate(customerSchemas.loginPasswor
     return;
   }
 
-  clearFailures(limitKey);
+  await clearAttempts(limitKey);
   startSession(res, "customer", customer.customerId);
   res.json({
     ok: true,
@@ -352,14 +347,8 @@ customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPasswor
   const resetToken = String(req.body?.resetToken ?? "");
   const newPassword = String(req.body?.newPassword ?? "");
 
-  if (!phone || !resetToken || resetTokenStore.get(phone) !== resetToken) {
-    res.status(400).json({
-      ok: false,
-      messageAr: "انتهت صلاحية التحقق، يرجى طلب رمز OTP جديد",
-    });
-    return;
-  }
-  if (newPassword.length < 6) {
+  // The password is checked first so a rejected one does not spend the token.
+  if (phone && newPassword.length < 6) {
     res.status(400).json({
       ok: false,
       messageAr: "كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل",
@@ -367,7 +356,13 @@ customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPasswor
     return;
   }
 
-  resetTokenStore.delete(phone);
+  if (!phone || !resetToken || !(await keyValue.takeIfEquals(`reset:${phone}`, resetToken))) {
+    res.status(400).json({
+      ok: false,
+      messageAr: "انتهت صلاحية التحقق، يرجى طلب رمز OTP جديد",
+    });
+    return;
+  }
   const passwordHash = hashPassword(newPassword);
 
   if (useDb) {

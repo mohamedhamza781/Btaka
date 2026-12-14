@@ -39,8 +39,8 @@ export class PrismaMerchantRepository
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await tx.order.upsert({
         where: { id: order.orderId },
+        // Status is left alone: dispatch may have changed it since this order was read.
         update: {
-          status: order.status,
           readinessStatus: order.readinessStatus,
           readyConfirmedAt: order.readyConfirmedAt,
         },

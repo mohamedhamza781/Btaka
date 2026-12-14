@@ -220,3 +220,18 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 | 12.2 | Cloudflare is configured | A receipt is submitted | It is uploaded as a private image and shown through a link that expires |
 | 12.3 | The upload fails | A receipt is submitted | The order keeps the receipt in the database |
 | 12.4 | No SMS provider adapter is configured | An OTP is requested | The demo behaviour of Story 7.7 applies |
+
+---
+
+### Story 13: Concurrent Updates and Shared Short-Lived State
+
+**As a** platform owner,
+**I want** simultaneous requests to never overwrite each other or bypass limits,
+**So that** orders stay correct and the API can later run as more than one instance.
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 13.1 | An order whose state changed after it was read | A courier answers, fails or syncs it, or a customer cancels it | The write is refused and the newer state is kept |
+| 13.2 | Parallel login or OTP attempts | They exceed the limit | Only the allowed number is evaluated |
+| 13.3 | One OTP or reset token | Two requests use it at once | Exactly one succeeds |
+| 13.4 | OTP codes, reset tokens and request counters | They are stored | They go through one key-value port that a Redis adapter can implement |

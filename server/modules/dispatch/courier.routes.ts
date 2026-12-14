@@ -42,13 +42,15 @@ const taskRepo = {
     if (prismaDispatch) return prismaDispatch.findOrderById(id);
     return courierOrders.find((o) => o.orderId === id) ?? null;
   },
-  async saveOrder(o: (typeof courierOrders)[number]) {
-    if (prismaDispatch) {
-      await prismaDispatch.saveOrder(o);
-      return;
-    }
+  async saveOrder(
+    o: (typeof courierOrders)[number],
+    fromStatus?: (typeof courierOrders)[number]["status"],
+  ) {
+    if (prismaDispatch) return prismaDispatch.saveOrder(o, fromStatus);
     const idx = courierOrders.findIndex((x) => x.orderId === o.orderId);
-    if (idx >= 0) courierOrders[idx] = o;
+    if (idx < 0 || (fromStatus && courierOrders[idx].status !== fromStatus)) return false;
+    courierOrders[idx] = o;
+    return true;
   },
 };
 

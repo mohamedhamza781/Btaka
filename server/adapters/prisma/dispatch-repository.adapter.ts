@@ -12,6 +12,7 @@ import type {
 } from "../../modules/dispatch/types.ts";
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./client.ts";
 
 /**
@@ -82,15 +83,24 @@ export class PrismaDispatchRepository
     };
   }
 
-  async saveOrder(order: CourierOrderRecord): Promise<void> {
-    await prisma.order.update({
-      where: { id: order.orderId },
-      data: {
-        status: order.status,
-        timeline: {
-          create: { status: order.status },
+  async saveOrder(
+    order: CourierOrderRecord,
+    fromStatus?: CourierOrderRecord["status"],
+  ): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: order.orderId,
+          courierId: order.assignedCourierId,
+          ...(fromStatus ? { status: fromStatus } : {}),
         },
-      },
+        data: { status: order.status },
+      });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({
+        data: { orderId: order.orderId, status: order.status },
+      });
+      return true;
     });
   }
 
@@ -258,38 +268,39 @@ export class PrismaDispatchRepository
     if (!canAct("courierRespond", order.status)) {
       return { ok: false as const, messageAr: "لا يمكن الرد على الطلب في حالته الحالية" };
     }
-    if (decision === "ACCEPTED") {
-      await prisma.order.update({
-        where: { id: orderId },
-        data: {
-          courierAccept: "ACCEPTED",
-          timeline: {
-            create: {
-              status: "COURIER_ASSIGNED",
-              note: "تم قبول الطلب من السائق وبدأت مراحل التوصيل",
-            },
-          },
-        },
-      });
-      return { ok: true as const };
-    }
-
-    const note = reason?.trim() || "اعتذر السائق عن الطلب — بانتظار اختيار سائق بديل";
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        courierId: null,
-        courierAccept: "REJECTED",
-        status: "AWAITING_COURIER_ASSIGNMENT",
-        timeline: {
-          create: {
-            status: "AWAITING_COURIER_ASSIGNMENT",
-            note,
-          },
-        },
+    const accepted = decision === "ACCEPTED";
+    const note = accepted
+      ? "تم قبول الطلب من السائق وبدأت مراحل التوصيل"
+      : reason?.trim() || "اعتذر السائق عن الطلب — بانتظار اختيار سائق بديل";
+    const applied = await this.changeOwnOrder(
+      {
+        id: orderId,
+        courierId,
+        status: { in: ALLOWED_FROM.courierRespond },
+        ...(accepted ? { courierAccept: { not: "ACCEPTED" } } : {}),
       },
+      accepted
+        ? { courierAccept: "ACCEPTED" }
+        : { courierId: null, courierAccept: "REJECTED", status: "AWAITING_COURIER_ASSIGNMENT" },
+      { orderId, status: accepted ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT", note },
+    );
+    return applied
+      ? { ok: true as const }
+      : { ok: false as const, messageAr: "تغيرت حالة الطلب، يرجى تحديث الصفحة" };
+  }
+
+  /** Writes only if the order still matches `where`, so a stale read cannot overwrite it. */
+  private async changeOwnOrder(
+    where: Prisma.OrderWhereInput,
+    data: Prisma.OrderUncheckedUpdateManyInput,
+    event: Prisma.OrderTimelineEventUncheckedCreateInput,
+  ): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({ where, data });
+      if (count === 0) return false;
+      await tx.orderTimelineEvent.create({ data: event });
+      return true;
     });
-    return { ok: true as const };
   }
 
   async updateAvailability(courierId: string, isAvailable: boolean) {
@@ -307,16 +318,13 @@ export class PrismaDispatchRepository
     if (!canAct("courierFail", order.status)) {
       return { ok: false as const, messageAr: "لا يمكن تسجيل تعذر التسليم لهذا الطلب" };
     }
-    await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        status: "DELIVERY_FAILED",
-        failureReason: reason,
-        timeline: {
-          create: { status: "DELIVERY_FAILED", note: reason },
-        },
-      },
-    });
-    return { ok: true as const };
+    const applied = await this.changeOwnOrder(
+      { id: orderId, courierId, status: { in: ALLOWED_FROM.courierFail } },
+      { status: "DELIVERY_FAILED", failureReason: reason },
+      { orderId, status: "DELIVERY_FAILED", note: reason },
+    );
+    return applied
+      ? { ok: true as const }
+      : { ok: false as const, messageAr: "تغيرت حالة الطلب، يرجى تحديث الصفحة" };
   }
 }

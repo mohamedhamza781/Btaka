@@ -7,7 +7,7 @@ import { validate } from "./shared/validation.ts";
 import { PrismaAdminSupportRepository } from "./adapters/prisma/admin-support-repository.adapter.ts";
 import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
 import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
-import { clearFailures, isBlocked, recordFailure } from "./modules/iam/login-limiter.ts";
+import { clearAttempts, takeAttempt } from "./modules/iam/login-limiter.ts";
 import {
   assertSessionConfig,
   endSession,
@@ -153,7 +153,7 @@ export function createApp() {
       return;
     }
     const limitKey = `${role}:${identifier.toLowerCase()}:${req.ip}`;
-    if (isBlocked(limitKey)) {
+    if (!(await takeAttempt(limitKey))) {
       res.status(429).json({
         ok: false,
         error: "TooManyAttempts",
@@ -163,7 +163,6 @@ export function createApp() {
     }
     const account = await authenticate(role, identifier, password);
     if (!account) {
-      recordFailure(limitKey);
       res.status(401).json({
         ok: false,
         error: "InvalidCredentials",
@@ -171,7 +170,7 @@ export function createApp() {
       });
       return;
     }
-    clearFailures(limitKey);
+    await clearAttempts(limitKey);
     startSession(res, role, account.id);
     res.json({
       ok: true,
