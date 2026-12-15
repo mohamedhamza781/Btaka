@@ -15,6 +15,8 @@ import { PrismaOrderRepository } from "../../adapters/prisma/order-repository.ad
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
+import { MemoryOrderRequestStore } from "../../shared/request-dedupe.ts";
+import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-store.adapter.ts";
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
@@ -41,6 +43,7 @@ async function ownsOrder(customerId: string, orderId: string): Promise<boolean> 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaRepo = useDb ? new PrismaOrderRepository() : null;
 const prismaConfigRepo = useDb ? new PrismaAdminSupportRepository() : null;
+const orderRequests = useDb ? new PrismaOrderRequestStore() : new MemoryOrderRequestStore();
 
 async function getLiveB2CPorts() {
   if (!prismaConfigRepo) {
@@ -115,6 +118,20 @@ b2cRouter.post("/quote", validate(b2cSchemas.quote), async (req, res) => {
   res.json(result);
 });
 
+/** The answer for an order that already exists, for a retried request. */
+async function existingOrderResponse(orderId: string) {
+  let order: (typeof b2cOrders)[number] | null = null;
+  if (prismaRepo) {
+    const row = await prisma.order.findUnique({ where: { id: orderId }, select: { trackingNumber: true } });
+    order = row ? await prismaRepo.findByTrackingNumber(row.trackingNumber) : null;
+  } else {
+    order = b2cOrders.find((o) => o.orderId === orderId) ?? null;
+  }
+  if (!order) return null;
+  const plain = withoutReceiptImage(order);
+  return { ok: true, duplicate: true, order: plain, receipt: plain.receipt };
+}
+
 b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), async (req, res) => {
   const customerId = readSession(req, "customer")?.sub ?? null;
   if (!isUploadedReceipt(req.body?.receiptUrl)) {
@@ -125,17 +142,36 @@ b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), as
     res.status(503).json(PAYMENT_NOT_CONFIGURED);
     return;
   }
-  const receiptUrl = prismaRepo
-    ? await storeReceiptImage(req.body.receiptUrl)
-    : req.body.receiptUrl;
-  req.body = { ...req.body, customerId, isGuest: !customerId, receiptUrl };
-  const ports = await getLiveB2CPorts();
-  const result = await confirmAndPayB2COrder(ports, req.body);
-  if (!result.ok) {
-    res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
-    return;
+  const claimKey = req.body.requestId ? `b2c:${customerId ?? "guest"}:${req.body.requestId}` : null;
+  if (claimKey) {
+    const claim = await orderRequests.claim(claimKey);
+    if (claim.state === "pending") {
+      res.status(409).json({ ok: false, error: "RequestInProgress", messageAr: "طلبك قيد المعالجة، لحظات..." });
+      return;
+    }
+    if (claim.state === "done") {
+      const prior = await existingOrderResponse(claim.orderId);
+      if (prior) {
+        res.json(prior);
+        return;
+      }
+      await orderRequests.release(claimKey);
+      await orderRequests.claim(claimKey);
+    }
   }
-  if (result.order) {
+  try {
+    const receiptUrl = prismaRepo
+      ? await storeReceiptImage(req.body.receiptUrl)
+      : req.body.receiptUrl;
+    req.body = { ...req.body, customerId, isGuest: !customerId, receiptUrl };
+    const ports = await getLiveB2CPorts();
+    const result = await confirmAndPayB2COrder(ports, req.body);
+    if (!result.ok) {
+      if (claimKey) await orderRequests.release(claimKey);
+      res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
+      return;
+    }
+    if (claimKey) await orderRequests.finish(claimKey, result.order.orderId);
     for (const channel of ["ops", "admin"] as const) {
       publishNotification({
         channel,
@@ -146,9 +182,12 @@ b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), as
         trackingNumber: result.order.trackingNumber,
       });
     }
+    const order = withoutReceiptImage(result.order);
+    res.status(201).json({ ...result, order, receipt: order.receipt });
+  } catch (error) {
+    if (claimKey) await orderRequests.release(claimKey);
+    throw error;
   }
-  const order = withoutReceiptImage(result.order);
-  res.status(201).json({ ...result, order, receipt: order.receipt });
 });
 
 b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async (req, res) => {

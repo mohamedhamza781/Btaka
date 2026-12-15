@@ -287,3 +287,16 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 17.2 | A message from a merchant | Staff reply | The merchant sees the reply in the same conversation |
 | 17.3 | A merchant order with a payment receipt | It is created | Staff are notified at once, as for customer orders |
 | 17.4 | A conversation list | It is returned | It carries no photos; one photo loads when it is opened |
+
+---
+
+### Story 18: Weak and Missing Connections
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 18.1 | An order sent twice with the same request id | The server receives both | One order exists and both answers return it |
+| 18.2 | A customer or merchant who confirms an order | The connection is missing or times out | The order is kept on the device with its receipt, is sent when the connection returns, and the screen says it has not reached Operations yet |
+| 18.3 | A queued order | The server refuses it as invalid | It is not retried; the person sees why and can discard it |
+| 18.4 | The connection returns | The app is open | Orders and missed notifications refresh without a manual reload |
+| 18.5 | The app opens without a connection | The shell is not reachable | A "no connection" page with a retry button appears |
+| 18.6 | An unconfirmed order | The app is closed | The typed fields come back, but never the receipt image |

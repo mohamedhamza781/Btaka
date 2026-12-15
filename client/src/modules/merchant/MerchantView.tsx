@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Alert,
   Box,
@@ -43,6 +43,10 @@ import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { orderStatusLabel } from "../../utils/labels.ts";
 import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
+import { useOutbox } from "../../hooks/useOutbox.ts";
+import { useOnline } from "../../hooks/useOnline.ts";
+import { PendingOrders } from "../../components/PendingOrders.tsx";
+import { sendOrder } from "../../utils/outbox.ts";
 
 interface MerchantOrderItem {
   orderId: string;
@@ -141,14 +145,21 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     })();
   }, []);
 
+  const requestIdRef = useRef<string | null>(null);
+  const online = useOnline(() => {
+    void loadOrders();
+  });
+  const outbox = useOutbox("b2b", (_item, data) => {
+    const tracking = (data as { order?: { trackingNumber?: string } }).order?.trackingNumber ?? "";
+    showToast(`وصل طلب المتجر للعمليات (رقم التتبع ${tracking})`, "success");
+    void loadOrders();
+  });
+
   const governorateOf = (area: string) => zones.find((z) => z.name === area)?.governorate ?? "GAZA";
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/b2b/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const body = {
         merchantId,
         customer: { name: customerName, phone: customerPhone },
         recipient: {
@@ -178,9 +189,38 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             : null,
         paymentMethod,
         receiptUrl: receiptPreviewUrl || null,
-      }),
-    });
-    const data = await res.json();
+      };
+    const requestId = (requestIdRef.current ??= crypto.randomUUID());
+    const result = await sendOrder({ url: "/api/b2b/orders", body, requestId });
+    if (result.state === "retry") {
+      const stored = outbox.enqueue({
+        requestId,
+        kind: "b2b",
+        url: "/api/b2b/orders",
+        body,
+        summary: `${pickupArea} ← ${deliveryArea} — ${parcelBrief || "طرد"}`,
+        queuedAt: new Date().toISOString(),
+      });
+      if (!stored) {
+        showDialog({ kind: "error", title: "تعذر حفظ الطلب", message: "لا يوجد اتصال، ومساحة التخزين على جهازك ممتلئة. حاول عند توفر الاتصال." });
+        return;
+      }
+      requestIdRef.current = null;
+      setReceiptFileName("");
+      setReceiptPreviewUrl("");
+      setTab("orders");
+      showDialog({
+        kind: "warning",
+        title: "تم حفظ الطلب على جهازك",
+        message: "الاتصال ضعيف أو مقطوع، فسيُرسل الطلب تلقائياً عند عودة الاتصال. لم يصل للعمليات بعد، فلا تغلق التطبيق قبل ذلك.",
+      });
+      return;
+    }
+    const data = (result.state === "sent" ? result.data : { ok: false, messageAr: result.messageAr }) as unknown as {
+      ok: boolean;
+      messageAr?: string;
+      order: { trackingNumber: string };
+    };
     if (!data.ok) {
       showDialog({
         kind: "error",
@@ -189,6 +229,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       });
       return;
     }
+    requestIdRef.current = null;
     setReceiptFileName("");
     setReceiptPreviewUrl("");
     setTab("orders");
@@ -484,6 +525,12 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             </Box>
           </CardContent>
         </Card>
+      )}
+
+      {(!online || outbox.items.length > 0) && (
+        <Box sx={{ mb: 2 }}>
+          <PendingOrders items={outbox.items} online={online} onRetry={() => void outbox.flush()} onDiscard={outbox.discard} />
+        </Box>
       )}
 
       {tab === "orders" && (

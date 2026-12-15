@@ -17,6 +17,8 @@ import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-reposit
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
+import { MemoryOrderRequestStore } from "../../shared/request-dedupe.ts";
+import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-store.adapter.ts";
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
@@ -26,6 +28,7 @@ export const b2bRouter = catchAsyncErrors(Router());
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaMerchant = useDb ? new PrismaMerchantRepository() : null;
 const prismaConfigRepo = useDb ? new PrismaAdminSupportRepository() : null;
+const orderRequests = useDb ? new PrismaOrderRequestStore() : new MemoryOrderRequestStore();
 
 const b2bOrderRepo = {
   async save(o: (typeof b2bOrders)[number]) {
@@ -65,61 +68,87 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
     res.status(503).json(PAYMENT_NOT_CONFIGURED);
     return;
   }
-  const receiptUrl = prismaMerchant
-    ? await storeReceiptImage(req.body.receiptUrl)
-    : req.body.receiptUrl;
-  const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
-  const result = await createB2BOrder(
-    {
-      ...sharedPorts,
-      zonePricing: prismaConfigRepo
-        ? {
-            findFixedFee: (from, to, serviceType) =>
-              prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
-          }
-        : sharedPorts.zonePricing,
-      operations: cfg
-        ? {
-            async isAcceptingOrders() {
-              return evaluateIntakeState(cfg);
-            },
-          }
-        : sharedPorts.operations,
-      agreements: {
-        async findActiveByMerchantId(id) {
-          if (prismaMerchant) {
-            return prismaMerchant.findActiveByMerchantId(id);
-          }
-          return id === merchantAgreement.merchantId ? merchantAgreement : null;
+  const claimKey = req.body.requestId ? `b2b:${merchantId}:${req.body.requestId}` : null;
+  if (claimKey) {
+    const claim = await orderRequests.claim(claimKey);
+    if (claim.state === "pending") {
+      res.status(409).json({ ok: false, error: "RequestInProgress", messageAr: "طلبك قيد المعالجة، لحظات..." });
+      return;
+    }
+    if (claim.state === "done") {
+      const prior = prismaMerchant
+        ? await prismaMerchant.findById(claim.orderId)
+        : (b2bOrders.find((o) => o.orderId === claim.orderId) ?? null);
+      if (prior) {
+        res.json({ ok: true, duplicate: true, order: withoutReceiptImage(prior) });
+        return;
+      }
+      await orderRequests.release(claimKey);
+      await orderRequests.claim(claimKey);
+    }
+  }
+  try {
+    const receiptUrl = prismaMerchant
+      ? await storeReceiptImage(req.body.receiptUrl)
+      : req.body.receiptUrl;
+    const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
+    const result = await createB2BOrder(
+      {
+        ...sharedPorts,
+        zonePricing: prismaConfigRepo
+          ? {
+              findFixedFee: (from, to, serviceType) =>
+                prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
+            }
+          : sharedPorts.zonePricing,
+        operations: cfg
+          ? {
+              async isAcceptingOrders() {
+                return evaluateIntakeState(cfg);
+              },
+            }
+          : sharedPorts.operations,
+        agreements: {
+          async findActiveByMerchantId(id) {
+            if (prismaMerchant) {
+              return prismaMerchant.findActiveByMerchantId(id);
+            }
+            return id === merchantAgreement.merchantId ? merchantAgreement : null;
+          },
         },
+        orders: b2bOrderRepo,
+        adminNotify: { async notifyOrderReadyForPickup() { } },
       },
-      orders: b2bOrderRepo,
-      adminNotify: { async notifyOrderReadyForPickup() { } },
-    },
-    {
-      ...req.body,
-      receiptUrl,
-      merchantId,
-      expectedReadyAt: req.body?.expectedReadyAt
-        ? new Date(req.body.expectedReadyAt)
-        : null,
-    },
-  );
-  if (!result.ok) {
-    res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
-    return;
+      {
+        ...req.body,
+        receiptUrl,
+        merchantId,
+        expectedReadyAt: req.body?.expectedReadyAt
+          ? new Date(req.body.expectedReadyAt)
+          : null,
+      },
+    );
+    if (!result.ok) {
+      if (claimKey) await orderRequests.release(claimKey);
+      res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
+      return;
+    }
+    if (claimKey) await orderRequests.finish(claimKey, result.order.orderId);
+    for (const channel of ["ops", "admin"] as const) {
+      publishNotification({
+        channel,
+        eventType: "NEW_B2B_ORDER",
+        titleAr: "طلب جديد من متجر",
+        bodyAr: `وصل طلب (${result.order.trackingNumber}) مع إشعار الدفع بانتظار المراجعة.`,
+        orderId: result.order.orderId,
+        trackingNumber: result.order.trackingNumber,
+      });
+    }
+    res.status(201).json({ ...result, order: withoutReceiptImage(result.order) });
+  } catch (error) {
+    if (claimKey) await orderRequests.release(claimKey);
+    throw error;
   }
-  for (const channel of ["ops", "admin"] as const) {
-    publishNotification({
-      channel,
-      eventType: "NEW_B2B_ORDER",
-      titleAr: "طلب جديد من متجر",
-      bodyAr: `وصل طلب (${result.order.trackingNumber}) مع إشعار الدفع بانتظار المراجعة.`,
-      orderId: result.order.orderId,
-      trackingNumber: result.order.trackingNumber,
-    });
-  }
-  res.status(201).json({ ...result, order: withoutReceiptImage(result.order) });
 });
 
 b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req, res) => {

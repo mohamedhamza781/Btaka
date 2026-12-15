@@ -36,24 +36,40 @@ export function useRealtimeNotifications(
     const params = new URLSearchParams({ channel });
     if (targetId) params.set("targetId", targetId);
 
-    void (async () => {
+    const seen = new Set<string>();
+    /** Loads the stored notifications; on a catch-up, announces ones missed while offline. */
+    const loadHistory = async (catchUp: boolean) => {
       try {
         const res = await fetch(`/api/notifications/history?${params.toString()}`);
         const data = await res.json();
         if (data.ok && Array.isArray(data.notifications)) {
-          setNotifications(data.notifications);
-          setUnreadCount(data.notifications.length);
+          const list = data.notifications as PushEventData[];
+          const missed = list.filter((n) => !seen.has(n.id));
+          list.forEach((n) => seen.add(n.id));
+          setNotifications(list);
+          setUnreadCount((c) => (catchUp ? c + missed.length : list.length));
+          if (catchUp && missed.length > 0) onEvent(missed[0]);
         }
       } catch {
         // Ignore history fetch error
       }
-    })();
+    };
+    void loadHistory(false);
 
     const source = new EventSource(`/api/notifications/stream?${params.toString()}`);
+    let opened = 0;
+    // The stream reconnects by itself; events that fired meanwhile are fetched here.
+    source.onopen = () => {
+      opened += 1;
+      if (opened > 1) void loadHistory(true);
+    };
+    const onOnline = () => void loadHistory(true);
+    window.addEventListener("online", onOnline);
     source.onmessage = (msg) => {
       try {
         const parsed = JSON.parse(msg.data) as PushEventData & { type?: string };
         if (parsed.type === "CONNECTED") return;
+        seen.add(parsed.id);
         setNotifications((prev) =>
           prev.some((n) => n.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 50),
         );
@@ -80,6 +96,7 @@ export function useRealtimeNotifications(
     };
 
     return () => {
+      window.removeEventListener("online", onOnline);
       source.close();
     };
   }, [channel, targetId]);

@@ -60,6 +60,11 @@ import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
+import { useOutbox } from "../../hooks/useOutbox.ts";
+import { useOnline } from "../../hooks/useOnline.ts";
+import { PendingOrders } from "../../components/PendingOrders.tsx";
+import { sendOrder } from "../../utils/outbox.ts";
+import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -121,6 +126,40 @@ const ORDER_STATUS_AR: Record<
   CANCELLED: { label: "ملغي", color: "error" },
 };
 
+/** Typed fields kept if the app closes before the order is sent (never the receipt image). */
+interface OrderDraft {
+  orderDirection: "DELIVER" | "PICKUP";
+  storeName: string;
+  pickupArea: AreaOption | null;
+  pickupDetails: string;
+  deliveryArea: AreaOption | null;
+  deliveryDetails: string;
+  parcelBrief: string;
+  isFragile: boolean;
+  courierNotes: string;
+  senderName: string;
+  senderPhone: string;
+  recipientName: string;
+  recipientPhone: string;
+}
+
+interface OrderReply {
+  ok: boolean;
+  messageAr?: string;
+  order: {
+    orderId: string;
+    trackingNumber: string;
+    parcelBrief?: string;
+    status: string;
+    assignedCourierName?: string | null;
+    quote: { feeAmount: number };
+    sender: TrackedOrder["sender"];
+    recipient: TrackedOrder["recipient"];
+    createdAt?: string;
+    timeline?: TrackedOrder["timeline"];
+  };
+}
+
 export function CustomerView({
   customer,
   onCustomerUpdated,
@@ -130,11 +169,13 @@ export function CustomerView({
   onCustomerUpdated?: (updated: CustomerSession) => void;
   onLogout?: () => void;
 } = {}) {
+  const draft = useRef(loadDraft<OrderDraft>()).current;
+  const requestIdRef = useRef<string | null>(null);
   const { showDialog, showConfirm, showToast } = useNotify();
   const [tab, setTab] = useState<MainTab>("home");
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
-  const [orderDirection, setOrderDirection] = useState<"DELIVER" | "PICKUP">("DELIVER");
-  const [storeName, setStoreName] = useState("");
+  const [orderDirection, setOrderDirection] = useState<"DELIVER" | "PICKUP">(draft.orderDirection ?? "DELIVER");
+  const [storeName, setStoreName] = useState(draft.storeName ?? "");
   const [availableZones, setAvailableZones] = useState<AreaOption[]>(GAZA_AREAS);
   const [paymentSettings, setPaymentSettings] = useState({
     paymentBeneficiary: "",
@@ -155,23 +196,23 @@ export function CustomerView({
     blackoutEnd?: string;
   }>({ accepting: true });
 
-  const [pickupArea, setPickupArea] = useState<AreaOption | null>(null);
-  const [pickupDetails, setPickupDetails] = useState("");
-  const [deliveryArea, setDeliveryArea] = useState<AreaOption | null>(null);
-  const [deliveryDetails, setDeliveryDetails] = useState("");
-  const [parcelBrief, setParcelBrief] = useState("");
-  const [isFragile, setIsFragile] = useState(false);
-  const [courierNotes, setCourierNotes] = useState("");
+  const [pickupArea, setPickupArea] = useState<AreaOption | null>(draft.pickupArea ?? null);
+  const [pickupDetails, setPickupDetails] = useState(draft.pickupDetails ?? "");
+  const [deliveryArea, setDeliveryArea] = useState<AreaOption | null>(draft.deliveryArea ?? null);
+  const [deliveryDetails, setDeliveryDetails] = useState(draft.deliveryDetails ?? "");
+  const [parcelBrief, setParcelBrief] = useState(draft.parcelBrief ?? "");
+  const [isFragile, setIsFragile] = useState(draft.isFragile ?? false);
+  const [courierNotes, setCourierNotes] = useState(draft.courierNotes ?? "");
 
   const [areaSheetFor, setAreaSheetFor] = useState<AreaTarget>(null);
   const [areaSearch, setAreaSearch] = useState("");
   const [detailsSheetFor, setDetailsSheetFor] = useState<AreaTarget>(null);
   const [tempDetails, setTempDetails] = useState("");
 
-  const [senderName, setSenderName] = useState(customer?.name || "عميل بتكه");
-  const [senderPhone, setSenderPhone] = useState(customer?.phone || "");
-  const [recipientName, setRecipientName] = useState("");
-  const [recipientPhone, setRecipientPhone] = useState("");
+  const [senderName, setSenderName] = useState(draft.senderName ?? (customer?.name || "عميل بتكه"));
+  const [senderPhone, setSenderPhone] = useState(draft.senderPhone ?? (customer?.phone || ""));
+  const [recipientName, setRecipientName] = useState(draft.recipientName ?? "");
+  const [recipientPhone, setRecipientPhone] = useState(draft.recipientPhone ?? "");
   const serviceType = "STANDARD" as const;
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -227,6 +268,45 @@ export function CustomerView({
   const [parcelComplaintMessage, setParcelComplaintMessage] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [savedAddressesOpen, setSavedAddressesOpen] = useState(false);
+
+  useEffect(() => {
+    saveDraft({
+      orderDirection, storeName, pickupArea, pickupDetails, deliveryArea, deliveryDetails,
+      parcelBrief, isFragile, courierNotes, senderName, senderPhone, recipientName, recipientPhone,
+    } satisfies OrderDraft);
+  }, [orderDirection, storeName, pickupArea, pickupDetails, deliveryArea, deliveryDetails, parcelBrief, isFragile, courierNotes, senderName, senderPhone, recipientName, recipientPhone]);
+
+  function resetOrderForm() {
+    clearDraft();
+    requestIdRef.current = null;
+    setPickupArea(null);
+    setDeliveryArea(null);
+    setPickupDetails("");
+    setDeliveryDetails("");
+    setParcelBrief("");
+    setCourierNotes("");
+    setIsFragile(false);
+    setStoreName("");
+    setRecipientName("");
+    setRecipientPhone("");
+    setReceiptFileName("");
+    setReceiptPreviewUrl("");
+    setWizardStep(1);
+  }
+
+  const online = useOnline(() => {
+    void refreshOrders();
+  });
+  const outbox = useOutbox("b2c", (item, data) => {
+    const sent = data as unknown as OrderReply;
+    showToast(`وصل طلبك للعمليات (رقم التتبع ${sent.order?.trackingNumber ?? ""})`, "success");
+    void refreshOrders();
+    void item;
+  });
+  const pendingBlock =
+    !online || outbox.items.length > 0 ? (
+      <PendingOrders items={outbox.items} online={online} onRetry={() => void outbox.flush()} onDiscard={outbox.discard} />
+    ) : null;
 
   async function refreshOrders() {
     try {
@@ -345,6 +425,7 @@ export function CustomerView({
   async function fetchQuote() {
     const from = pickupArea ?? GAZA_AREAS[7];
     const to = deliveryArea ?? GAZA_AREAS[8];
+    try {
     const res = await fetch("/api/b2c/quote", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -378,15 +459,15 @@ export function CustomerView({
     });
     const data = await res.json();
     if (data.ok) setQuoteFee(data.quote.feeAmount);
+    } catch {
+      // Offline: the price is requested again when the order is confirmed.
+    }
   }
 
   async function handleConfirmAndPay() {
     const from = pickupArea ?? GAZA_AREAS[7];
     const to = deliveryArea ?? GAZA_AREAS[8];
-    const res = await fetch("/api/b2c/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const body = {
         customerId: customer?.customerId ?? null,
         isGuest: !customer,
         sender: {
@@ -416,9 +497,36 @@ export function CustomerView({
         scheduleType: "IMMEDIATE",
         paymentMethod,
         receiptUrl: receiptPreviewUrl || null,
-      }),
-    });
-    const data = await res.json();
+      };
+    const requestId = (requestIdRef.current ??= crypto.randomUUID());
+    const result = await sendOrder({ url: "/api/b2c/orders", body, requestId });
+    if (result.state === "retry") {
+      const stored = outbox.enqueue({
+        requestId,
+        kind: "b2c",
+        url: "/api/b2c/orders",
+        body,
+        summary: `${from.label} ← ${to.label} — ${parcelBrief || "طرد"}`,
+        queuedAt: new Date().toISOString(),
+      });
+      if (!stored) {
+        showDialog({
+          kind: "error",
+          title: "تعذر حفظ الطلب",
+          message: "لا يوجد اتصال، ومساحة التخزين على جهازك ممتلئة. حاول عند توفر الاتصال.",
+        });
+        return;
+      }
+      resetOrderForm();
+      setTab("orders");
+      showDialog({
+        kind: "warning",
+        title: "تم حفظ طلبك على جهازك",
+        message: "الاتصال ضعيف أو مقطوع، فحفظنا طلبك هنا وسيُرسل تلقائياً عند عودة الاتصال. الطلب لم يصل للعمليات بعد، فلا تحذف التطبيق قبل ذلك.",
+      });
+      return;
+    }
+    const data = (result.state === "sent" ? result.data : { ok: false, messageAr: result.messageAr }) as unknown as OrderReply;
     if (!data.ok) {
       showDialog({
         kind: "error",
@@ -432,14 +540,14 @@ export function CustomerView({
       trackingNumber: data.order.trackingNumber,
       parcelBrief: data.order.parcelBrief ?? parcelBrief,
       status: data.order.status,
-      courierDisplayName: data.order.assignedCourierName,
+      courierDisplayName: data.order.assignedCourierName ?? null,
       feeAmount: data.order.quote.feeAmount,
       sender: data.order.sender,
       recipient: data.order.recipient,
       createdAt: data.order.createdAt ?? new Date().toISOString(),
-      timeline: data.order.timeline,
+      timeline: data.order.timeline ?? [],
     });
-    setWizardStep(1);
+    resetOrderForm();
     setTab("orders");
     void refreshOrders();
     showDialog({
@@ -457,10 +565,16 @@ export function CustomerView({
   async function handleTrack(numOverride?: string) {
     const tn = (numOverride ?? trackNumber).trim();
     if (!tn) return;
-    const res = await fetch(
-      `/api/b2c/track?trackingNumber=${encodeURIComponent(tn)}&phone=${encodeURIComponent(trackPhone)}`,
-    );
-    const data = await res.json();
+    let data;
+    try {
+      const res = await fetch(
+        `/api/b2c/track?trackingNumber=${encodeURIComponent(tn)}&phone=${encodeURIComponent(trackPhone)}`,
+      );
+      data = await res.json();
+    } catch {
+      showDialog({ kind: "warning", title: "لا يوجد اتصال", message: "تعذر الاتصال بالخادم، تأكد من الإنترنت وأعد المحاولة." });
+      return;
+    }
     if (!data.ok) {
       setTracked(null);
       showDialog({
@@ -483,11 +597,17 @@ export function CustomerView({
       cancelLabel: "تراجع",
       destructive: true,
       onConfirm: async () => {
-        const res = await fetch(
-          `/api/b2c/orders/${encodeURIComponent(targetOrder.orderId)}/cancel`,
-          { method: "POST" },
-        );
-        const data = await res.json();
+        let data;
+        try {
+          const res = await fetch(
+            `/api/b2c/orders/${encodeURIComponent(targetOrder.orderId)}/cancel`,
+            { method: "POST" },
+          );
+          data = await res.json();
+        } catch {
+          showDialog({ kind: "warning", title: "لا يوجد اتصال", message: "لم يتم إرسال طلب الإلغاء. تأكد من الإنترنت وأعد المحاولة." });
+          return;
+        }
         if (!data.ok) {
           showDialog({
             kind: "error",
@@ -726,6 +846,8 @@ export function CustomerView({
             {/* Single-Slide Swipeable Ad Banner Carousel */}
             <AdBannerCarousel onDefaultClick={() => setTab("send")} />
             <InstallAppPrompt />
+
+            {pendingBlock}
 
             {/* Recent Orders Header */}
             <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1316,6 +1438,7 @@ export function CustomerView({
             <Typography variant="h6" fontWeight={800} align="center">
               طلباتي
             </Typography>
+            {pendingBlock}
 
             <TextField
               fullWidth
