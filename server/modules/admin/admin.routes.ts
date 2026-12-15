@@ -8,6 +8,7 @@ import { currentStaff } from "../iam/accounts.ts";
 import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "../iam/passwords.ts";
 import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
+import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState, isValidTimeHHmm } from "../operations/intake-window.ts";
 import {
@@ -21,6 +22,7 @@ import {
   b2cOrders,
   complaints,
   couriers,
+  merchantChats,
   nextId,
   operationsState,
   serviceZones,
@@ -64,6 +66,7 @@ export const inMemoryAds: Array<{
 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaAdminRepo = useDb ? new PrismaAdminSupportRepository() : null;
+const prismaMerchantRepo = useDb ? new PrismaMerchantRepository() : null;
 
 const auditPort = {
   async append(entry: (typeof auditEntries)[number]) {
@@ -134,7 +137,7 @@ const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/(dispatch|orders|intake)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
-  [/^\/(complaints|ads)(\/|$)/, "support:manage"],
+  [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
 ];
 
 // Every admin route needs an active staff session; mutations also need a permission.
@@ -200,10 +203,11 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
 });
 
 adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) => {
-  const { orderId, courierId, driverFee } = req.body as {
+  const { orderId, courierId, driverFee, etaMinutes } = req.body as {
     orderId: string;
     courierId: string;
     driverFee?: number;
+    etaMinutes?: number;
   };
   const parsedDriverFee =
     driverFee !== undefined && driverFee !== null && Number.isFinite(Number(driverFee))
@@ -229,7 +233,7 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
       return;
     }
   }
-  if (prismaAdminRepo && !(await prismaAdminRepo.assignCourier(orderId, courierId, parsedDriverFee))) {
+  if (prismaAdminRepo && !(await prismaAdminRepo.assignCourier(orderId, courierId, parsedDriverFee, etaMinutes))) {
     rejectState(res);
     return;
   }
@@ -384,6 +388,41 @@ adminRouter.post("/refunds", validate(adminSchemas.refund), async (req, res) => 
     },
   );
   res.json(result);
+});
+
+adminRouter.get("/merchant-messages", validate(), async (_req, res) => {
+  if (prismaMerchantRepo) {
+    res.json({ ok: true, threads: await prismaMerchantRepo.listThreads() });
+    return;
+  }
+  const byMerchant = new Map<string, unknown[]>();
+  for (const c of merchantChats) {
+    const list = byMerchant.get(c.merchantId) ?? [];
+    list.push({ id: c.id, sender: c.sender, text: c.text, at: c.at, hasAttachment: Boolean(c.attachment) });
+    byMerchant.set(c.merchantId, list);
+  }
+  res.json({
+    ok: true,
+    threads: [...byMerchant].map(([merchantId, messages]) => ({ merchantId, merchantName: merchantId, messages })),
+  });
+});
+
+adminRouter.get("/merchant-messages/:messageId/attachment", validate(adminSchemas.messageAttachment), async (req, res) => {
+  const attachment = prismaMerchantRepo
+    ? await prismaMerchantRepo.getMessageAttachment(req.params.messageId)
+    : (merchantChats.find((c) => c.id === req.params.messageId)?.attachment ?? null);
+  res.json({ ok: true, attachment });
+});
+
+adminRouter.post("/merchant-messages/:merchantId/reply", validate(adminSchemas.merchantReply), async (req, res) => {
+  const text = String(req.body?.text ?? "").trim();
+  if (prismaMerchantRepo) {
+    res.status(201).json({ ok: true, message: await prismaMerchantRepo.addMessage(req.params.merchantId, text, null, "ADMIN") });
+    return;
+  }
+  const msg = { id: nextId("chat"), merchantId: req.params.merchantId, sender: "ADMIN" as const, text, attachment: null, at: new Date() };
+  merchantChats.push(msg);
+  res.status(201).json({ ok: true, message: { id: msg.id, sender: msg.sender, text, at: msg.at, hasAttachment: false } });
 });
 
 adminRouter.get("/refunds", validate(), async (_req, res) => {
@@ -863,7 +902,7 @@ adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecis
       return;
     }
   }
-  if (prismaAdminRepo && !(await prismaAdminRepo.setOpsDecision(req.params.orderId, decision, note))) {
+  if (prismaAdminRepo && !(await prismaAdminRepo.setOpsDecision(req.params.orderId, decision, note, req.body?.etaMinutes))) {
     rejectState(res);
     return;
   }

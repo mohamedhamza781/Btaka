@@ -2,7 +2,7 @@
  * Governance Core Engine Integration & Invariant Tests
  * Verifies Policy Engine, State Guardian Hash-Chaining, Story Lifecycle, and Multi-Stack detection.
  *
- * @copyright 2026 Muath R Abu Ouda
+ * @copyright 2026 Test Approver
  * @license MIT
  */
 
@@ -382,7 +382,7 @@ Some descriptive text without any table.
           JSON.stringify({
             strictKeyEnforcement: true,
             allowedKeyFingerprints: ["4A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B"],
-            allowedSigners: ["Muath R Abu Ouda"],
+            allowedSigners: ["Test Approver"],
           }),
           "utf8",
         );
@@ -397,7 +397,7 @@ Some descriptive text without any table.
 
         // 2. Attack Simulation: An agent alters criteria and attempts to self-approve with forged name/email
         // Since tempDir has no signed Git commit (%G? is not 'G' or not a git repo), it MUST be rejected
-        const attackResult = approveSpec("Muath R Abu Ouda", {}, tempDir);
+        const attackResult = approveSpec("Test Approver", {}, tempDir);
         assert.equal(attackResult, false, "Approval must fail when cryptographic key signature is missing");
 
         // 3. Ensure no state file was generated or modified
@@ -601,8 +601,8 @@ Some descriptive text without any table.
         writeFileSync(
           join(govDir, "authorized-approvers.json"),
           JSON.stringify({
-            allowedGitHubActors: ["mohamedhamza781"],
-            allowedSigners: ["Muath R Abu Ouda"],
+            allowedGitHubActors: ["test-approver"],
+            allowedSigners: ["Test Approver"],
           }),
           "utf8",
         );
@@ -612,7 +612,7 @@ Some descriptive text without any table.
         assert.equal(unauthorizedResult, false, "Unauthorized GitHub actor must be rejected");
 
         // Authorized actor is accepted in non-strict mode
-        const authorizedResult = approveSpec("Muath R Abu Ouda", { actor: "mohamedhamza781" }, tempDir);
+        const authorizedResult = approveSpec("Test Approver", { actor: "test-approver" }, tempDir);
         assert.equal(authorizedResult, true, "Authorized GitHub actor must be accepted");
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
@@ -1065,7 +1065,7 @@ test("verifies criteria 1.1 and 1.2", () => {});
 
         // Rebaseline spec
         const res = rebaselineSpec(
-          "Muath R Abu Ouda",
+          "Test Approver",
           "Migration baseline for tests",
           {},
           tempDir,

@@ -373,7 +373,12 @@ export class PrismaAdminSupportRepository
     return (await this.assignmentBlocker(orderId, courierId)) === null;
   }
 
-  async assignCourier(orderId: string, courierId: string, driverFee?: number): Promise<boolean> {
+  async assignCourier(
+    orderId: string,
+    courierId: string,
+    driverFee?: number,
+    etaMinutes?: number,
+  ): Promise<boolean> {
     const courier = await prisma.courier.findUnique({ where: { id: courierId } });
     if (!courier?.isActive || (await this.assignmentBlocker(orderId, courierId))) return false;
     if (await this.hasUnconfirmedPayment(orderId)) return false;
@@ -389,6 +394,7 @@ export class PrismaAdminSupportRepository
           status: "COURIER_ASSIGNED",
           opsStatus: "APPROVED",
           courierAccept: "PENDING",
+          ...(etaMinutes ? { etaMinutes, etaSetAt: new Date() } : {}),
           ...(typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0
             ? { driverFee }
             : {}),
@@ -410,6 +416,7 @@ export class PrismaAdminSupportRepository
     orderId: string,
     decision: "APPROVED" | "REJECTED",
     note?: string,
+    etaMinutes?: number,
   ): Promise<boolean> {
     const approved = decision === "APPROVED";
     const message = note?.trim() || (approved ? "تمت الموافقة على الطلب من العمليات" : "تم رفض الطلب من العمليات");
@@ -421,7 +428,11 @@ export class PrismaAdminSupportRepository
           status: { in: approved ? ALLOWED_FROM.opsApprove : ALLOWED_FROM.opsReject },
         },
         data: approved
-          ? { opsStatus: "APPROVED", opsNote: message }
+          ? {
+              opsStatus: "APPROVED",
+              opsNote: message,
+              ...(etaMinutes ? { etaMinutes, etaSetAt: new Date() } : {}),
+            }
           : { opsStatus: "REJECTED", opsNote: message, status: "CANCELLED", failureReason: message },
       });
       if (count === 0) return false;
@@ -1011,6 +1022,8 @@ export class PrismaAdminSupportRepository
           opsNote: row.opsNote,
           courierAccept: row.courierAccept,
           failureReason: row.failureReason ?? null,
+          etaMinutes: row.etaMinutes,
+          etaSetAt: row.etaSetAt,
           courierId: row.courierId,
           assignedCourierName: row.courier?.name ?? null,
           assignedCourierPhone: row.courier?.phone ?? null,

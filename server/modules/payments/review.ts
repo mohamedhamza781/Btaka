@@ -32,3 +32,24 @@ export function paymentBlocksDispatch(
 ): boolean {
   return Boolean(payment?.status && payment.status !== "CONFIRMED");
 }
+
+export const PAYMENT_NOT_CONFIGURED = {
+  ok: false,
+  error: "PaymentNotConfigured",
+  messageAr: "بيانات الدفع غير متوفرة حالياً، يرجى التواصل مع الدعم",
+} as const;
+
+/** A method can take orders only when its account is filled in and switched on. */
+export function isPaymentConfigured(
+  cfg: {
+    bankTransferEnabled: boolean;
+    eWalletEnabled: boolean;
+    bankAccountNumber: string;
+    walletNumber: string;
+  },
+  method: string,
+): boolean {
+  return method === "E_WALLET"
+    ? cfg.eWalletEnabled && cfg.walletNumber.trim() !== ""
+    : cfg.bankTransferEnabled && cfg.bankAccountNumber.trim() !== "";
+}

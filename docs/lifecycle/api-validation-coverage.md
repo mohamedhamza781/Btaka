@@ -32,6 +32,7 @@ Schemas live in `server/shared/schemas.ts`. `none` means body, query and params 
 | POST | `/api/b2b/orders` | `b2bSchemas.create` |
 | POST | `/api/b2b/orders/:orderId/ready` | `b2bSchemas.ready` |
 | POST | `/api/b2b/chat` | `b2bSchemas.chat` |
+| GET | `/api/b2b/chat/:messageId/attachment` | `b2bSchemas.chatAttachment` |
 | GET | `/api/courier/tasks` | `courierSchemas.own` |
 | POST | `/api/courier/sync` | `courierSchemas.sync` |
 | POST | `/api/courier/maintenance` | `courierSchemas.maintenance` |
@@ -48,6 +49,9 @@ Schemas live in `server/shared/schemas.ts`. `none` means body, query and params 
 | POST | `/api/admin/staff` | `adminSchemas.createStaff` |
 | PATCH | `/api/admin/staff/:staffId` | `adminSchemas.updateStaff` |
 | POST | `/api/admin/refunds` | `adminSchemas.refund` |
+| GET | `/api/admin/merchant-messages` | none |
+| GET | `/api/admin/merchant-messages/:messageId/attachment` | `adminSchemas.messageAttachment` |
+| POST | `/api/admin/merchant-messages/:merchantId/reply` | `adminSchemas.merchantReply` |
 | GET | `/api/admin/refunds` | none |
 | POST | `/api/admin/refunds/:refundId/decision` | `adminSchemas.refundDecision` |
 | GET | `/api/admin/cancel-requests` | none |

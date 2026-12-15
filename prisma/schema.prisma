@@ -78,11 +78,11 @@ model OperationsConfig {
   expressMult         Float    @default(1.5)
   minFee              Float    @default(10)
   driverCommissionPct Float    @default(75)
-  paymentBeneficiary  String   @default("شركة بتكه لتوصيل الطرود")
-  bankName            String   @default("بنك فلسطين — حساب جاري")
-  bankAccountNumber   String   @default("PS92PALS04581234567890")
-  walletName          String   @default("محفظة PalPay الإلكترونية")
-  walletNumber        String   @default("0599-800-900")
+  paymentBeneficiary  String   @default("")
+  bankName            String   @default("")
+  bankAccountNumber   String   @default("")
+  walletName          String   @default("")
+  walletNumber        String   @default("")
   paymentQr            String? // data URL uploaded by an admin
   paymentNoteAr       String   @default("يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع")
   bankTransferEnabled Boolean  @default(true)
@@ -134,7 +134,9 @@ model MerchantMessage {
   id         String   @id @default(cuid())
   merchantId String
   merchant   Merchant @relation(fields: [merchantId], references: [id])
+  sender     String   @default("MERCHANT") // MERCHANT | ADMIN
   text       String
+  attachment String? // invoice photo as a data URL
   createdAt  DateTime @default(now())
 
   @@index([merchantId, createdAt])
@@ -204,6 +206,8 @@ model Order {
   failureReason   String?
   retryFeeAmount  Float           @default(0)
   cancelRequest   String? // PENDING | APPROVED | REJECTED
+  etaMinutes      Int? // delivery time set by Operations
+  etaSetAt        DateTime?
   timeline        OrderTimelineEvent[]
   payment         PaymentTransaction?
   refunds         RefundRequest[]

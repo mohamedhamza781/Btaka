@@ -57,6 +57,8 @@ import {
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
+import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
+import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -96,6 +98,7 @@ interface AdminOverview {
   b2cCount: number;
   b2bCount: number;
   orders: Array<{
+    etaMinutes?: number | null;
     orderId: string;
     trackingNumber: string;
     orderType?: "B2C" | "B2B";
@@ -236,7 +239,7 @@ export function AdminView() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "audit"
+    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "audit"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -273,11 +276,11 @@ export function AdminView() {
   const [blackoutEnabled, setBlackoutEnabled] = useState(false);
   const [blackoutStart, setBlackoutStart] = useState("22:00");
   const [blackoutEnd, setBlackoutEnd] = useState("08:00");
-  const [paymentBeneficiary, setPaymentBeneficiary] = useState("شركة بتكه لتوصيل الطرود");
-  const [bankName, setBankName] = useState("بنك فلسطين — حساب جاري");
-  const [bankAccountNumber, setBankAccountNumber] = useState("PS92PALS04581234567890");
-  const [walletName, setWalletName] = useState("محفظة PalPay الإلكترونية");
-  const [walletNumber, setWalletNumber] = useState("0599-800-900");
+  const [paymentBeneficiary, setPaymentBeneficiary] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [walletName, setWalletName] = useState("");
+  const [walletNumber, setWalletNumber] = useState("");
   const [paymentNoteAr, setPaymentNoteAr] = useState(
     "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
   );
@@ -392,11 +395,16 @@ export function AdminView() {
     return { percent: 14, label: "1/7 طلب جديد", color: "warning" };
   }
 
+  const eta = useEtaPrompt();
+
   async function handleAdminOpsDecision(orderId: string, decision: "APPROVED" | "REJECTED") {
+    const known = overview?.orders.find((o) => o.orderId === orderId)?.etaMinutes;
+    const etaMinutes = decision === "APPROVED" && !known ? await eta.ask() : undefined;
+    if (decision === "APPROVED" && !known && etaMinutes === null) return;
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/ops-decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision }),
+      body: JSON.stringify({ decision, ...(etaMinutes ? { etaMinutes } : {}) }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -595,6 +603,7 @@ export function AdminView() {
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
+        { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
         { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
@@ -608,6 +617,7 @@ export function AdminView() {
           | "ads"
           | "staff"
           | "complaints"
+          | "merchants"
           | "audit",
         )
       }
@@ -859,10 +869,12 @@ export function AdminView() {
                                   color="primary"
                                   disabled={!selectedDrv}
                                   onClick={async () => {
+                                    const etaMinutes = ord.etaMinutes ? undefined : await eta.ask();
+                                    if (!ord.etaMinutes && etaMinutes === null) return;
                                     const r = await fetch("/api/admin/dispatch", {
                                       method: "POST",
                                       headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ orderId: ord.orderId, courierId: selectedDrv }),
+                                      body: JSON.stringify({ orderId: ord.orderId, courierId: selectedDrv, ...(etaMinutes ? { etaMinutes } : {}) }),
                                     });
                                     const d = await r.json();
                                     if (d.ok) {
@@ -2473,6 +2485,8 @@ export function AdminView() {
           </Grid2>
         </Grid2>
       )}
+      {tab === "merchants" && <MerchantInbox />}
+
       {overview && tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
           <CardContent sx={{ p: 3 }}>
@@ -2538,6 +2552,8 @@ export function AdminView() {
       )}
 
       {/* Full Customer Order Details & 7-Stage Workflow Dialog */}
+      {eta.dialog}
+
       <Dialog open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)} fullWidth maxWidth="sm">
         <DialogTitle fontWeight={800}>
           تفاصيل الطلب ومسار التوصيل — {selectedOrder?.trackingNumber}

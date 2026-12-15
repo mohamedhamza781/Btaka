@@ -483,7 +483,7 @@ echo "[INFO] Running Governance Pre-Commit Verification on project..."
 if command -v governance >/dev/null 2>&1; then
   governance check || exit 1
 elif command -v npx >/dev/null 2>&1; then
-  npx --no-install ai-governance check || exit 1
+  npx --no-install governance check || exit 1
 fi
 # --- END GOVERNANCE PRE-COMMIT ---
 `;
@@ -652,7 +652,7 @@ jobs:
 ${stackSteps}
       - name: Run AI Governance Verification Gate
         run: |
-          npx ai-governance check
+          npm run check
 `;
 
   writeFileSync(workflowPath, workflowContent, "utf8");

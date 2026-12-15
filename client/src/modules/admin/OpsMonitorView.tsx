@@ -61,6 +61,8 @@ import {
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
+import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
+import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 
 interface TimelineEntry {
   status: string;
@@ -69,6 +71,7 @@ interface TimelineEntry {
 }
 
 interface MonitorOrder {
+  etaMinutes?: number | null;
   orderId: string;
   trackingNumber: string;
   orderType: "B2C" | "B2B";
@@ -229,7 +232,7 @@ function getDriverStatus(c: MonitorCourier): {
 
 export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
-    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints"
+    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants"
   >("pipeline");
   const [orders, setOrders] = useState<MonitorOrder[]>([]);
   const [couriers, setCouriers] = useState<MonitorCourier[]>([]);
@@ -344,6 +347,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     },
   );
 
+  const eta = useEtaPrompt();
+
   async function handleAssign(orderId: string, isReassign = false) {
     const courierId = selectedCourierByOrder[orderId] || couriers[0]?.courierId;
     if (!courierId) {
@@ -356,6 +361,9 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
     const rawFee = driverFeeByOrder[orderId];
     const parsedFee = rawFee !== undefined && rawFee.trim() !== "" ? Number(rawFee) : undefined;
+    const known = orders.find((o) => o.orderId === orderId)?.etaMinutes;
+    const etaMinutes = known ? undefined : await eta.ask();
+    if (!known && etaMinutes === null) return;
     const res = await fetch("/api/admin/dispatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -363,6 +371,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         orderId,
         courierId,
         actorId: staff?.userId,
+        ...(etaMinutes ? { etaMinutes } : {}),
         ...(parsedFee !== undefined && Number.isFinite(parsedFee) ? { driverFee: parsedFee } : {}),
       }),
     });
@@ -395,12 +404,15 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     decision: "APPROVED" | "REJECTED",
     note?: string,
   ) {
+    const known = orders.find((o) => o.orderId === orderId)?.etaMinutes;
+    const etaMinutes = decision === "APPROVED" && !known ? await eta.ask() : undefined;
+    if (decision === "APPROVED" && !known && etaMinutes === null) return;
     const res = await fetch(
       `/api/admin/orders/${encodeURIComponent(orderId)}/ops-decision`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, note }),
+        body: JSON.stringify({ decision, note, ...(etaMinutes ? { etaMinutes } : {}) }),
       },
     );
     const data = await res.json();
@@ -522,10 +534,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "zones", label: "المناطق المتاحة للتوصيل", icon: <ZoneIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
+        { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
-        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints")
+        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants")
       }
       userTitle={staff?.displayName || "موظف العمليات والمتابعة"}
       userSubtitle={staff?.roleName || "OperationsMonitor"}
@@ -1409,6 +1422,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         />
       )}
 
+      {tab === "merchants" && <MerchantInbox />}
+
       {tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
           <CardContent sx={{ p: 2.5 }}>
@@ -1607,6 +1622,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
           <Button onClick={() => setTimelineOrder(null)}>إغلاق</Button>
         </DialogActions>
       </Dialog>
+
+      {eta.dialog}
 
       {/* Resolve Address / Delay Issue Dialog */}
       <Dialog open={Boolean(issueOrder)} onClose={() => setIssueOrder(null)} fullWidth maxWidth="xs">

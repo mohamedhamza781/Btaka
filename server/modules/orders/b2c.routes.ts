@@ -15,7 +15,7 @@ import { PrismaOrderRepository } from "../../adapters/prisma/order-repository.ad
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
-import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
@@ -121,6 +121,10 @@ b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), as
     res.status(400).json(RECEIPT_REQUIRED);
     return;
   }
+  if (prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), req.body.paymentMethod)) {
+    res.status(503).json(PAYMENT_NOT_CONFIGURED);
+    return;
+  }
   const receiptUrl = prismaRepo
     ? await storeReceiptImage(req.body.receiptUrl)
     : req.body.receiptUrl;
@@ -176,6 +180,8 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
       courierAccept: meta?.courierAccept ?? "NONE",
       failureReason: meta?.failureReason ?? null,
       cancelRequest: meta?.cancelRequest ?? null,
+      etaMinutes: result.order.etaMinutes ?? null,
+      etaSetAt: result.order.etaSetAt ?? null,
     },
   });
 });

@@ -41,12 +41,16 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { orderStatusLabel } from "../../utils/labels.ts";
+import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
+import { AttachmentLink } from "../../components/MerchantInbox.tsx";
 
 interface MerchantOrderItem {
   orderId: string;
   trackingNumber: string;
   customer: { name: string; phone: string };
   status: string;
+  etaMinutes?: number | null;
+  etaSetAt?: string | null;
   readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
   feeAmount: number;
   feePayer: string;
@@ -58,6 +62,7 @@ interface ChatMessage {
   sender: "MERCHANT" | "ADMIN";
   text: string;
   at: string;
+  hasAttachment?: boolean;
 }
 
 export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null } = {}) {
@@ -86,6 +91,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   });
   const { showDialog, showToast } = useNotify();
   const [chatInput, setChatInput] = useState("");
+  const [chatPhoto, setChatPhoto] = useState("");
 
   async function loadOrders() {
     setLoading(true);
@@ -213,16 +219,19 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
 
   async function handleSendChat(e: FormEvent) {
     e.preventDefault();
-    if (!chatInput.trim()) return;
+    if (!chatInput.trim() && !chatPhoto) return;
     const res = await fetch("/api/b2b/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: chatInput }),
+      body: JSON.stringify({ text: chatInput, ...(chatPhoto ? { attachment: chatPhoto } : {}) }),
     });
     const data = await res.json();
     if (data.ok) {
       setChatInput("");
+      setChatPhoto("");
       await loadOrders();
+    } else {
+      showToast(data.messageAr ?? "تعذر إرسال الرسالة", "error");
     }
   }
 
@@ -551,6 +560,20 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell>{o.customer.name}</TableCell>
                       <TableCell>
                         <Chip label={orderStatusLabel(o.status)} size="small" color="primary" variant="outlined" />
+                        {o.etaMinutes ? (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {(() => {
+                              const left = etaRemainingMs(o.etaMinutes, o.etaSetAt, Date.now());
+                              return o.status === "DELIVERED" || o.status === "CANCELLED"
+                                ? `وقت التوصيل: ${o.etaMinutes} دقيقة`
+                                : `متبقي ${formatCountdown(left ?? 0)} من ${o.etaMinutes} دقيقة`;
+                            })()}
+                          </Typography>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            الوقت بانتظار العمليات
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell>{o.readinessStatus}</TableCell>
                       <TableCell>
@@ -608,6 +631,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     {c.sender === "MERCHANT" ? "المتجر" : "الإدارة"}
                   </Typography>
                   <Typography variant="body2">{c.text}</Typography>
+                  {c.hasAttachment && <AttachmentLink url={`/api/b2b/chat/${c.id}/attachment`} />}
                 </Box>
               ))}
             </Stack>
@@ -619,6 +643,18 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
               />
+              <Button component="label" variant="outlined" color={chatPhoto ? "success" : "primary"}>
+                {chatPhoto ? "تم إرفاق فاتورة" : "إرفاق فاتورة"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void readReceiptFileAsDataUrl(file).then(setChatPhoto).catch(() => showToast("يرجى اختيار صورة صالحة", "error"));
+                  }}
+                />
+              </Button>
               <Button type="submit" variant="contained">
                 إرسال
               </Button>

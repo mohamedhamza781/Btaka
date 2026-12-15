@@ -130,18 +130,69 @@ export class PrismaMerchantRepository
     };
   }
 
+  /** Photos are left out of lists (AC 17.4); `hasAttachment` says one can be loaded. */
   async listMessages(merchantId: string) {
-    const rows = await prisma.merchantMessage.findMany({
-      where: { merchantId },
-      orderBy: { createdAt: "asc" },
-      take: 200,
-    });
-    return rows.map((m) => ({ id: m.id, sender: "MERCHANT" as const, text: m.text, at: m.createdAt }));
+    const [rows, withPhoto] = await Promise.all([
+      prisma.merchantMessage.findMany({
+        where: { merchantId },
+        orderBy: { createdAt: "asc" },
+        take: 200,
+        select: { id: true, sender: true, text: true, createdAt: true },
+      }),
+      prisma.merchantMessage.findMany({ where: { merchantId, attachment: { not: null } }, select: { id: true } }),
+    ]);
+    const photos = new Set(withPhoto.map((m) => m.id));
+    return rows.map((m) => ({
+      id: m.id,
+      sender: m.sender === "ADMIN" ? ("ADMIN" as const) : ("MERCHANT" as const),
+      text: m.text,
+      at: m.createdAt,
+      hasAttachment: photos.has(m.id),
+    }));
   }
 
-  async addMessage(merchantId: string, text: string) {
-    const m = await prisma.merchantMessage.create({ data: { merchantId, text } });
-    return { id: m.id, sender: "MERCHANT" as const, text: m.text, at: m.createdAt };
+  async addMessage(
+    merchantId: string,
+    text: string,
+    attachment: string | null = null,
+    sender: "MERCHANT" | "ADMIN" = "MERCHANT",
+  ) {
+    const m = await prisma.merchantMessage.create({ data: { merchantId, text, attachment, sender } });
+    return { id: m.id, sender, text: m.text, at: m.createdAt, hasAttachment: attachment !== null };
+  }
+
+  /** One photo; a merchant may only read its own. */
+  async getMessageAttachment(messageId: string, merchantId?: string): Promise<string | null> {
+    const m = await prisma.merchantMessage.findFirst({
+      where: { id: messageId, ...(merchantId ? { merchantId } : {}) },
+      select: { attachment: true },
+    });
+    return m?.attachment ?? null;
+  }
+
+  /** Every merchant that has written, newest conversation first. */
+  async listThreads() {
+    const rows = await prisma.merchantMessage.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 400,
+      select: { id: true, merchantId: true, sender: true, text: true, createdAt: true, merchant: { select: { name: true } } },
+    });
+    const withPhoto = new Set(
+      (await prisma.merchantMessage.findMany({ where: { attachment: { not: null } }, select: { id: true } })).map((m) => m.id),
+    );
+    const threads = new Map<string, { merchantId: string; merchantName: string; messages: unknown[] }>();
+    for (const m of rows) {
+      const thread = threads.get(m.merchantId) ?? { merchantId: m.merchantId, merchantName: m.merchant.name, messages: [] };
+      thread.messages.unshift({
+        id: m.id,
+        sender: m.sender === "ADMIN" ? "ADMIN" : "MERCHANT",
+        text: m.text,
+        at: m.createdAt,
+        hasAttachment: withPhoto.has(m.id),
+      });
+      threads.set(m.merchantId, thread);
+    }
+    return [...threads.values()];
   }
 
   async listByMerchant(merchantId: string): Promise<B2BOrder[]> {
@@ -184,6 +235,8 @@ export class PrismaMerchantRepository
             status: row.payment.status,
           }
         : null,
+      etaMinutes: row.etaMinutes,
+      etaSetAt: row.etaSetAt,
       createdAt: row.createdAt,
     }));
   }

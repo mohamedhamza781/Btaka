@@ -22,6 +22,12 @@ services:
         value: "*"
       - key: SESSION_SECRET
         generateValue: true
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_MERCHANT_EMAIL
+        sync: false
+      - key: SEED_COURIER_PHONE
+        sync: false
       - key: SEED_ADMIN_PASSWORD
         sync: false
       - key: SEED_MERCHANT_PASSWORD

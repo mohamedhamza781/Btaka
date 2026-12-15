@@ -1,6 +1,6 @@
 # ==============================================================================
 # CODEOWNERS for AI Governance Engine
-# Enforces mandatory human approval from the repository lead architect
+# Enforces mandatory human approval from the repository owner
 # on all root-of-trust files, governance state, policies, workflows, and standards.
 # ==============================================================================
 

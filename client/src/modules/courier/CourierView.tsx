@@ -53,6 +53,7 @@ import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 import { useNotify } from "../../components/NotificationProvider.tsx";
+import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 
 type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
 type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
@@ -452,6 +453,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: primaryActive ? 20 : 12 }}>
       <Container maxWidth="xs" sx={{ pt: 2, px: 2 }}>
+        <InstallAppPrompt />
         {queue.length > 0 && !offlineMode && (
           <Button
             fullWidth

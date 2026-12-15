@@ -29,6 +29,7 @@ const role = z.enum(["customer", "merchant", "courier", "admin", "ops"]);
 const vehicleType = z.enum(["BICYCLE", "CAR", "VAN", "PICKUP_TRUCK"]);
 const permissions = z.array(z.string().regex(/^[a-z_]+:[a-z_]+$/)).max(20);
 const legacyId = text(80).nullish();
+const eta = z.number().int().min(5).max(720); // minutes
 
 export const appSchemas = {
   notifications: { query: z.strictObject({ channel, targetId: text(80).optional() }) },
@@ -95,7 +96,13 @@ export const b2bSchemas = {
     }),
   },
   ready: { params: idParams("orderId"), body: z.strictObject({ merchantId: legacyId }) },
-  chat: { body: z.strictObject({ text: text(2000).optional() }) },
+  chat: {
+    body: z.strictObject({
+      text: text(2000).optional(),
+      attachment: z.string().refine((v) => isUploadedReceipt(v)).optional(),
+    }),
+  },
+  chatAttachment: { params: idParams("messageId") },
 };
 
 const mutation = z.strictObject({
@@ -191,6 +198,7 @@ export const adminSchemas = {
       courierId: id,
       actorId: legacyId,
       driverFee: amount.optional(),
+      etaMinutes: eta.optional(),
     }),
   },
   createStaff: {
@@ -308,7 +316,11 @@ export const adminSchemas = {
   orderOnly: { params: idParams("orderId") },
   opsDecision: {
     params: idParams("orderId"),
-    body: z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]), note: text(500).optional() }),
+    body: z.strictObject({
+      decision: z.enum(["APPROVED", "REJECTED"]),
+      note: text(500).optional(),
+      etaMinutes: eta.optional(),
+    }),
   },
   createZone: {
     body: z.strictObject({
@@ -337,5 +349,10 @@ export const adminSchemas = {
       expressFee: amount.nullish(),
     }),
   },
+  merchantReply: {
+    params: idParams("merchantId"),
+    body: z.strictObject({ text: text(2000).min(1) }),
+  },
+  messageAttachment: { params: idParams("messageId") },
   deleteZonePricing: { params: idParams("ruleId") },
 };

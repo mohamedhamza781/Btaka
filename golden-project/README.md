@@ -1,7 +1,7 @@
 # Golden Project
 
 > **The Living Reference Architecture Implementation**  
-> _Part of the AI Governance Platform (`@mohamedhamza781/ai-governance`)._  
+> _Part of the AI Governance Platform (`ai-governance`)._  
 > _Architected by Muath R Abu Ouda._
 
 ---

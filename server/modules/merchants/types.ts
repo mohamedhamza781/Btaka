@@ -44,6 +44,8 @@ export interface B2BOrder {
   status: OrderStatus;
   assignedCourier: { name: string; phone: string } | null;
   receipt: PaymentReceipt | null;
+  etaMinutes?: number | null;
+  etaSetAt?: Date | null;
   createdAt: Date;
 }
 

@@ -266,3 +266,24 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 15.2 | Password guesses for one account from many addresses | They exceed 10 in 15 minutes | The account is locked until the window ends |
 | 15.3 | A receipt photo | It is uploaded | It is reduced to about 150 kB or less before sending |
 | 15.4 | A list of orders | It is returned | It carries no receipt images; staff load one image when they open an order |
+
+---
+
+### Story 16: Delivery Time Set by Operations
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 16.1 | A new order | Operations approve it or assign a courier | They enter the delivery time in minutes, and it is stored with the moment it was set |
+| 16.2 | An order with a delivery time | The customer or the merchant opens it | They see that time and the time left; before it is set they see that Operations will set it |
+| 16.3 | The system | It shows a delivery time | It never computes one itself |
+
+---
+
+### Story 17: Merchant Inbox
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 17.1 | A merchant | Sends a message, optionally with an invoice photo | Staff with `support:manage` see it with the merchant's name and are notified at once |
+| 17.2 | A message from a merchant | Staff reply | The merchant sees the reply in the same conversation |
+| 17.3 | A merchant order with a payment receipt | It is created | Staff are notified at once, as for customer orders |
+| 17.4 | A conversation list | It is returned | It carries no photos; one photo loads when it is opened |

@@ -59,6 +59,7 @@ import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.t
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
+import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -96,61 +97,13 @@ interface TrackedOrder {
   opsNote?: string | null;
   courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
   failureReason?: string | null;
+  etaMinutes?: number | null;
+  etaSetAt?: string | null;
   cancelRequest?: "PENDING" | "APPROVED" | "REJECTED" | null;
   sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
   recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
   createdAt?: string;
   timeline: Array<{ status: string; note?: string; occurredAt: string }>;
-}
-
-const GOVERNORATE_ORDER: Record<string, number> = {
-  NORTH_GAZA: 0,
-  GAZA: 1,
-  MIDDLE_AREA: 2,
-  KHAN_YUNIS: 3,
-  RAFAH: 4,
-};
-
-function estimateDeliveryMinutes(
-  from?: { governorate?: string; area?: string; label?: string } | null,
-  to?: { governorate?: string; area?: string; label?: string } | null,
-): number {
-  const fromGov = from?.governorate ?? "GAZA";
-  const toGov = to?.governorate ?? "GAZA";
-  const fromArea = from?.area ?? from?.label;
-  const toArea = to?.area ?? to?.label;
-  if (fromGov === toGov) {
-    if (fromArea && toArea && fromArea === toArea) {
-      return 25;
-    }
-    return 35;
-  }
-  const idxA = GOVERNORATE_ORDER[fromGov] ?? 1;
-  const idxB = GOVERNORATE_ORDER[toGov] ?? 1;
-  const steps = Math.abs(idxA - idxB);
-  return 25 + steps * 15;
-}
-
-function formatCountdown(remainingMs: number): string {
-  const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
-}
-
-function getOpsApprovalIso(
-  timeline?: Array<{ status: string; note?: string; occurredAt: string }>,
-  fallbackIso?: string,
-): string | undefined {
-  const approvalEntry = timeline?.find(
-    (t) =>
-      t.note?.includes("Ops approved") ||
-      t.note?.includes("موافقة") ||
-      t.note?.includes("العمليات"),
-  );
-  return approvalEntry?.occurredAt ?? timeline?.[1]?.occurredAt ?? fallbackIso;
 }
 
 const ORDER_STATUS_AR: Record<
@@ -184,11 +137,11 @@ export function CustomerView({
   const [storeName, setStoreName] = useState("");
   const [availableZones, setAvailableZones] = useState<AreaOption[]>(GAZA_AREAS);
   const [paymentSettings, setPaymentSettings] = useState({
-    paymentBeneficiary: "شركة بتكه لتوصيل الطرود",
-    bankName: "بنك فلسطين — حساب جاري",
-    bankAccountNumber: "PS92PALS04581234567890",
-    walletName: "محفظة PalPay الإلكترونية",
-    walletNumber: "0599-800-900",
+    paymentBeneficiary: "",
+    bankName: "",
+    bankAccountNumber: "",
+    walletName: "",
+    walletNumber: "",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
     paymentQr: "",
     bankTransferEnabled: true,
@@ -248,6 +201,8 @@ export function CustomerView({
       opsNote?: string | null;
       courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
       failureReason?: string | null;
+      etaMinutes?: number | null;
+      etaSetAt?: string | null;
       cancelRequest?: "PENDING" | "APPROVED" | "REJECTED" | null;
       timeline?: Array<{ status: string; note?: string; occurredAt: string }>;
       sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
@@ -802,6 +757,8 @@ export function CustomerView({
                     courierAccept: ord.courierAccept ?? "NONE",
                     failureReason: ord.failureReason ?? null,
                     cancelRequest: ord.cancelRequest ?? null,
+                    etaMinutes: ord.etaMinutes ?? null,
+                    etaSetAt: ord.etaSetAt ?? null,
                     sender: ord.sender,
                     recipient: ord.recipient,
                     createdAt: ord.createdAt,
@@ -1197,28 +1154,29 @@ export function CustomerView({
                         {quoteFee} ₪
                       </Typography>
                     </Stack>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1 }}>
-                      <Typography variant="body2" color="text.secondary" fontWeight={600}>
-                        الوقت المتوقع للتوصيل:
-                      </Typography>
-                      <Typography variant="body2" fontWeight={800} color="primary.dark">
-                        ~ {estimateDeliveryMinutes(pickupArea ?? GAZA_AREAS[7], deliveryArea ?? GAZA_AREAS[8])} دقيقة
-                      </Typography>
-                    </Stack>
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
+                      تحدد العمليات وقت التوصيل عند قبول الطلب وتعيين السائق.
+                    </Typography>
                   </Box>
 
                   <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-                    {paymentSettings.bankTransferEnabled && (
+                    {paymentSettings.bankTransferEnabled && paymentSettings.bankAccountNumber && (
                       <Button fullWidth variant={paymentMethod === "BANK_CARD" ? "contained" : "outlined"} onClick={() => setPaymentMethod("BANK_CARD")}>
                         تحويل بنكي
                       </Button>
                     )}
-                    {paymentSettings.eWalletEnabled && (
+                    {paymentSettings.eWalletEnabled && paymentSettings.walletNumber && (
                       <Button fullWidth variant={paymentMethod === "E_WALLET" ? "contained" : "outlined"} onClick={() => setPaymentMethod("E_WALLET")}>
                         محفظة إلكترونية
                       </Button>
                     )}
                   </Stack>
+
+                  {!paymentSettings.bankAccountNumber && !paymentSettings.walletNumber && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                      بيانات الدفع غير متوفرة حالياً، يرجى التواصل مع الدعم.
+                    </Alert>
+                  )}
 
                   {/* Transfer Details Box */}
                   <Box sx={{ p: 2, borderRadius: 3, border: "1px solid #E2E8F0", bgcolor: "#F8FAFC", mb: 2 }}>
@@ -1429,8 +1387,8 @@ export function CustomerView({
                         ordData.status === "DELIVERY_FAILED" ||
                         ordData.opsStatus === "REJECTED";
                       if (isFinished) return null;
-                      const estMinutes = estimateDeliveryMinutes(ordData.sender?.address, ordData.recipient?.address);
-                      if (ordData.opsStatus !== "APPROVED") {
+                      const estMinutes = ordData.etaMinutes ?? null;
+                      if (ordData.opsStatus !== "APPROVED" || estMinutes === null) {
                         return (
                           <Box
                             sx={{
@@ -1449,18 +1407,16 @@ export function CustomerView({
                                 المدة المقدرة للتوصيل
                               </Typography>
                               <Typography variant="caption" color="text.secondary">
-                                يبدأ العداد التنازلي بعد موافقة العمليات
+                                تحدده العمليات عند قبول الطلب، ثم يبدأ العدّ التنازلي
                               </Typography>
                             </Box>
-                            <Typography variant="subtitle2" fontWeight={800} color="primary">
-                              ~ {estMinutes} دقيقة
+                            <Typography variant="subtitle2" fontWeight={800} color="text.secondary">
+                              بانتظار العمليات
                             </Typography>
                           </Box>
                         );
                       }
-                      const startIso = getOpsApprovalIso(ordData.timeline, ordData.createdAt);
-                      const startMs = startIso ? new Date(startIso).getTime() : nowMs;
-                      const remainingMs = Math.max(0, startMs + estMinutes * 60_000 - nowMs);
+                      const remainingMs = etaRemainingMs(estMinutes, ordData.etaSetAt, nowMs) ?? 0;
                       return (
                         <Box
                           sx={{
@@ -1479,7 +1435,7 @@ export function CustomerView({
                               الوقت المتبقي للتوصيل
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                              المدة التقديرية: {estMinutes} دقيقة
+                              وقت التوصيل الذي حددته العمليات: {estMinutes} دقيقة
                             </Typography>
                           </Box>
                           <Typography
@@ -1717,6 +1673,8 @@ export function CustomerView({
                                   courierAccept: ord.courierAccept ?? "NONE",
                                   failureReason: ord.failureReason ?? null,
                                   cancelRequest: ord.cancelRequest ?? null,
+                                  etaMinutes: ord.etaMinutes ?? null,
+                                  etaSetAt: ord.etaSetAt ?? null,
                                   sender: ord.sender,
                                   recipient: ord.recipient,
                                   createdAt: ord.createdAt,
@@ -1769,10 +1727,8 @@ export function CustomerView({
                                     ord.status !== "DELIVERED" &&
                                     ord.status !== "CANCELLED" &&
                                     ord.status !== "DELIVERY_FAILED" && (() => {
-                                      const estMin = estimateDeliveryMinutes(ord.sender?.address, ord.recipient?.address);
-                                      const startIso = getOpsApprovalIso(ord.timeline, ord.createdAt);
-                                      const startMs = startIso ? new Date(startIso).getTime() : nowMs;
-                                      const remMs = Math.max(0, startMs + estMin * 60_000 - nowMs);
+                                      const remMs = etaRemainingMs(ord.etaMinutes, ord.etaSetAt, nowMs);
+                                      if (remMs === null) return null;
                                       return (
                                         <Chip
                                           size="small"

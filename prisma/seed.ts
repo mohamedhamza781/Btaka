@@ -15,6 +15,15 @@ function seedPassword(name: string): string {
   return "123456";
 }
 
+/** Account names come from the environment so they never live in the repository. */
+function seedLogin(name: string, fallback: string): string | null {
+  const value = process.env[name]?.trim();
+  if (value) return value;
+  if (process.env.NODE_ENV !== "production") return fallback;
+  process.stderr.write(`${name} is not set: that account is not created.\n`);
+  return null;
+}
+
 async function main() {
   // Production deploys never overwrite a password that was changed after the first seed.
   const keep = process.env.NODE_ENV === "production";
@@ -36,13 +45,17 @@ async function main() {
     },
   });
 
-  await prisma.merchant.upsert({
-    where: { email: "store@example.test" },
+  const merchantEmail = seedLogin("SEED_MERCHANT_EMAIL", "store@example.test");
+  const courierPhone = seedLogin("SEED_COURIER_PHONE", "0500000003");
+  const staffEmail = seedLogin("SEED_ADMIN_EMAIL", "ops@example.test");
+
+  if (merchantEmail) await prisma.merchant.upsert({
+    where: { email: merchantEmail.toLowerCase() },
     update: keep ? {} : { passwordHash: merchantHash },
     create: {
       id: "merch_1",
-      name: "متجر العائلة",
-      email: "store@example.test",
+      name: "متجر تجريبي",
+      email: merchantEmail.toLowerCase(),
       passwordHash: merchantHash,
       isActive: true,
       agreement: {
@@ -57,13 +70,13 @@ async function main() {
     },
   });
 
-  await prisma.courier.upsert({
-    where: { phone: "0500000003" },
+  if (courierPhone) await prisma.courier.upsert({
+    where: { phone: courierPhone },
     update: keep ? {} : { passwordHash: courierHash },
     create: {
       id: "drv_1",
-      name: "أحمد خالد",
-      phone: "0500000003",
+      name: "سائق تجريبي",
+      phone: courierPhone,
       passwordHash: courierHash,
       zone: "غزة",
       vehicleType: "CAR",
@@ -73,12 +86,12 @@ async function main() {
     },
   });
 
-  await prisma.staffUser.upsert({
-    where: { email: "ops@example.test" },
+  if (staffEmail) await prisma.staffUser.upsert({
+    where: { email: staffEmail.toLowerCase() },
     update: keep ? {} : { passwordHash: staffHash, permissions: STAFF_PERMISSIONS },
     create: {
       id: "staff_ops",
-      email: "ops@example.test",
+      email: staffEmail.toLowerCase(),
       passwordHash: staffHash,
       roleName: "OperationsLead",
       permissions: STAFF_PERMISSIONS,

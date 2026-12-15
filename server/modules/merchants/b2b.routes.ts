@@ -16,7 +16,8 @@ import {
 import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
-import { isUploadedReceipt, RECEIPT_REQUIRED } from "../payments/review.ts";
+import { publishNotification } from "../support/realtime-hub.ts";
+import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
 
@@ -51,13 +52,17 @@ b2bRouter.get("/orders", validate(b2bSchemas.list), async (req, res) => {
     res.json({ ok: true, orders: orders.map(withoutReceiptImage), chats: await prismaMerchant.listMessages(merchantId) });
     return;
   }
-  res.json({ ok: true, orders: b2bOrders.map(withoutReceiptImage), chats: merchantChats.filter((c) => c.merchantId === merchantId) });
+  res.json({ ok: true, orders: b2bOrders.map(withoutReceiptImage), chats: merchantChats.filter((c) => c.merchantId === merchantId).map(plain) });
 });
 
 b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
   const merchantId = String(res.locals.userId);
   if (!isUploadedReceipt(req.body?.receiptUrl)) {
     res.status(400).json(RECEIPT_REQUIRED);
+    return;
+  }
+  if (prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), req.body.paymentMethod)) {
+    res.status(503).json(PAYMENT_NOT_CONFIGURED);
     return;
   }
   const receiptUrl = prismaMerchant
@@ -104,6 +109,16 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
     res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
     return;
   }
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "NEW_B2B_ORDER",
+      titleAr: "طلب جديد من متجر",
+      bodyAr: `وصل طلب (${result.order.trackingNumber}) مع إشعار الدفع بانتظار المراجعة.`,
+      orderId: result.order.orderId,
+      trackingNumber: result.order.trackingNumber,
+    });
+  }
   res.status(201).json({ ...result, order: withoutReceiptImage(result.order) });
 });
 
@@ -125,18 +140,47 @@ b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req,
   res.json(result);
 });
 
+/** Messages as the merchant sees them: no photo bytes in the list. */
+const plain = (c: (typeof merchantChats)[number]) => ({
+  id: c.id,
+  sender: c.sender,
+  text: c.text,
+  at: c.at,
+  hasAttachment: Boolean(c.attachment),
+});
+
 b2bRouter.post("/chat", validate(b2bSchemas.chat), async (req, res) => {
   const merchantId = String(res.locals.userId);
   const text = String(req.body?.text ?? "").trim();
-  if (!text) {
-    res.status(400).json({ ok: false, messageAr: "يرجى كتابة نص الرسالة" });
+  const attachment: string | null = req.body?.attachment ?? null;
+  if (!text && !attachment) {
+    res.status(400).json({ ok: false, messageAr: "يرجى كتابة نص الرسالة أو إرفاق صورة الفاتورة" });
     return;
   }
+  const label = text || "📎 فاتورة";
+  let message;
   if (prismaMerchant) {
-    res.status(201).json({ ok: true, message: await prismaMerchant.addMessage(merchantId, text) });
-    return;
+    message = await prismaMerchant.addMessage(merchantId, label, attachment);
+  } else {
+    const msg = { id: nextId("chat"), merchantId, sender: "MERCHANT" as const, text: label, attachment, at: new Date() };
+    merchantChats.push(msg);
+    message = plain(msg);
   }
-  const msg = { id: nextId("chat"), merchantId, sender: "MERCHANT" as const, text, at: new Date() };
-  merchantChats.push(msg);
-  res.status(201).json({ ok: true, message: msg });
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "MERCHANT_MESSAGE",
+      titleAr: "رسالة من متجر",
+      bodyAr: attachment ? "وصلت رسالة مع صورة فاتورة من أحد المتاجر." : "وصلت رسالة جديدة من أحد المتاجر.",
+    });
+  }
+  res.status(201).json({ ok: true, message });
+});
+
+b2bRouter.get("/chat/:messageId/attachment", validate(b2bSchemas.chatAttachment), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  const attachment = prismaMerchant
+    ? await prismaMerchant.getMessageAttachment(req.params.messageId, merchantId)
+    : (merchantChats.find((c) => c.id === req.params.messageId && c.merchantId === merchantId)?.attachment ?? null);
+  res.json({ ok: true, attachment });
 });

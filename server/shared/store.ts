@@ -47,11 +47,11 @@ export const operationsState = {
     minFee: 10,
   },
   paymentSettings: {
-    paymentBeneficiary: "شركة بتكه لتوصيل الطرود",
-    bankName: "بنك فلسطين — حساب جاري",
-    bankAccountNumber: "PS92PALS04581234567890",
-    walletName: "محفظة PalPay الإلكترونية",
-    walletNumber: "0599-800-900",
+    paymentBeneficiary: "",
+    bankName: "",
+    bankAccountNumber: "",
+    walletName: "",
+    walletNumber: "",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
     paymentQr: "",
     bankTransferEnabled: true,
@@ -248,7 +248,14 @@ export const complaints = new Map<string, Complaint>();
 export const processedIdempotency = new Set<string>();
 export const maintenanceReports: MaintenanceReport[] = [];
 export const leaveRequests: LeaveOrShiftRequest[] = [];
-export const merchantChats: Array<{ id: string; merchantId: string; sender: "MERCHANT"; text: string; at: Date }> = [
+export const merchantChats: Array<{
+  id: string;
+  merchantId: string;
+  sender: "MERCHANT" | "ADMIN";
+  text: string;
+  attachment?: string | null;
+  at: Date;
+}> = [
   { id: "chat_1", merchantId: "merch_1", sender: "MERCHANT", text: "مرحباً، طلب رقم #BTK-B2B-10257 جاهز للاستلام.", at: now },
 ];
 export const ratings: Array<{ orderId: string; stars: number; comment: string; at: Date }> = [];

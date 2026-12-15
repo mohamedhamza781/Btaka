@@ -115,6 +115,8 @@ export class PrismaOrderRepository implements OrderRepository {
             status: row.payment.status,
           }
         : null,
+      etaMinutes: row.etaMinutes,
+      etaSetAt: row.etaSetAt,
       timeline: row.timeline.map((t) => ({
         status: t.status,
         occurredAt: t.occurredAt,
@@ -186,6 +188,8 @@ export class PrismaOrderRepository implements OrderRepository {
             status: row.payment.status,
           }
         : null,
+      etaMinutes: row.etaMinutes,
+      etaSetAt: row.etaSetAt,
       timeline: row.timeline.map((t) => ({
         status: t.status,
         occurredAt: t.occurredAt,

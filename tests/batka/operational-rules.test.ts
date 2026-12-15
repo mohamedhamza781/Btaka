@@ -103,3 +103,18 @@ describe("Story 14: operational rules", () => {
     assert.equal(b2cSchemas.quote.body.shape.scheduleType.safeParse("SCHEDULED").success, false);
   });
 });
+
+describe("Story 16: delivery time", () => {
+  it("ac_16_1: Operations store the time with the moment it was set", async () => {
+    const { PrismaAdminSupportRepository } = await import("../../server/adapters/prisma/admin-support-repository.adapter.ts");
+    const repo = new PrismaAdminSupportRepository();
+    order = { id: "o1", status: "AWAITING_COURIER_ASSIGNMENT", opsStatus: "PENDING" };
+    written = [];
+    await repo.setOpsDecision("o1", "APPROVED", undefined, 40);
+    assert.equal(written[0]?.etaMinutes, 40);
+    assert.ok(written[0]?.etaSetAt instanceof Date);
+    written = [];
+    await repo.setOpsDecision("o1", "APPROVED");
+    assert.equal("etaMinutes" in (written[0] ?? {}), false);
+  });
+});

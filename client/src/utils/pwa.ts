@@ -14,11 +14,12 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
 export function setupPwa(): void {
-  // A merchant who installs the app must open the merchant portal, not the customer one.
-  if (window.location.pathname.includes("/merchant")) {
+  // Whoever installs from a portal must come back to that portal, not the customer one.
+  const portal = ["merchant", "courier"].find((name) => window.location.pathname.includes(`/${name}`));
+  if (portal) {
     document
       .querySelector('link[rel="manifest"]')
-      ?.setAttribute("href", "/manifest-merchant.webmanifest");
+      ?.setAttribute("href", `/manifest-${portal}.webmanifest`);
   }
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
