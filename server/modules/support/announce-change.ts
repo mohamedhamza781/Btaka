@@ -43,7 +43,7 @@ export async function announceChange(req: Request): Promise<void> {
     const { customers, merchants } = await accountsOf(touchedOrders(req));
     for (const id of customers) publishRefresh("customer", id);
     for (const id of merchants) publishRefresh("merchant", id);
-    const reply = /^\/api\/admin\/merchant-messages\/([A-Za-z0-9_-]+)\/reply$/.exec(req.path || req.originalUrl);
+    const reply = /^\/api\/admin\/merchant-messages\/([A-Za-z0-9_-]+)\/reply$/.exec(req.originalUrl.split("?")[0]);
     if (reply) publishRefresh("merchant", reply[1]);
   } catch {
     // Staff were already told; a missed targeted refresh is caught by the slow reload.

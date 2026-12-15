@@ -104,6 +104,16 @@ describe("Story 19: live dashboards", () => {
     assert.ok(stream.refreshes() >= 1);
   });
 
+  it("ac_19_2: a merchant hears when staff reply to its messages", async () => {
+    const merchant = cookieOf(await post("/api/auth/login", { role: "merchant", identifier: "store@example.test", password: "123456" }));
+    const staff = cookieOf(await post("/api/auth/login", { role: "admin", identifier: "ops@example.test", password: "123456" }));
+    const stream = await listen("merchant", merchant);
+    await settle();
+    assert.equal((await post("/api/admin/merchant-messages/merch_1/reply", { text: "رد" }, staff)).status, 201);
+    await settle();
+    assert.ok(stream.refreshes() >= 1);
+  });
+
   it("ac_19_1: a failed change announces nothing, and reads announce nothing", async () => {
     const staff = cookieOf(await post("/api/auth/login", { role: "admin", identifier: "ops@example.test", password: "123456" }));
     const ops = await listen("ops", staff);
