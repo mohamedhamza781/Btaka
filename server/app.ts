@@ -9,6 +9,7 @@ import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
 import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
 import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
 import { clientAddress } from "./shared/client-address.ts";
+import { dropRevokedSessions, revokeSession } from "./modules/iam/session-revocation.ts";
 import { announceChange } from "./modules/support/announce-change.ts";
 import {
   assertSessionConfig,
@@ -38,8 +39,9 @@ export function createApp() {
   // Number of reverse proxies in front of the API; decides what `req.ip` is.
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.use((req, res, next) => {
-    const allowedOrigin = process.env.CORS_ORIGIN || "*";
-    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    // The web app reaches the API through the same origin, so production sends no CORS header unless one is configured.
+    const allowedOrigin = process.env.CORS_ORIGIN || (process.env.NODE_ENV === "production" ? "" : "*");
+    if (allowedOrigin) res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
     if (req.method === "OPTIONS") {
@@ -61,6 +63,8 @@ export function createApp() {
     express.json({ limit: "6mb" }),
   );
   app.use(express.json({ limit: "100kb" }));
+  // Signed-out or password-changed sessions must stop working at once (audit item 5).
+  app.use("/api", dropRevokedSessions);
 
   // Any successful change tells the open dashboards to reload (Story 19).
   app.use("/api", (req, res, next) => {
@@ -196,9 +200,10 @@ export function createApp() {
     });
   });
 
-  app.post("/api/auth/logout", validate(appSchemas.logout), (req, res) => {
+  app.post("/api/auth/logout", validate(appSchemas.logout), async (req, res) => {
     const role = String(req.body?.role ?? "") as SessionRole;
     if (["customer", "merchant", "courier", "admin", "ops"].includes(role)) {
+      await revokeSession(readSession(req, role)?.jti);
       endSession(res, role);
     }
     res.json({ ok: true });

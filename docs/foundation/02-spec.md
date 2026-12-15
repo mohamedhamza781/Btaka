@@ -311,3 +311,18 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 19.2 | A change to one order | It is announced | Only the customer and the merchant of that order are told, never other accounts |
 | 19.3 | A dropped connection | It comes back | Everything missed is reloaded |
 | 19.4 | The stream is closed or blocked | Time passes | The dashboard still reloads on a slow timer |
+
+---
+
+### Story 20: Security Audit Hardening
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 20.1 | The web app on its public domain | A page is served | It carries CSP, frame, content-type, referrer and permissions headers |
+| 20.2 | An anonymous caller | Asks whether a phone is registered | The answer holds only the phone, `registered` and `hasPassword`, never a name |
+| 20.3 | A signed-in user | Signs out on one device | That device's cookie stops working at once; other devices stay signed in |
+| 20.4 | A customer | Resets or changes the password, or deactivates the account | Every older session of that customer stops working |
+| 20.5 | Production without `CORS_ORIGIN` | A cross-origin request arrives | No cross-origin permission header is sent |
+| 20.6 | A staff member | Uploads an ad image | Only PNG, JPEG or WebP data is accepted |
+| 20.7 | One account | Opens many live streams | The oldest are closed beyond 5 (30 for staff channels) |
+| 20.8 | A new customer password | Is set | It has at least 8 characters; existing shorter passwords still sign in |

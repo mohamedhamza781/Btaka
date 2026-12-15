@@ -10,8 +10,9 @@ import { smsSender } from "../sms/sms-sender.ts";
 import { keyValue } from "../../shared/key-value.ts";
 import { clearLoginAttempts, takeAttempt, takeLoginAttempt } from "./login-limiter.ts";
 import { clientAddress } from "../../shared/client-address.ts";
-import { hashPassword, verifyPassword } from "./passwords.ts";
+import { hashPassword, MIN_CUSTOMER_PASSWORD_LENGTH, verifyPassword } from "./passwords.ts";
 import { isProduction, readSession, startSession, unauthorized } from "./session.ts";
+import { revokeAccountSessions } from "./session-revocation.ts";
 
 interface InMemoryCustomer {
   customerId: string;
@@ -103,7 +104,6 @@ customerAuthRouter.post("/check-phone", rateLimit(60, 60_000), validate(customer
     phone,
     registered: profileComplete,
     hasPassword,
-    name: customer?.name ?? null,
   });
 });
 
@@ -215,11 +215,11 @@ customerAuthRouter.post("/complete-profile", validate(customerSchemas.completePr
     res.status(400).json({ ok: false, field: "name", messageAr: "يرجى إدخال الاسم الكامل" });
     return;
   }
-  if (password.length < 6) {
+  if (password.length < MIN_CUSTOMER_PASSWORD_LENGTH) {
     res.status(400).json({
       ok: false,
       field: "password",
-      messageAr: "كلمة المرور يجب أن تكون 6 أحرف على الأقل",
+      messageAr: "كلمة المرور يجب أن تكون 8 أحرف على الأقل",
     });
     return;
   }
@@ -350,10 +350,10 @@ customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPasswor
   const newPassword = String(req.body?.newPassword ?? "");
 
   // The password is checked first so a rejected one does not spend the token.
-  if (phone && newPassword.length < 6) {
+  if (phone && newPassword.length < MIN_CUSTOMER_PASSWORD_LENGTH) {
     res.status(400).json({
       ok: false,
-      messageAr: "كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل",
+      messageAr: "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل",
     });
     return;
   }
@@ -373,6 +373,7 @@ customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPasswor
       update: { passwordHash },
       create: { phone, name: "عميل بتكه", passwordHash },
     });
+    await revokeAccountSessions("customer", customer.id);
     startSession(res, "customer", customer.id);
     res.json({
       ok: true,
@@ -392,6 +393,7 @@ customerAuthRouter.post("/reset-password", validate(customerSchemas.resetPasswor
     return;
   }
   existing.passwordHash = passwordHash;
+  await revokeAccountSessions("customer", existing.customerId);
   startSession(res, "customer", existing.customerId);
   res.json({
     ok: true,
@@ -444,8 +446,8 @@ customerAuthRouter.put("/profile", requireCustomer, validate(customerSchemas.pro
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال المنطقة والعنوان التفصيلي" });
     return;
   }
-  if (newPassword && newPassword.length < 6) {
-    res.status(400).json({ ok: false, messageAr: "كلمة المرور الجديدة يجب أن تكون 6 أحرف فأكثر" });
+  if (newPassword && newPassword.length < MIN_CUSTOMER_PASSWORD_LENGTH) {
+    res.status(400).json({ ok: false, messageAr: "كلمة المرور الجديدة يجب أن تكون 8 أحرف فأكثر" });
     return;
   }
 
@@ -457,6 +459,10 @@ customerAuthRouter.put("/profile", requireCustomer, validate(customerSchemas.pro
       update: { name, ...(passwordHash ? { passwordHash } : {}) },
       create: { phone, name, ...(passwordHash ? { passwordHash } : {}) },
     });
+    if (passwordHash) {
+      await revokeAccountSessions("customer", customer.id);
+      startSession(res, "customer", customer.id);
+    }
     await prisma.savedAddress.updateMany({
       where: { customerId: customer.id },
       data: { isDefault: false },
@@ -488,7 +494,11 @@ customerAuthRouter.put("/profile", requireCustomer, validate(customerSchemas.pro
   const existing = inMemoryCustomers.get(phone);
   if (existing) {
     existing.name = name;
-    if (passwordHash) existing.passwordHash = passwordHash;
+    if (passwordHash) {
+      existing.passwordHash = passwordHash;
+      await revokeAccountSessions("customer", existing.customerId);
+      startSession(res, "customer", existing.customerId);
+    }
     existing.address = { governorate, city, area, details };
     res.json({
       ok: true,
@@ -519,5 +529,6 @@ customerAuthRouter.post("/deactivate", requireCustomer, validate(customerSchemas
   } else {
     inMemoryCustomers.delete(phone);
   }
+  if (session) await revokeAccountSessions("customer", session.sub);
   res.json({ ok: true, messageAr: "تم تعطيل الحساب مؤقتاً" });
 });

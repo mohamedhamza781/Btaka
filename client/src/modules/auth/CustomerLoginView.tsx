@@ -247,8 +247,8 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
   async function handleResetPassword(e: FormEvent) {
     e.preventDefault();
     setResetError("");
-    if (newPassword.length < 6) {
-      setResetError("كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل");
+    if (newPassword.length < 8) {
+      setResetError("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -283,8 +283,8 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (fullName.trim().length < 2) errs.name = "يرجى إدخال الاسم الكامل";
-    if (profilePassword.length < 6) {
-      errs.password = "كلمة المرور يجب أن تكون 6 أحرف على الأقل";
+    if (profilePassword.length < 8) {
+      errs.password = "كلمة المرور يجب أن تكون 8 أحرف على الأقل";
     }
     if (area.trim().length < 2) errs.area = "يرجى إدخال المنطقة أو الحي";
     if (addressDetails.trim().length < 3) {
@@ -573,7 +573,7 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
               <InputBase
                 fullWidth
                 type="password"
-                placeholder="كلمة المرور الجديدة (6 أحرف فأكثر)"
+                placeholder="كلمة المرور الجديدة (8 أحرف فأكثر)"
                 value={newPassword}
                 onChange={(e) => {
                   setNewPassword(e.target.value);
@@ -646,7 +646,7 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
                   <InputBase
                     fullWidth
                     type="password"
-                    placeholder="إنشاء كلمة مرور (6 أحرف فأكثر)"
+                    placeholder="إنشاء كلمة مرور (8 أحرف فأكثر)"
                     value={profilePassword}
                     onChange={(e) => {
                       setProfilePassword(e.target.value);

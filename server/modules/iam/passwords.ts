@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 export const MIN_STAFF_PASSWORD_LENGTH = 8;
+export const MIN_CUSTOMER_PASSWORD_LENGTH = 8;
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");

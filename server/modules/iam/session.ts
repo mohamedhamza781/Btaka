@@ -11,9 +11,14 @@ export interface Session {
   sub: string;
   role: SessionRole;
   exp: number;
+  /** Issue time in milliseconds; older cookies without it fall back to exp minus the lifetime. */
+  iat: number;
+  /** Random id so a single device can be signed out server-side. */
+  jti?: string;
 }
 
 const TTL_SECONDS = 60 * 60 * 12;
+export const SESSION_TTL_MS = TTL_SECONDS * 1000;
 let ephemeralSecret = "";
 
 export function isProduction(): boolean {
@@ -48,7 +53,14 @@ function cookieOptions() {
 }
 
 export function startSession(res: Response, role: SessionRole, sub: string): void {
-  const session: Session = { sub, role, exp: Math.floor(Date.now() / 1000) + TTL_SECONDS };
+  const now = Date.now();
+  const session: Session = {
+    sub,
+    role,
+    exp: Math.floor(now / 1000) + TTL_SECONDS,
+    iat: now,
+    jti: randomBytes(12).toString("base64url"),
+  };
   const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
   res.cookie(cookieName(role), `${payload}.${sign(payload)}`, {
     ...cookieOptions(),
@@ -58,6 +70,19 @@ export function startSession(res: Response, role: SessionRole, sub: string): voi
 
 export function endSession(res: Response, role: SessionRole): void {
   res.clearCookie(cookieName(role), cookieOptions());
+}
+
+/** Reads the payload of a cookie value WITHOUT checking its signature (revocation lookups only). */
+export function decodeSessionPayload(token: string): Session | null {
+  try {
+    const [payload] = token.split(".");
+    if (!payload) return null;
+    const raw = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Partial<Session>;
+    if (typeof raw.sub !== "string" || typeof raw.exp !== "number") return null;
+    return { ...raw, iat: raw.iat ?? raw.exp * 1000 - SESSION_TTL_MS } as Session;
+  } catch {
+    return null;
+  }
 }
 
 export function readSession(req: Request, role: SessionRole): Session | null {

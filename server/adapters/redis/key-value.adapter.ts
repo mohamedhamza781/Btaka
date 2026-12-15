@@ -54,6 +54,11 @@ export function redisKeyValueStore(url: string, fallback: KeyValueStore) {
         async () => void (await client.set(PREFIX + key, value, { expiration: { type: "PX", value: ttlMs } })),
         () => fallback.set(key, value, ttlMs),
       ),
+    get: (key) =>
+      attempt(
+        async () => (await client.get(PREFIX + key)) ?? null,
+        () => fallback.get(key),
+      ),
     delete: (key) =>
       attempt(
         async () => void (await client.del(PREFIX + key)),

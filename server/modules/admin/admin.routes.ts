@@ -662,7 +662,7 @@ adminRouter.post("/ads", validate(adminSchemas.createAd), async (req, res) => {
   const linkUrl = req.body?.linkUrl ? String(req.body.linkUrl).trim() : null;
   const objectPos = String(req.body?.objectPos ?? "center");
 
-  if (!imageData.startsWith("data:image/")) {
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(imageData)) {
     res.status(400).json({ ok: false, messageAr: "يرجى اختيار صورة صالحة" });
     return;
   }

@@ -60,7 +60,7 @@ async function customer(phone: string) {
   const verified = await post("/api/auth/customer/verify-otp", { phone, otp: "1234" });
   const { resetToken } = await verified.json();
   const done = await post("/api/auth/customer/complete-profile", {
-    phone, resetToken, name: "زبون", password: "123456", governorate: "GAZA", area: "الرمال", details: "عنوان تجربة",
+    phone, resetToken, name: "زبون", password: "12345678", governorate: "GAZA", area: "الرمال", details: "عنوان تجربة",
   });
   assert.equal(done.status, 200);
   return cookieOf(done);

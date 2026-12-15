@@ -59,6 +59,14 @@ export function registerNotificationStream(
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders?.();
 
+  // One person cannot hold unlimited open streams: the oldest ones are closed first.
+  const cap = channel === "admin" || channel === "ops" ? 30 : 5;
+  const mine = [...subscribers.values()].filter((s) => s.channel === channel && s.targetId === targetId);
+  for (const old of mine.slice(0, Math.max(0, mine.length - cap + 1))) {
+    subscribers.delete(old.id);
+    old.res.end();
+  }
+
   const subId = `sub_${++seq}_${Date.now()}`;
   subscribers.set(subId, { id: subId, channel, targetId, res });
 

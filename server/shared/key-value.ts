@@ -5,6 +5,7 @@
  */
 export interface KeyValueStore {
   set(key: string, value: string, ttlMs: number): Promise<void>;
+  get(key: string): Promise<string | null>;
   delete(key: string): Promise<void>;
   /** Deletes the key only if it holds `value`; true for exactly one caller. */
   takeIfEquals(key: string, value: string): Promise<boolean>;
@@ -24,6 +25,10 @@ export class MemoryKeyValueStore implements KeyValueStore {
       for (const [k, e] of this.entries) if (e.expiresAt < this.now()) this.entries.delete(k);
     }
     this.entries.set(key, { value, expiresAt: this.now() + ttlMs });
+  }
+
+  async get(key: string): Promise<string | null> {
+    return this.read(key)?.value ?? null;
   }
 
   async delete(key: string): Promise<void> {
@@ -64,6 +69,7 @@ export function useKeyValueStore(store: KeyValueStore): void {
 
 export const keyValue: KeyValueStore = {
   set: (key, value, ttlMs) => active.set(key, value, ttlMs),
+  get: (key) => active.get(key),
   delete: (key) => active.delete(key),
   takeIfEquals: (key, value) => active.takeIfEquals(key, value),
   increment: (key, ttlMs) => active.increment(key, ttlMs),
