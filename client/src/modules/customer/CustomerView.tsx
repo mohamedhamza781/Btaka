@@ -65,6 +65,7 @@ import { useOnline } from "../../hooks/useOnline.ts";
 import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
 import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -296,6 +297,10 @@ export function CustomerView({
 
   const online = useOnline(() => {
     void refreshOrders();
+  });
+  useLiveRefresh(() => {
+    void refreshOrders();
+    if (tracked) void handleTrack(tracked.trackingNumber, true);
   });
   const outbox = useOutbox("b2c", (item, data) => {
     const sent = data as unknown as OrderReply;
@@ -562,7 +567,7 @@ export function CustomerView({
     });
   }
 
-  async function handleTrack(numOverride?: string) {
+  async function handleTrack(numOverride?: string, silent = false) {
     const tn = (numOverride ?? trackNumber).trim();
     if (!tn) return;
     let data;
@@ -572,10 +577,13 @@ export function CustomerView({
       );
       data = await res.json();
     } catch {
-      showDialog({ kind: "warning", title: "لا يوجد اتصال", message: "تعذر الاتصال بالخادم، تأكد من الإنترنت وأعد المحاولة." });
+      if (!silent) {
+        showDialog({ kind: "warning", title: "لا يوجد اتصال", message: "تعذر الاتصال بالخادم، تأكد من الإنترنت وأعد المحاولة." });
+      }
       return;
     }
     if (!data.ok) {
+      if (silent) return;
       setTracked(null);
       showDialog({
         kind: "error",

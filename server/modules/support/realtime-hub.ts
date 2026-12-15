@@ -1,6 +1,9 @@
 import type { Request, Response } from "express";
 
-export type NotificationChannel = "customer" | "courier" | "ops" | "admin";
+export type NotificationChannel = "customer" | "merchant" | "courier" | "ops" | "admin";
+
+/** Channels whose events belong to one account and are never broadcast. */
+const PRIVATE_CHANNELS: ReadonlySet<NotificationChannel> = new Set(["customer", "merchant"]);
 
 export interface RealtimeNotificationEvent {
   id: string;
@@ -36,7 +39,7 @@ export function listNotificationHistory(
   return notificationHistory.filter((ev) => {
     if (ev.channel !== channel) return false;
     // Customer events are private: only an exact owner match is visible.
-    if (channel === "customer") return Boolean(targetId) && ev.targetId === targetId;
+    if (PRIVATE_CHANNELS.has(channel)) return Boolean(targetId) && ev.targetId === targetId;
     if (ev.targetId && targetId && ev.targetId !== targetId) return false;
     return true;
   });
@@ -91,10 +94,23 @@ export function publishNotification(
   const payload = `data: ${JSON.stringify(event)}\n\n`;
   for (const sub of subscribers.values()) {
     if (sub.channel !== event.channel) continue;
-    if (event.channel === "customer" && sub.targetId !== event.targetId) continue;
+    if (PRIVATE_CHANNELS.has(event.channel) && sub.targetId !== event.targetId) continue;
     if (event.targetId && sub.targetId && sub.targetId !== event.targetId) {
       continue;
     }
+    sub.res.write(payload);
+  }
+}
+
+/**
+ * Tells connected dashboards that data changed so they reload (Story 19). It
+ * carries no data and is not stored; private channels need an exact target.
+ */
+export function publishRefresh(channel: NotificationChannel, targetId?: string | null): void {
+  const payload = `data: ${JSON.stringify({ type: "REFRESH" })}\n\n`;
+  for (const sub of subscribers.values()) {
+    if (sub.channel !== channel) continue;
+    if (PRIVATE_CHANNELS.has(channel) && sub.targetId !== targetId) continue;
     sub.res.write(payload);
   }
 }

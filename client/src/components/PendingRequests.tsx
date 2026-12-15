@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
+import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
 
 /** Loads a staff work queue and posts a decision on one of its items. */
 function useQueue<T>(url: string, key: string) {
@@ -17,9 +18,8 @@ function useQueue<T>(url: string, key: string) {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(timer);
   }, [load]);
+  useLiveRefresh(() => void load());
 
   async function decide(path: string, body: unknown) {
     const res = await fetch(path, {

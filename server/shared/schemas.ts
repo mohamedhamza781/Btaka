@@ -22,7 +22,7 @@ import {
  * session decides identity. Business rules with their own messages stay in the
  * handlers; schemas enforce types, sizes and the set of allowed properties.
  */
-const channel = z.enum(["customer", "courier", "ops", "admin"]).optional();
+const channel = z.enum(["customer", "merchant", "courier", "ops", "admin"]).optional();
 const paymentMethod = z.enum(["BANK_CARD", "E_WALLET"]);
 const serviceType = z.enum(["STANDARD", "EXPRESS"]);
 const role = z.enum(["customer", "merchant", "courier", "admin", "ops"]);

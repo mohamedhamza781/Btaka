@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { REFRESH_EVENT } from "./useLiveRefresh.ts";
 
 export interface PushEventData {
   id: string;
@@ -15,7 +16,7 @@ export interface PushEventData {
  * and triggers browser/PWA push notifications when granted.
  */
 export function useRealtimeNotifications(
-  channel: "customer" | "courier" | "ops" | "admin",
+  channel: "customer" | "merchant" | "courier" | "ops" | "admin",
   targetId: string | null | undefined,
   onEvent: (event: PushEventData) => void,
 ) {
@@ -61,7 +62,10 @@ export function useRealtimeNotifications(
     // The stream reconnects by itself; events that fired meanwhile are fetched here.
     source.onopen = () => {
       opened += 1;
-      if (opened > 1) void loadHistory(true);
+      if (opened > 1) {
+        void loadHistory(true);
+        window.dispatchEvent(new Event(REFRESH_EVENT)); // anything may have changed while it was down
+      }
     };
     const onOnline = () => void loadHistory(true);
     window.addEventListener("online", onOnline);
@@ -69,6 +73,10 @@ export function useRealtimeNotifications(
       try {
         const parsed = JSON.parse(msg.data) as PushEventData & { type?: string };
         if (parsed.type === "CONNECTED") return;
+        if (parsed.type === "REFRESH") {
+          window.dispatchEvent(new Event(REFRESH_EVENT));
+          return;
+        }
         seen.add(parsed.id);
         setNotifications((prev) =>
           prev.some((n) => n.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 50),

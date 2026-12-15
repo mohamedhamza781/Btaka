@@ -9,6 +9,7 @@ import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
 import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
 import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
 import { clientAddress } from "./shared/client-address.ts";
+import { announceChange } from "./modules/support/announce-change.ts";
 import {
   assertSessionConfig,
   endSession,
@@ -61,6 +62,17 @@ export function createApp() {
   );
   app.use(express.json({ limit: "100kb" }));
 
+  // Any successful change tells the open dashboards to reload (Story 19).
+  app.use("/api", (req, res, next) => {
+    const reads = req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";
+    if (!reads && !/^\/(auth|notifications)(\/|$)/.test(req.path)) {
+      res.on("finish", () => {
+        if (res.statusCode < 400) void announceChange(req);
+      });
+    }
+    next();
+  });
+
   const useDb = Boolean(process.env.DATABASE_URL);
   const prismaSupportRepo = useDb ? new PrismaAdminSupportRepository() : null;
 
@@ -71,7 +83,7 @@ export function createApp() {
       const requested = typeof req.query.targetId === "string" ? req.query.targetId.trim() : "";
       return (await currentStaff(req)) ? { channel, targetId: requested || null } : null;
     }
-    if (channel !== "courier" && channel !== "customer") return null;
+    if (channel !== "courier" && channel !== "customer" && channel !== "merchant") return null;
     const session = readSession(req, channel);
     return session ? { channel, targetId: session.sub } : null;
   }

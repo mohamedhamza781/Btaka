@@ -300,3 +300,14 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 18.4 | The connection returns | The app is open | Orders and missed notifications refresh without a manual reload |
 | 18.5 | The app opens without a connection | The shell is not reachable | A "no connection" page with a retry button appears |
 | 18.6 | An unconfirmed order | The app is closed | The typed fields come back, but never the receipt image |
+
+---
+
+### Story 19: Live Dashboards
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 19.1 | Any signed-in dashboard (admin, operations, courier, merchant, customer) | Anyone changes data through the API | The dashboard reloads its data within seconds without a manual refresh |
+| 19.2 | A change to one order | It is announced | Only the customer and the merchant of that order are told, never other accounts |
+| 19.3 | A dropped connection | It comes back | Everything missed is reloaded |
+| 19.4 | The stream is closed or blocked | Time passes | The dashboard still reloads on a slow timer |

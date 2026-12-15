@@ -598,25 +598,14 @@ adminRouter.post("/pricing", validate(adminSchemas.pricing), async (req, res) =>
 
 adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), async (req, res) => {
   const saved = (await currentConfig()).paymentSettings;
+  // An empty string clears a field; an omitted one keeps its stored value.
   const input = {
-    paymentBeneficiary:
-      String(req.body?.paymentBeneficiary ?? saved.paymentBeneficiary).trim() ||
-      saved.paymentBeneficiary,
-    bankName:
-      String(req.body?.bankName ?? saved.bankName).trim() ||
-      saved.bankName,
-    bankAccountNumber:
-      String(req.body?.bankAccountNumber ?? saved.bankAccountNumber).trim() ||
-      saved.bankAccountNumber,
-    walletName:
-      String(req.body?.walletName ?? saved.walletName).trim() ||
-      saved.walletName,
-    walletNumber:
-      String(req.body?.walletNumber ?? saved.walletNumber).trim() ||
-      saved.walletNumber,
-    paymentNoteAr:
-      String(req.body?.paymentNoteAr ?? saved.paymentNoteAr).trim() ||
-      saved.paymentNoteAr,
+    paymentBeneficiary: typeof req.body?.paymentBeneficiary === "string" ? req.body.paymentBeneficiary.trim() : saved.paymentBeneficiary,
+    bankName: typeof req.body?.bankName === "string" ? req.body.bankName.trim() : saved.bankName,
+    bankAccountNumber: typeof req.body?.bankAccountNumber === "string" ? req.body.bankAccountNumber.trim() : saved.bankAccountNumber,
+    walletName: typeof req.body?.walletName === "string" ? req.body.walletName.trim() : saved.walletName,
+    walletNumber: typeof req.body?.walletNumber === "string" ? req.body.walletNumber.trim() : saved.walletNumber,
+    paymentNoteAr: typeof req.body?.paymentNoteAr === "string" ? req.body.paymentNoteAr.trim() : saved.paymentNoteAr,
     bankTransferEnabled:
       typeof req.body?.bankTransferEnabled === "boolean" ? req.body.bankTransferEnabled : saved.bankTransferEnabled,
     eWalletEnabled:

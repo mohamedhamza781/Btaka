@@ -54,6 +54,7 @@ import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 
 type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
 type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
@@ -227,6 +228,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   useEffect(() => {
     void loadDashboard();
   }, [courierId]);
+
+  useLiveRefresh(() => void loadDashboard());
 
   const { permission: pushPermission, requestPushPermission } = useRealtimeNotifications(
     "courier",

@@ -12,11 +12,15 @@ export async function notifyOrderCustomer(
     const order = process.env.DATABASE_URL
       ? await prisma.order.findUnique({
           where: { id: event.orderId },
-          select: { customerId: true },
+          select: { customerId: true, merchantId: true },
         })
-      : b2cOrders.find((o) => o.orderId === event.orderId);
+      : (b2cOrders.find((o) => o.orderId === event.orderId) ?? null);
     if (order?.customerId) {
       publishNotification({ ...event, channel: "customer", targetId: order.customerId });
+    }
+    const merchantId = order && "merchantId" in order ? order.merchantId : null;
+    if (merchantId) {
+      publishNotification({ ...event, channel: "merchant", targetId: merchantId });
     }
   } catch (error) {
     // A lost notification must not fail the action that already happened.

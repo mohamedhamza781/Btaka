@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
+import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
 
 interface Message {
   id: string;
@@ -51,9 +52,8 @@ export function MerchantInbox() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 20_000);
-    return () => window.clearInterval(timer);
   }, [load]);
+  useLiveRefresh(() => void load());
 
   async function reply(merchantId: string) {
     const text = (drafts[merchantId] ?? "").trim();

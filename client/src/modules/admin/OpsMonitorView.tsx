@@ -63,6 +63,7 @@ import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 
 interface TimelineEntry {
   status: string;
@@ -298,8 +299,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
-  async function loadData() {
-    setLoading(true);
+  async function loadData(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/admin/overview");
       const data = await res.json();
@@ -337,6 +338,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useLiveRefresh(() => void loadData(true));
 
   const { permission: pushPermission, requestPushPermission } = useRealtimeNotifications(
     "ops",

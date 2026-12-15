@@ -59,6 +59,7 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -309,8 +310,8 @@ export function AdminView() {
     });
   }
 
-  async function loadOverview() {
-    setLoading(true);
+  async function loadOverview(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/admin/overview");
       const data = await res.json();
@@ -357,6 +358,8 @@ export function AdminView() {
   useEffect(() => {
     void loadOverview();
   }, []);
+
+  useLiveRefresh(() => void loadOverview(true));
 
   useRealtimeNotifications("admin", "admin", (ev) => {
     showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");

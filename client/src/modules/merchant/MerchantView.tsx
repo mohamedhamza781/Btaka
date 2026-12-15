@@ -47,6 +47,8 @@ import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
 import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 
 interface MerchantOrderItem {
   orderId: string;
@@ -97,8 +99,8 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [chatInput, setChatInput] = useState("");
   const [chatPhoto, setChatPhoto] = useState("");
 
-  async function loadOrders() {
-    setLoading(true);
+  async function loadOrders(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`/api/b2b/orders?merchantId=${encodeURIComponent(merchantId)}`);
       const data = await res.json();
@@ -153,6 +155,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     const tracking = (data as { order?: { trackingNumber?: string } }).order?.trackingNumber ?? "";
     showToast(`وصل طلب المتجر للعمليات (رقم التتبع ${tracking})`, "success");
     void loadOrders();
+  });
+
+  useLiveRefresh(() => void loadOrders(true));
+  useRealtimeNotifications("merchant", merchantId, (ev) => {
+    showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
   });
 
   const governorateOf = (area: string) => zones.find((z) => z.name === area)?.governorate ?? "GAZA";
