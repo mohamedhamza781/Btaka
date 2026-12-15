@@ -6,6 +6,8 @@ import { Box, Typography } from "@mui/material";
  * so there is zero visible box or border around the logo.
  */
 export function SplashLoader() {
+  // The same screen was already showing from the page itself, so skip the entrance animation.
+  const alreadyShown = typeof window !== "undefined" && window.__bootSplash === true;
   return (
     <Box
       sx={{
@@ -32,7 +34,7 @@ export function SplashLoader() {
         },
       }}
     >
-      <Box sx={{ animation: "glideIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards" }}>
+      <Box sx={{ animation: alreadyShown ? "none" : "glideIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards" }}>
         <Box
           component="img"
           src="/batka-logo.png"

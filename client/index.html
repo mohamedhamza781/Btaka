@@ -12,9 +12,32 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>بتكه (Batka) — منصة توصيل الطرود</title>
+    <link rel="preload" as="image" href="/batka-logo.png" />
+    <style>
+      /* Mirrors the SplashLoader component exactly; React replaces it when it starts. */
+      body { margin: 0; background: #1d41a1; }
+      #boot-splash {
+        min-height: 100vh; box-sizing: border-box; background: #1d41a1; color: #fff;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 0 24px; text-align: center;
+        font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+      }
+      #boot-splash img { width: 240px; height: auto; display: block; animation: boot-float 2.2s ease-in-out infinite; }
+      #boot-splash p { margin: 8px 0 24px; font-size: 1rem; line-height: 1.75; font-weight: 700; letter-spacing: 0.00938em; opacity: 0.94; }
+      #boot-splash .bar { width: 170px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
+      #boot-splash .bar i { display: block; width: 55%; height: 100%; border-radius: 999px; background: #ffc700; animation: boot-bar 1.15s ease-in-out infinite; }
+      @keyframes boot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      @keyframes boot-bar { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash" data-boot-splash>
+        <img src="/batka-logo.png" alt="BATKA" width="240" height="125" />
+        <p>أسرع توصيل .. لكل مكان</p>
+        <div class="bar"><i></i></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
