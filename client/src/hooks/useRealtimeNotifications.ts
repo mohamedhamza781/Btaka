@@ -78,6 +78,8 @@ export function useRealtimeNotifications(
           return;
         }
         seen.add(parsed.id);
+        // A notice already says something changed; the separate signal can arrive late behind proxies.
+        window.dispatchEvent(new Event(REFRESH_EVENT));
         setNotifications((prev) =>
           prev.some((n) => n.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 50),
         );
