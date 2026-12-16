@@ -2,7 +2,7 @@ import { ADDRESS_CHANGE_STATUSES } from "../../modules/orders/address-change.ts"
 import type { Prisma } from "@prisma/client";
 import type { OrderRepository } from "../../modules/orders/ports.ts";
 import type { Address, B2COrder } from "../../shared/types.ts";
-import { presentReceiptUrl } from "../cloudflare/images.ts";
+import { presentImage } from "../cloudflare/media.ts";
 import { openRefundIfDue } from "./refunds.ts";
 import { prisma, type Tx } from "./client.ts";
 
@@ -113,7 +113,7 @@ export class PrismaOrderRepository implements OrderRepository {
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
+            receiptUrl: presentImage(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
             status: row.payment.status,
           }
@@ -186,7 +186,7 @@ export class PrismaOrderRepository implements OrderRepository {
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
+            receiptUrl: presentImage(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
             status: row.payment.status,
           }

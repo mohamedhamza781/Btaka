@@ -36,6 +36,7 @@
     "start:api": "tsx server/index.ts",
     "dev:web": "vite --config vite.config.ts",
     "build:web": "vite build --config vite.config.ts",
+    "r2:check": "tsx --env-file=.env scripts/check-r2.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",

@@ -42,6 +42,14 @@ services:
         sync: false
       - key: CLOUDFLARE_IMAGES_SIGNING_KEY
         sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
       - key: SMS_PROVIDER
         sync: false
       - key: SMS_API_URL

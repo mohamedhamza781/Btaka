@@ -5,7 +5,7 @@ import type {
 } from "../../modules/merchants/ports.ts";
 import type { B2BOrder, MerchantAgreement } from "../../modules/merchants/types.ts";
 import type { Address } from "../../shared/types.ts";
-import { presentReceiptUrl } from "../cloudflare/images.ts";
+import { presentImage } from "../cloudflare/media.ts";
 import { prisma, type Tx } from "./client.ts";
 
 /**
@@ -121,7 +121,7 @@ export class PrismaMerchantRepository
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
+            receiptUrl: presentImage(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
             status: row.payment.status,
           }
@@ -167,7 +167,7 @@ export class PrismaMerchantRepository
       where: { id: messageId, ...(merchantId ? { merchantId } : {}) },
       select: { attachment: true },
     });
-    return m?.attachment ?? null;
+    return presentImage(m?.attachment ?? null);
   }
 
   /** Every merchant that has written, newest conversation first. */
@@ -230,7 +230,7 @@ export class PrismaMerchantRepository
             amount: row.payment.amount,
             currency: "ILS",
             method: row.payment.method,
-            receiptUrl: presentReceiptUrl(row.payment.receiptUrl),
+            receiptUrl: presentImage(row.payment.receiptUrl),
             paidAt: row.payment.paidAt,
             status: row.payment.status,
           }

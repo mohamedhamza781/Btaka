@@ -21,7 +21,7 @@ import { MemoryOrderRequestStore } from "../../shared/request-dedupe.ts";
 import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-store.adapter.ts";
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
-import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
+import { storeImage } from "../../adapters/cloudflare/media.ts";
 
 export const b2bRouter = catchAsyncErrors(Router());
 
@@ -89,7 +89,7 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
   }
   try {
     const receiptUrl = prismaMerchant
-      ? await storeReceiptImage(req.body.receiptUrl)
+      ? await storeImage(req.body.receiptUrl, "receipts")
       : req.body.receiptUrl;
     const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
     const result = await createB2BOrder(
@@ -189,7 +189,8 @@ b2bRouter.post("/chat", validate(b2bSchemas.chat), async (req, res) => {
   const label = text || "📎 فاتورة";
   let message;
   if (prismaMerchant) {
-    message = await prismaMerchant.addMessage(merchantId, label, attachment);
+    const stored = attachment ? await storeImage(attachment, "invoices") : null;
+    message = await prismaMerchant.addMessage(merchantId, label, stored);
   } else {
     const msg = { id: nextId("chat"), merchantId, sender: "MERCHANT" as const, text: label, attachment, at: new Date() };
     merchantChats.push(msg);

@@ -10,6 +10,7 @@ import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
 import { pushSubscriptions } from "../push/push.ts";
+import { presentImage, storeImage } from "../../adapters/cloudflare/media.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState, isValidTimeHHmm } from "../operations/intake-window.ts";
 import {
@@ -683,6 +684,9 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
       typeof req.body?.eWalletEnabled === "boolean" ? req.body.eWalletEnabled : saved.eWalletEnabled,
     paymentQr: typeof req.body?.paymentQr === "string" ? req.body.paymentQr : saved.paymentQr,
   };
+  // The dashboard sends the signed link back when the QR is unchanged.
+  if (input.paymentQr.startsWith("https://")) input.paymentQr = saved.paymentQr;
+  else if (input.paymentQr && prismaAdminRepo) input.paymentQr = await storeImage(input.paymentQr, "payment-qr");
   operationsState.paymentSettings = input;
 
   if (prismaAdminRepo) {
@@ -696,7 +700,7 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
         walletName: config.walletName,
         walletNumber: config.walletNumber,
         paymentNoteAr: config.paymentNoteAr,
-        paymentQr: config.paymentQr ?? "",
+        paymentQr: presentImage(config.paymentQr) ?? "",
         bankTransferEnabled: config.bankTransferEnabled,
         eWalletEnabled: config.eWalletEnabled,
       },
@@ -739,7 +743,9 @@ adminRouter.post("/ads", validate(adminSchemas.createAd), async (req, res) => {
   }
 
   if (prismaAdminRepo) {
-    const ad = await prismaAdminRepo.createAd({ title, imageData, linkUrl, objectPos });
+    const stored = await storeImage(imageData, "ads");
+    const created = await prismaAdminRepo.createAd({ title, imageData: stored, linkUrl, objectPos });
+    const ad = { ...created, imageData: presentImage(created.imageData) };
     res.status(201).json({ ok: true, ad });
     return;
   }

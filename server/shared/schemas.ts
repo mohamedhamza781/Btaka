@@ -267,7 +267,11 @@ export const adminSchemas = {
       bankTransferEnabled: z.boolean().optional(),
       eWalletEnabled: z.boolean().optional(),
       // Empty removes the image; otherwise it must be an uploaded PNG, JPEG or WebP.
-      paymentQr: z.string().refine((v) => v === "" || isUploadedReceipt(v)).optional(),
+      paymentQr: z
+        .string()
+        // An unchanged QR comes back as the signed storage link it was shown with.
+        .refine((v) => v === "" || isUploadedReceipt(v) || /^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com\//.test(v))
+        .optional(),
     }),
   },
   complaintReply: {

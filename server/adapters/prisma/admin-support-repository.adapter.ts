@@ -13,7 +13,7 @@ import type {
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import { paymentBlocksDispatch, type PaymentDecision } from "../../modules/payments/review.ts";
 import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
-import { presentReceiptUrl } from "../cloudflare/images.ts";
+import { presentImage } from "../cloudflare/media.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { openRefundIfDue } from "./refunds.ts";
 import { prisma, type Tx } from "./client.ts";
@@ -224,7 +224,7 @@ export class PrismaAdminSupportRepository
       where: { orderId },
       select: { receiptUrl: true },
     });
-    return presentReceiptUrl(payment?.receiptUrl ?? null);
+    return presentImage(payment?.receiptUrl ?? null);
   }
 
   async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
@@ -472,10 +472,11 @@ export class PrismaAdminSupportRepository
   }
 
   async listActiveAds() {
-    return prisma.adBanner.findMany({
+    const ads = await prisma.adBanner.findMany({
       where: { isActive: true },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
     });
+    return ads.map((ad) => ({ ...ad, imageData: presentImage(ad.imageData) as string }));
   }
 
   async createAd(input: {
@@ -1086,7 +1087,7 @@ export class PrismaAdminSupportRepository
         walletName: config.walletName,
         walletNumber: config.walletNumber,
         paymentNoteAr: config.paymentNoteAr,
-        paymentQr: config.paymentQr ?? "",
+        paymentQr: presentImage(config.paymentQr) ?? "",
         bankTransferEnabled: config.bankTransferEnabled,
         eWalletEnabled: config.eWalletEnabled,
       },

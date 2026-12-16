@@ -20,7 +20,7 @@ import { MemoryOrderRequestStore } from "../../shared/request-dedupe.ts";
 import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-store.adapter.ts";
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
-import { storeReceiptImage } from "../../adapters/cloudflare/images.ts";
+import { presentImage, storeImage } from "../../adapters/cloudflare/media.ts";
 
 const requireOwner: RequestHandler<Record<string, string>> = async (req, res, next) => {
   const session = readSession(req, "customer");
@@ -162,7 +162,7 @@ b2cRouter.post("/orders", rateLimit(30, 60_000), validate(b2cSchemas.create), as
   }
   try {
     const receiptUrl = prismaRepo
-      ? await storeReceiptImage(req.body.receiptUrl)
+      ? await storeImage(req.body.receiptUrl, "receipts")
       : req.body.receiptUrl;
     req.body = { ...req.body, customerId, isGuest: !customerId, receiptUrl };
     const ports = await getLiveB2CPorts();
@@ -404,7 +404,7 @@ b2cRouter.get("/payment-settings", validate(), async (_req, res) => {
         walletName: cfg.walletName,
         walletNumber: cfg.walletNumber,
         paymentNoteAr: cfg.paymentNoteAr,
-        paymentQr: cfg.paymentQr ?? "",
+        paymentQr: presentImage(cfg.paymentQr) ?? "",
         bankTransferEnabled: cfg.bankTransferEnabled,
         eWalletEnabled: cfg.eWalletEnabled,
       },

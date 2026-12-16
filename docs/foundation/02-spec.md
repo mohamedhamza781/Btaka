@@ -341,3 +341,15 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 21.6 | A customer who installed the app or allowed notifications | Something happens while the app is closed | The device shows a notification that holds no personal data beyond the message itself |
 | 21.7 | A customer with an order that Operations has not approved | Changes the delivery address | The order takes the new address and staff are told; if the fee would change the change is refused |
 | 21.8 | An order that is approved or later | The customer tries to change the address | It is refused |
+
+---
+
+### Story 22: Images on Cloudflare R2
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 22.1 | A private bucket | An image is shown | The link is signed with AWS Signature V4 and expires |
+| 22.2 | Any of the four R2 variables is missing | An image is uploaded | It is stored as before and nothing is sent to R2 |
+| 22.3 | R2 is configured | A receipt, invoice photo, ad or payment QR is uploaded | The object goes to R2 and the database holds only its address |
+| 22.4 | A stored R2 address | It is returned to an allowed reader | It is signed; other values pass through unchanged |
+| 22.5 | R2 refuses or is unreachable | An image is uploaded | The image stays in the database and the failure is logged |
