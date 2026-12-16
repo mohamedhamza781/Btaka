@@ -73,10 +73,10 @@ model OperationsConfig {
   blackoutEnabled     Boolean  @default(false)
   blackoutStart       String   @default("22:00")
   blackoutEnd         String   @default("08:00")
-  baseFee             Float    @default(10)
-  perKmRate           Float    @default(2)
+  baseFee             Decimal    @default(10) @db.Decimal(12, 2)
+  perKmRate           Decimal    @default(2) @db.Decimal(12, 2)
   expressMult         Float    @default(1.5)
-  minFee              Float    @default(10)
+  minFee              Decimal    @default(10) @db.Decimal(12, 2)
   driverCommissionPct Float    @default(75)
   paymentBeneficiary  String   @default("")
   bankName            String   @default("")
@@ -146,8 +146,8 @@ model MerchantAgreement {
   id                String   @id @default(cuid())
   merchantId        String   @unique
   merchant          Merchant @relation(fields: [merchantId], references: [id])
-  baseFee           Float
-  perKmRate         Float
+  baseFee           Decimal @db.Decimal(12, 2)
+  perKmRate         Decimal @db.Decimal(12, 2)
   expressMultiplier Float    @default(1.5)
   feePayer          FeePayer @default(MERCHANT)
   isActive          Boolean  @default(true)
@@ -195,8 +195,8 @@ model Order {
   readinessStatus ReadinessStatus?
   expectedReadyAt DateTime?
   readyConfirmedAt DateTime?
-  feeAmount       Float
-  driverFee       Float?
+  feeAmount       Decimal @db.Decimal(12, 2)
+  driverFee       Decimal? @db.Decimal(12, 2)
   feePayer        FeePayer        @default(CUSTOMER)
   currency        String          @default("ILS")
   status          OrderStatus     @default(CREATED)
@@ -204,7 +204,7 @@ model Order {
   opsNote         String?
   courierAccept   String          @default("NONE")
   failureReason   String?
-  retryFeeAmount  Float           @default(0)
+  retryFeeAmount  Decimal           @default(0) @db.Decimal(12, 2)
   cancelRequest   String? // PENDING | APPROVED | REJECTED
   etaMinutes      Int? // delivery time set by Operations
   etaSetAt        DateTime?
@@ -236,7 +236,7 @@ model PaymentTransaction {
   orderId       String                  @unique
   order         Order                   @relation(fields: [orderId], references: [id])
   transactionId String                  @unique
-  amount        Float
+  amount        Decimal @db.Decimal(12, 2)
   currency      String                  @default("ILS")
   method        ElectronicPaymentMethod
   receiptUrl    String?
@@ -257,7 +257,7 @@ model RefundRequest {
   id        String   @id @default(cuid())
   orderId   String
   order     Order    @relation(fields: [orderId], references: [id])
-  amount    Float? // null until finance sets it (cancelled after pickup)
+  amount    Decimal? @db.Decimal(12, 2) // null until finance sets it (cancelled after pickup)
   method    String
   status    String   @default("PENDING_REVIEW")
   adminNote String?
@@ -358,7 +358,7 @@ model ServiceZone {
   name        String          @unique
   governorate GazaGovernorate @default(GAZA)
   isActive    Boolean         @default(true)
-  deliveryFee Float?
+  deliveryFee Decimal? @db.Decimal(12, 2)
   createdAt   DateTime        @default(now())
 }
 
@@ -366,10 +366,60 @@ model ZonePricingRule {
   id         String   @id @default(cuid())
   fromZone   String
   toZone     String
-  fixedFee   Float
-  expressFee Float?
+  fixedFee   Decimal @db.Decimal(12, 2)
+  expressFee Decimal? @db.Decimal(12, 2)
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
 
   @@unique([fromZone, toZone])
+}
+
+enum PayoutParty {
+  COURIER
+  MERCHANT
+}
+
+/// Money actually handed over. Rows are only ever inserted (Story 21).
+model Payout {
+  id         String      @id @default(cuid())
+  partyType  PayoutParty
+  partyId    String
+  amount     Decimal     @db.Decimal(12, 2)
+  note       String      @default("")
+  recordedBy String
+  createdAt  DateTime    @default(now())
+
+  @@index([partyType, partyId, createdAt])
+}
+
+model OrderRating {
+  orderId   String   @id
+  stars     Int
+  comment   String   @default("")
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id             String   @id
+  channel        String
+  targetId       String?
+  eventType      String
+  titleAr        String
+  bodyAr         String
+  orderId        String?
+  trackingNumber String?
+  createdAt      DateTime @default(now())
+
+  @@index([channel, targetId, createdAt])
+}
+
+model PushSubscription {
+  endpoint  String   @id
+  p256dh    String
+  auth      String
+  channel   String
+  targetId  String?
+  createdAt DateTime @default(now())
+
+  @@index([channel, targetId])
 }

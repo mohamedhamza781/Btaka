@@ -6,7 +6,7 @@ import type {
 import type { B2BOrder, MerchantAgreement } from "../../modules/merchants/types.ts";
 import type { Address } from "../../shared/types.ts";
 import { presentReceiptUrl } from "../cloudflare/images.ts";
-import { prisma } from "./client.ts";
+import { prisma, type Tx } from "./client.ts";
 
 /**
  * PostgreSQL / Prisma adapter implementing MerchantAgreementPort & B2BOrderRepository.
@@ -36,7 +36,7 @@ export class PrismaMerchantRepository
   }
 
   async save(order: B2BOrder): Promise<void> {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await prisma.$transaction(async (tx: Tx) => {
       await tx.order.upsert({
         where: { id: order.orderId },
         // Status is left alone: dispatch may have changed it since this order was read.

@@ -1,3 +1,6 @@
+import { PrismaLedger } from "./ledger.adapter.ts";
+import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
+import { balanceDue, courierOwed, driverDue, merchantOwed } from "../../modules/finance/ledger.ts";
 import type { Prisma } from "@prisma/client";
 import type {
   AuditLogEntry,
@@ -13,7 +16,7 @@ import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
 import { presentReceiptUrl } from "../cloudflare/images.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { openRefundIfDue } from "./refunds.ts";
-import { prisma } from "./client.ts";
+import { prisma, type Tx } from "./client.ts";
 
 /**
  * Append-only PostgreSQL / Prisma adapter for AuditLogPort & ComplaintRepository.
@@ -54,7 +57,7 @@ export class PrismaAdminSupportRepository
   }
 
   async save(complaint: Complaint): Promise<void> {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await prisma.$transaction(async (tx: Tx) => {
       await tx.customer.upsert({
         where: { id: complaint.customerId },
         update: {},
@@ -239,7 +242,7 @@ export class PrismaAdminSupportRepository
     reviewerId: string;
     note?: string;
   }): Promise<boolean> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const { count } = await tx.paymentTransaction.updateMany({
         where: { orderId: input.orderId, status: "PENDING_REVIEW" },
         data: {
@@ -347,7 +350,7 @@ export class PrismaAdminSupportRepository
     orderId: string,
     decision: "APPROVED" | "REJECTED",
   ): Promise<{ courierId: string | null } | null> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const approved = decision === "APPROVED";
       const { count } = await tx.order.updateMany({
         where: { id: orderId, cancelRequest: "PENDING", status: { notIn: ["DELIVERED", "CANCELLED"] } },
@@ -382,7 +385,7 @@ export class PrismaAdminSupportRepository
     const courier = await prisma.courier.findUnique({ where: { id: courierId } });
     if (!courier?.isActive || (await this.assignmentBlocker(orderId, courierId))) return false;
     if (await this.hasUnconfirmedPayment(orderId)) return false;
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const { count } = await tx.order.updateMany({
         where: {
           id: orderId,
@@ -421,7 +424,7 @@ export class PrismaAdminSupportRepository
     const approved = decision === "APPROVED";
     const message = note?.trim() || (approved ? "تمت الموافقة على الطلب من العمليات" : "تم رفض الطلب من العمليات");
     if (approved && (await this.hasUnconfirmedPayment(orderId))) return false;
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const { count } = await tx.order.updateMany({
         where: {
           id: orderId,
@@ -698,7 +701,7 @@ export class PrismaAdminSupportRepository
     retryOrder: boolean,
     courierChoice: "SAME" | "RELEASE" = "SAME",
   ): Promise<boolean> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const row = await tx.order.findUnique({ where: { id: orderId } });
       if (!row || !canAct("resolveIssue", row.status)) return false;
       const prevAddr = (row.recipientAddress as Record<string, unknown>) ?? {};
@@ -728,7 +731,7 @@ export class PrismaAdminSupportRepository
   }
 
   async markReturnedToSender(orderId: string): Promise<boolean> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return prisma.$transaction(async (tx: Tx) => {
       const row = await tx.order.findUnique({ where: { id: orderId } });
       if (!row) return false;
       const { count } = await tx.order.updateMany({
@@ -851,6 +854,102 @@ export class PrismaAdminSupportRepository
     return resolveZoneFee(zones, rules, fromZone, toZone, serviceType);
   }
 
+  /** Every unfinished order plus one page of finished ones, or an older page. */
+  async listDashboardOrders(driverRatio: number, after?: string) {
+    const include = {
+      courier: true,
+      merchant: true,
+      // Without the image column: it is loaded per order (AC 15.4).
+      payment: {
+        select: {
+          transactionId: true, amount: true, currency: true,
+          method: true, status: true, paidAt: true,
+        },
+      },
+      timeline: { orderBy: { occurredAt: "asc" as const } },
+    };
+    const finished = { in: [...FINISHED_STATUSES] };
+    const [open, older] = await Promise.all([
+      after
+        ? Promise.resolve([])
+        : prisma.order.findMany({
+            where: { status: { notIn: [...FINISHED_STATUSES] } },
+            orderBy: { createdAt: "desc" },
+            include,
+          }),
+      prisma.order.findMany({
+        where: { status: finished },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: FINISHED_PAGE_SIZE + 1,
+        ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+        include,
+      }),
+    ]);
+    const page = older.slice(0, FINISHED_PAGE_SIZE);
+    const rows = [...open, ...page].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
+    const withImage = new Set(
+      (
+        await prisma.paymentTransaction.findMany({
+          where: { receiptUrl: { not: null }, orderId: { in: rows.map((r) => r.id) } },
+          select: { orderId: true },
+        })
+      ).map((p) => p.orderId),
+    );
+    const orders = rows.map((row) => {
+      const courierDue = driverDue(row, driverRatio);
+      const platformNet = Math.round((row.feeAmount - courierDue) * 100) / 100;
+      return {
+        orderId: row.id,
+        trackingNumber: row.trackingNumber,
+        orderType: row.isB2B ? "B2B" : "B2C",
+        merchantName: row.merchant?.name ?? null,
+        readinessStatus: row.readinessStatus ?? null,
+        senderName: row.senderName,
+        senderPhone: row.senderPhone,
+        senderAddress: row.senderAddress,
+        parcelBrief: row.parcelBrief,
+        serviceType: row.serviceType,
+        status: row.status,
+        opsStatus: row.opsStatus,
+        opsNote: row.opsNote,
+        courierAccept: row.courierAccept,
+        failureReason: row.failureReason ?? null,
+        etaMinutes: row.etaMinutes,
+        etaSetAt: row.etaSetAt,
+        courierId: row.courierId,
+        assignedCourierName: row.courier?.name ?? null,
+        assignedCourierPhone: row.courier?.phone ?? null,
+        driverFee: row.driverFee ?? null,
+        courierDue,
+        platformNet,
+        recipient: {
+          name: row.recipientName,
+          phone: row.recipientPhone,
+          address: row.recipientAddress,
+        },
+        quote: {
+          feeAmount: row.feeAmount,
+          currency: row.currency,
+        },
+        payment: row.payment
+          ? {
+              transactionId: row.payment.transactionId,
+              amount: row.payment.amount,
+              currency: row.payment.currency,
+              method: row.payment.method,
+              receiptUrl: null,
+              hasReceipt: withImage.has(row.id),
+              status: row.payment.status,
+              paidAt: row.payment.paidAt,
+            }
+          : null,
+        timeline: row.timeline,
+        createdAt: row.createdAt,
+      };
+    });
+    return { orders, nextCursor: older.length > FINISHED_PAGE_SIZE ? page[page.length - 1].id : null };
+  }
+
   async getOverview() {
     const [
       config,
@@ -865,19 +964,12 @@ export class PrismaAdminSupportRepository
       zonePricingRules,
     ] = await Promise.all([
         this.getOperationsConfig(),
+        // Totals need every order, but only these few columns (AC 21.4).
         prisma.order.findMany({
-          orderBy: { createdAt: "desc" },
-          include: {
-            courier: true,
-            merchant: true,
-            // Without the image column: it is loaded per order (AC 15.4).
-            payment: {
-              select: {
-                transactionId: true, amount: true, currency: true,
-                method: true, status: true, paidAt: true,
-              },
-            },
-            timeline: { orderBy: { occurredAt: "asc" } },
+          select: {
+            status: true, courierId: true, merchantId: true, isB2B: true,
+            feeAmount: true, driverFee: true, feePayer: true,
+            payment: { select: { status: true } },
           },
         }),
         prisma.courier.findMany({ orderBy: { createdAt: "asc" } }),
@@ -959,14 +1051,20 @@ export class PrismaAdminSupportRepository
     const deliveryRate = closedTotal > 0 ? Math.round((deliveredOrders.length / closedTotal) * 100) : 100;
     const returnRate = closedTotal > 0 ? Math.round((failedOrders.length / closedTotal) * 100) : 0;
 
-    const withImage = new Set(
-      (
-        await prisma.paymentTransaction.findMany({
-          where: { receiptUrl: { not: null } },
-          select: { orderId: true },
-        })
-      ).map((p) => p.orderId),
-    );
+    const list = await this.listDashboardOrders(defaultDriverRatio);
+    const ledger = new PrismaLedger();
+    const [paidCouriers, paidMerchants] = await Promise.all([
+      ledger.paidByParty("COURIER"),
+      ledger.paidByParty("MERCHANT"),
+    ]);
+    const forLedger = allOrders.map((o) => ({
+      courierId: o.courierId,
+      merchantId: o.merchantId,
+      status: o.status,
+      feeAmount: o.feeAmount,
+      driverFee: o.driverFee,
+      paymentConfirmed: o.payment?.status === "CONFIRMED",
+    }));
 
     return {
       acceptingOrders: config.acceptingOrders,
@@ -1003,58 +1101,8 @@ export class PrismaAdminSupportRepository
         deliveryRate,
         returnRate,
       },
-      orders: allOrders.map((row) => {
-        const courierDue = calcDriverDue(row.feeAmount, row.driverFee);
-        const platformNet = Math.round((row.feeAmount - courierDue) * 100) / 100;
-        return {
-          orderId: row.id,
-          trackingNumber: row.trackingNumber,
-          orderType: row.isB2B ? "B2B" : "B2C",
-          merchantName: row.merchant?.name ?? null,
-          readinessStatus: row.readinessStatus ?? null,
-          senderName: row.senderName,
-          senderPhone: row.senderPhone,
-          senderAddress: row.senderAddress,
-          parcelBrief: row.parcelBrief,
-          serviceType: row.serviceType,
-          status: row.status,
-          opsStatus: row.opsStatus,
-          opsNote: row.opsNote,
-          courierAccept: row.courierAccept,
-          failureReason: row.failureReason ?? null,
-          etaMinutes: row.etaMinutes,
-          etaSetAt: row.etaSetAt,
-          courierId: row.courierId,
-          assignedCourierName: row.courier?.name ?? null,
-          assignedCourierPhone: row.courier?.phone ?? null,
-          driverFee: row.driverFee ?? null,
-          courierDue,
-          platformNet,
-          recipient: {
-            name: row.recipientName,
-            phone: row.recipientPhone,
-            address: row.recipientAddress,
-          },
-          quote: {
-            feeAmount: row.feeAmount,
-            currency: row.currency,
-          },
-          payment: row.payment
-            ? {
-                transactionId: row.payment.transactionId,
-                amount: row.payment.amount,
-                currency: row.payment.currency,
-                method: row.payment.method,
-                receiptUrl: null,
-                hasReceipt: withImage.has(row.id),
-                status: row.payment.status,
-                paidAt: row.payment.paidAt,
-              }
-            : null,
-          timeline: row.timeline,
-          createdAt: row.createdAt,
-        };
-      }),
+      orders: list.orders,
+      olderOrdersCursor: list.nextCursor,
       couriers: couriers.map((c) => ({
         courierId: c.id,
         name: c.name,
@@ -1070,6 +1118,11 @@ export class PrismaAdminSupportRepository
         deliveredCount: deliveredCountByCourier.get(c.id) ?? 0,
         earningsBalance: Math.round((earningsByCourier.get(c.id) ?? 0) * 100) / 100,
         codCustody: codByCourier.get(c.id) ?? 0,
+        paidTotal: paidCouriers.get(c.id) ?? 0,
+        balanceDue: balanceDue(
+          courierOwed(forLedger.filter((o) => o.courierId === c.id), defaultDriverRatio),
+          paidCouriers.get(c.id) ?? 0,
+        ),
       })),
       merchants: merchants.map((m) => ({
         merchantId: m.id,
@@ -1081,6 +1134,11 @@ export class PrismaAdminSupportRepository
         feePayer: m.agreement?.feePayer ?? "MERCHANT",
         orderCount: ordersByMerchant.get(m.id)?.count ?? 0,
         totalFees: ordersByMerchant.get(m.id)?.totalFees ?? 0,
+        paidTotal: paidMerchants.get(m.id) ?? 0,
+        balanceDue: balanceDue(
+          merchantOwed(forLedger.filter((o) => o.merchantId === m.id)),
+          paidMerchants.get(m.id) ?? 0,
+        ),
       })),
       complaints,
       auditEntries,

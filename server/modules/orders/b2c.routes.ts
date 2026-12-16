@@ -13,6 +13,7 @@ import {
 import { b2cOrders, operationsState, ratings, sharedPorts } from "../../shared/store.ts";
 import { PrismaOrderRepository } from "../../adapters/prisma/order-repository.adapter.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
+import { checkAddressChange } from "./address-change.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState } from "../operations/intake-window.ts";
 import { MemoryOrderRequestStore } from "../../shared/request-dedupe.ts";
@@ -278,6 +279,91 @@ b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.canc
   res.json({ ok: true, mode: "APPLIED_DIRECTLY", order: ord });
 });
 
+/** The stored order of either mode, with the Operations approval state. */
+async function loadForAddressChange(orderId: string) {
+  if (prismaRepo) {
+    const row = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { trackingNumber: true, opsStatus: true },
+    });
+    const order = row ? await prismaRepo.findByTrackingNumber(row.trackingNumber) : null;
+    return order && row ? { order, opsStatus: row.opsStatus } : null;
+  }
+  const order = b2cOrders.find((o) => o.orderId === orderId);
+  if (!order) return null;
+  return { order, opsStatus: (order as { opsStatus?: string }).opsStatus ?? "PENDING" };
+}
+
+const ADDRESS_REFUSALS = {
+  TooLate: "لا يمكن تعديل العنوان بعد موافقة العمليات على الطلب",
+  FeeWouldChange: "المنطقة الجديدة تغيّر أجرة التوصيل. ألغِ الطلب وأنشئ طلباً جديداً",
+};
+
+b2cRouter.post("/orders/:orderId/address", requireOwner, validate(b2cSchemas.changeAddress), async (req, res) => {
+  const found = await loadForAddressChange(req.params.orderId);
+  if (!found) {
+    res.status(404).json({ ok: false, messageAr: "الطلب غير موجود" });
+    return;
+  }
+  const { order, opsStatus } = found;
+  const { governorate, area, details } = req.body as { governorate: string; area: string; details: string };
+  const old = order.recipient.address;
+  const address = {
+    ...old,
+    governorate: governorate as typeof old.governorate,
+    area,
+    details,
+    // The old neighborhood belongs to the old area.
+    neighborhood: area === old.area ? old.neighborhood : "",
+  };
+
+  let newFee: number | null = null;
+  if (area !== old.area) {
+    // The same quoting as a new order, ignoring the intake window.
+    const ports = await getLiveB2CPorts();
+    const quoted = await quoteB2COrder(
+      {
+        ...ports,
+        operations: { isAcceptingOrders: async () => ({ accepting: true, pauseMessageAr: "", pauseMessageEn: "" }) },
+      },
+      {
+        sender: order.sender,
+        recipient: { ...order.recipient, address },
+        parcelBrief: order.parcelBrief,
+        serviceType: order.serviceType,
+        scheduleType: "IMMEDIATE",
+      },
+    );
+    newFee = quoted.ok ? quoted.quote.feeAmount : null;
+  }
+
+  const check = checkAddressChange(
+    { status: order.status, opsStatus, feeAmount: order.quote.feeAmount, area: old.area },
+    area,
+    newFee,
+  );
+  const applied =
+    check.ok &&
+    (prismaRepo ? await prismaRepo.changeRecipientAddress(order.orderId, address) : true);
+  if (!check.ok || !applied) {
+    const error = check.ok ? "TooLate" : check.error;
+    res.status(409).json({ ok: false, error, messageAr: ADDRESS_REFUSALS[error] });
+    return;
+  }
+  if (!prismaRepo) order.recipient = { ...order.recipient, address };
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "ADDRESS_CHANGED",
+      titleAr: "تعديل عنوان توصيل",
+      bodyAr: `عدّل الزبون عنوان التوصيل للطلب (${order.trackingNumber}).`,
+      orderId: order.orderId,
+      trackingNumber: order.trackingNumber,
+    });
+  }
+  res.json({ ok: true, messageAr: "تم تعديل عنوان التوصيل" });
+});
+
 b2cRouter.post("/orders/:orderId/rate", requireOwner, validate(b2cSchemas.rate), async (req, res) => {
   const stars = Number(req.body?.stars ?? 0);
   const comment = String(req.body?.comment ?? "");
@@ -285,7 +371,16 @@ b2cRouter.post("/orders/:orderId/rate", requireOwner, validate(b2cSchemas.rate),
     res.status(400).json({ ok: false, messageAr: "التقييم يجب أن يكون من 1 إلى 5 نجوم" });
     return;
   }
-  ratings.push({ orderId: req.params.orderId, stars, comment, at: new Date() });
+  if (prismaRepo) {
+    const data = { stars: Math.round(stars), comment };
+    await prisma.orderRating.upsert({
+      where: { orderId: req.params.orderId },
+      update: data,
+      create: { orderId: req.params.orderId, ...data },
+    });
+  } else {
+    ratings.push({ orderId: req.params.orderId, stars, comment, at: new Date() });
+  }
   res.status(201).json({ ok: true, messageAr: "شكراً لتقييمك!" });
 });
 

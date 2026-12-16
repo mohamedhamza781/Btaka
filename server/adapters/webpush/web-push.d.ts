@@ -1,0 +1,15 @@
+/** The only part of `web-push` used here; the package ships no types of its own. */
+declare module "web-push" {
+  const webpush: {
+    sendNotification(
+      subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+      payload: string,
+      options: {
+        vapidDetails: { subject: string; publicKey: string; privateKey: string };
+        TTL?: number;
+        timeout?: number;
+      },
+    ): Promise<unknown>;
+  };
+  export default webpush;
+}

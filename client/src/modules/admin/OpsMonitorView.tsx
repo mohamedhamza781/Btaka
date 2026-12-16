@@ -64,6 +64,8 @@ import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
+import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 
 interface TimelineEntry {
   status: string;
@@ -235,7 +237,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
     "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants"
   >("pipeline");
-  const [orders, setOrders] = useState<MonitorOrder[]>([]);
+  const [recentOrders, setOrders] = useState<MonitorOrder[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [deliveredTotal, setDeliveredTotal] = useState<number | null>(null);
+  const older = useOlderOrders(recentOrders, olderCursor);
+  const orders = older.orders;
   const [couriers, setCouriers] = useState<MonitorCourier[]>([]);
   const [complaints, setComplaints] = useState<MonitorComplaint[]>([]);
   const [ads, setAds] = useState<AdBannerItem[]>([]);
@@ -306,6 +312,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       const data = await res.json();
       if (data.ok) {
         setOrders(data.orders ?? []);
+        setOlderCursor(data.olderOrdersCursor ?? null);
+        setDeliveredTotal(data.kpis?.deliveredCount ?? null);
         setCouriers(data.couriers ?? []);
         setComplaints(data.complaints ?? []);
         setAds(data.ads ?? []);
@@ -515,7 +523,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       o.status === "PARCEL_PICKED_UP" ||
       o.status === "OUT_FOR_DELIVERY",
   ).length;
-  const deliveredCount = orders.filter((o) => o.status === "DELIVERED").length;
+  const deliveredCount = deliveredTotal ?? orders.filter((o) => o.status === "DELIVERED").length;
   const returnOrders = orders.filter((o) => o.status === "DELIVERY_FAILED");
 
   const delayedOrders = orders.filter((o) => {
@@ -951,6 +959,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                       </TableBody>
                     </Table>
                   </TableContainer>
+                  <LoadOlderButton {...older} />
                 </CardContent>
               </Card>
             </Grid2>

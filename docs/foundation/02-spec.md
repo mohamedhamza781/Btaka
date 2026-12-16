@@ -326,3 +326,18 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 20.6 | A staff member | Uploads an ad image | Only PNG, JPEG or WebP data is accepted |
 | 20.7 | One account | Opens many live streams | The oldest are closed beyond 5 (30 for staff channels) |
 | 20.8 | A new customer password | Is set | It has at least 8 characters; existing shorter passwords still sign in |
+
+---
+
+### Story 21: Money, Ledger, Paging, History and Address Changes
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 21.1 | Any stored amount | It is saved and read | It is an exact decimal with two places; the API returns plain numbers |
+| 21.2 | Staff with `refund:approve` | Records a payout to a courier or merchant | Amount, date, note and the staff member are stored and never edited; the balance due is shown |
+| 21.3 | A payout larger than the balance due | It is recorded | It is refused |
+| 21.4 | Many orders | Staff open the dashboard | Totals cover all orders, the list holds every unfinished order and the latest 50 finished ones, and older ones load on demand |
+| 21.5 | A rating or a notification | The server restarts | It is still there |
+| 21.6 | A customer who installed the app or allowed notifications | Something happens while the app is closed | The device shows a notification that holds no personal data beyond the message itself |
+| 21.7 | A customer with an order that Operations has not approved | Changes the delivery address | The order takes the new address and staff are told; if the fee would change the change is refused |
+| 21.8 | An order that is approved or later | The customer tries to change the address | It is refused |

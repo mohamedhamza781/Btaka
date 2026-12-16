@@ -40,6 +40,15 @@ export const appSchemas = {
       password: password.nullish(),
     }),
   },
+  pushSubscribe: {
+    body: z.strictObject({
+      channel,
+      targetId: text(80).optional(),
+      endpoint: z.string().max(1000),
+      keys: z.strictObject({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+    }),
+  },
+  pushUnsubscribe: { body: z.strictObject({ endpoint: z.string().max(1000) }) },
   logout: { body: z.strictObject({ role: role.optional() }) },
   complaint: {
     body: z.strictObject({
@@ -74,6 +83,10 @@ export const b2cSchemas = {
   },
   track: { query: z.strictObject({ trackingNumber: text(40).optional(), phone: phone.optional() }) },
   cancel: { params: idParams("orderId") },
+  changeAddress: {
+    params: idParams("orderId"),
+    body: z.strictObject({ governorate: text(20), area: text(120), details: text(300) }),
+  },
   rate: {
     params: idParams("orderId"),
     body: z.strictObject({ stars: amount.optional(), comment: text(1000).optional() }),
@@ -297,8 +310,12 @@ export const adminSchemas = {
     }),
   },
   merchantActive: toggle("merchantId"),
-  courierMoney: { body: z.strictObject({ courierId: id, amount }) },
-  merchantMoney: { body: z.strictObject({ merchantId: id, amount }) },
+  courierMoney: { body: z.strictObject({ courierId: id, amount, note: text(200).optional() }) },
+  merchantMoney: { body: z.strictObject({ merchantId: id, amount, note: text(200).optional() }) },
+  olderOrders: { query: z.strictObject({ after: id }) },
+  payoutHistory: {
+    query: z.strictObject({ partyType: z.enum(["COURIER", "MERCHANT"]), partyId: id }),
+  },
   resolveIssue: {
     params: idParams("orderId"),
     body: z.strictObject({

@@ -38,18 +38,20 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       dir: "rtl",
       lang: "ar",
+      // The open app shows the same notice under this tag, so it appears once.
+      tag: payload.id,
+      data: { url: payload.url || "/" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      if (clients.length > 0) {
-        return clients[0].focus();
-      }
-      return self.clients.openWindow("/");
+      const same = clients.find((c) => new URL(c.url).pathname === url);
+      return same ? same.focus() : self.clients.openWindow(url);
     }),
   );
 });

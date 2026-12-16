@@ -1,10 +1,10 @@
-import type { Prisma } from "@prisma/client";
+import type { Tx } from "./client.ts";
 
 /**
  * Opens a refund request for a cancelled order whose transfer was confirmed
  * (AC 14.3). Call it inside the transaction that cancels or confirms.
  */
-export async function openRefundIfDue(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
+export async function openRefundIfDue(tx: Tx, orderId: string): Promise<void> {
   const order = await tx.order.findUnique({
     where: { id: orderId },
     include: { payment: true, refunds: true, timeline: true },

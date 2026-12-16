@@ -66,6 +66,7 @@ import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
 import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { AddressChangeDialog } from "./AddressChangeDialog.tsx";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -230,6 +231,7 @@ export function CustomerView({
   const [trackNumber, setTrackNumber] = useState("");
   const [trackPhone] = useState(customer?.phone || "");
   const [tracked, setTracked] = useState<TrackedOrder | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
   const [recentOrders, setRecentOrders] = useState<
     Array<{
       orderId: string;
@@ -1685,6 +1687,19 @@ export function CustomerView({
                       </Typography>
                     )}
 
+                    {customer && tracked && (ordData.opsStatus ?? "PENDING") === "PENDING" &&
+                      (ordData.status === "CREATED" || ordData.status === "AWAITING_COURIER_ASSIGNMENT") && (
+                      <Button
+                        fullWidth
+                        variant="outlined"
+                        size="small"
+                        onClick={() => setAddressOpen(true)}
+                        sx={{ borderRadius: 999, fontWeight: 700 }}
+                      >
+                        تعديل عنوان التوصيل
+                      </Button>
+                    )}
+
                     {!ordData.cancelRequest &&
                       ordData.opsStatus !== "REJECTED" &&
                       ordData.status !== "CANCELLED" &&
@@ -2579,6 +2594,20 @@ export function CustomerView({
           );
         })()}
       </Drawer>
+      {tracked && (
+        <AddressChangeDialog
+          open={addressOpen}
+          orderId={tracked.orderId}
+          current={tracked.recipient?.address ?? {}}
+          areas={availableZones}
+          onClose={() => setAddressOpen(false)}
+          onDone={(ok, message) => {
+            setAddressOpen(false);
+            showDialog({ kind: ok ? "success" : "error", title: ok ? "تم" : "تعذر تعديل العنوان", message });
+            void handleTrack(tracked.trackingNumber);
+          }}
+        />
+      )}
     </Box>
   );
 }

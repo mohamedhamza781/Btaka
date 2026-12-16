@@ -1,3 +1,4 @@
+import { enablePush } from "../utils/push.ts";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./useLiveRefresh.ts";
 
@@ -94,6 +95,7 @@ export function useRealtimeNotifications(
                 icon: "/batka-logo-blue.png",
                 dir: "rtl",
                 lang: "ar",
+                tag: parsed.id,
               });
             });
           } else {
@@ -110,6 +112,11 @@ export function useRealtimeNotifications(
       source.close();
     };
   }, [channel, targetId]);
+
+  useEffect(() => {
+    if (channel === "customer" && !targetId) return;
+    if (permission === "granted") void enablePush(channel, targetId);
+  }, [permission, channel, targetId]);
 
   async function requestPushPermission() {
     if (typeof Notification === "undefined") return;

@@ -10,6 +10,10 @@ import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./
 import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
 import { clientAddress } from "./shared/client-address.ts";
 import { dropRevokedSessions, revokeSession } from "./modules/iam/session-revocation.ts";
+import { PrismaNotificationStore } from "./adapters/prisma/notification-store.adapter.ts";
+import { PrismaPushStore } from "./adapters/prisma/push-store.adapter.ts";
+import { createWebPushSender } from "./adapters/webpush/sender.ts";
+import { isPushEndpoint, pushSubscriptions, usePush } from "./modules/push/push.ts";
 import { announceChange } from "./modules/support/announce-change.ts";
 import {
   assertSessionConfig,
@@ -27,7 +31,8 @@ import { courierRouter } from "./modules/dispatch/courier.routes.ts";
 import { adminRouter, inMemoryAds } from "./modules/admin/admin.routes.ts";
 import { customerAuthRouter } from "./modules/iam/customer-auth.routes.ts";
 import {
-  listNotificationHistory,
+  loadNotificationHistory,
+  useNotificationStore,
   registerNotificationStream,
   type NotificationChannel,
 } from "./modules/support/realtime-hub.ts";
@@ -78,13 +83,16 @@ export function createApp() {
   });
 
   const useDb = Boolean(process.env.DATABASE_URL);
+  if (useDb) useNotificationStore(new PrismaNotificationStore());
+  const pushSender = createWebPushSender();
+  usePush({ sender: pushSender, ...(useDb ? { store: new PrismaPushStore() } : {}) });
   const prismaSupportRepo = useDb ? new PrismaAdminSupportRepository() : null;
 
   /** Returns the notification scope the caller may read, or null (AC 7.3). */
-  async function notificationScope(req: express.Request) {
-    const channel = String(req.query.channel ?? "customer") as NotificationChannel;
+  async function notificationScope(req: express.Request, input: Record<string, unknown> = req.query) {
+    const channel = String(input.channel ?? "customer") as NotificationChannel;
     if (channel === "admin" || channel === "ops") {
-      const requested = typeof req.query.targetId === "string" ? req.query.targetId.trim() : "";
+      const requested = typeof input.targetId === "string" ? input.targetId.trim() : "";
       return (await currentStaff(req)) ? { channel, targetId: requested || null } : null;
     }
     if (channel !== "courier" && channel !== "customer" && channel !== "merchant") return null;
@@ -107,7 +115,44 @@ export function createApp() {
       unauthorized(res);
       return;
     }
-    res.json({ ok: true, notifications: listNotificationHistory(scope.channel, scope.targetId) });
+    res.json({ ok: true, notifications: await loadNotificationHistory(scope.channel, scope.targetId) });
+  });
+
+  app.get("/api/notifications/push/key", validate(), (_req, res) => {
+    res.json({ ok: true, publicKey: pushSender ? process.env.VAPID_PUBLIC_KEY : null });
+  });
+
+  app.post(
+    "/api/notifications/push/subscribe",
+    rateLimit(30, 60_000),
+    validate(appSchemas.pushSubscribe),
+    async (req, res) => {
+      const scope = await notificationScope(req, req.body);
+      if (!scope) {
+        unauthorized(res);
+        return;
+      }
+      const { endpoint, keys } = req.body as { endpoint: string; keys: { p256dh: string; auth: string } };
+      if (!isPushEndpoint(endpoint)) {
+        res.status(400).json({ ok: false, error: "UnsupportedPushService" });
+        return;
+      }
+      // Staff are stored under their own id so deactivation can remove them.
+      const staff = scope.channel === "admin" || scope.channel === "ops" ? await currentStaff(req) : null;
+      await pushSubscriptions().save({
+        endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        channel: scope.channel,
+        targetId: staff ? staff.id : scope.targetId,
+      });
+      res.json({ ok: true });
+    },
+  );
+
+  app.post("/api/notifications/push/unsubscribe", validate(appSchemas.pushUnsubscribe), async (req, res) => {
+    await pushSubscriptions().remove(String(req.body.endpoint));
+    res.json({ ok: true });
   });
 
   app.get("/api/ads", validate(), async (_req, res) => {

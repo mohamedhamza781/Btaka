@@ -27,6 +27,7 @@ An agent never adds a row: it proposes one in the pull request, and a person app
 | typescript        | 5.7.2   | Apache-2.0 | Type checking                         | Muath, 2026-11-02 |
 | typescript-eslint | 8.76.0 | MIT | TypeScript rules for eslint | Mohamed, 2026-12-15 |
 | vite | 6.4.6 | MIT | Frontend bundler & dev server | Mohamed, 2026-12-15 |
+| web-push | 3.6.7 | MPL-2.0 | Notifications while the app is closed | Mohamed, 2026-12-16 |
 | zod               | 4.6.7   | MIT        | Request schema validation             | Mohamed, 2026-12-14 |
 
 ## Before you approve a new row

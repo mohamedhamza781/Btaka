@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { pushSubscriptions } from "../push/push.ts";
 import { keyValue } from "../../shared/key-value.ts";
 import { SESSION_TTL_MS, decodeSessionPayload, type SessionRole } from "./session.ts";
 
@@ -21,6 +22,7 @@ export async function revokeSession(jti: string | undefined): Promise<void> {
 
 export async function revokeAccountSessions(role: SessionRole, sub: string): Promise<void> {
   await keyValue.set(accountKey(role, sub), String(Date.now()), SESSION_TTL_MS);
+  if (role !== "admin" && role !== "ops") await pushSubscriptions().removeAccount(role, sub);
 }
 
 async function isRevoked(token: string, role: SessionRole): Promise<boolean> {

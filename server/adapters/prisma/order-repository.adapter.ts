@@ -1,16 +1,19 @@
+import { ADDRESS_CHANGE_STATUSES } from "../../modules/orders/address-change.ts";
 import type { Prisma } from "@prisma/client";
 import type { OrderRepository } from "../../modules/orders/ports.ts";
 import type { Address, B2COrder } from "../../shared/types.ts";
 import { presentReceiptUrl } from "../cloudflare/images.ts";
 import { openRefundIfDue } from "./refunds.ts";
-import { prisma } from "./client.ts";
+import { prisma, type Tx } from "./client.ts";
 
 /**
  * PostgreSQL / Prisma adapter implementing the OrderRepository Hexagonal Port.
  */
+const ADDRESS_CHANGE_NOTE = "Delivery address changed by customer";
+
 export class PrismaOrderRepository implements OrderRepository {
   async save(order: B2COrder): Promise<void> {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await prisma.$transaction(async (tx: Tx) => {
       await tx.order.upsert({
         where: { id: order.orderId },
         update: {
@@ -235,8 +238,29 @@ export class PrismaOrderRepository implements OrderRepository {
         };
   }
 
+  /** One conditional write: an approval that lands first keeps the old address. */
+  async changeRecipientAddress(orderId: string, address: object): Promise<boolean> {
+    return prisma.$transaction(async (tx: Tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          isB2B: false,
+          opsStatus: "PENDING",
+          status: { in: [...ADDRESS_CHANGE_STATUSES] },
+        },
+        data: { recipientAddress: address },
+      });
+      if (count === 0) return false;
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+      await tx.orderTimelineEvent.create({
+        data: { orderId, status: order.status, note: ADDRESS_CHANGE_NOTE },
+      });
+      return true;
+    });
+  }
+
   async cancelByCustomer(orderId: string) {
-    const cancelled = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const cancelled = await prisma.$transaction(async (tx: Tx) => {
       // One conditional write: an approval that lands first keeps the order.
       const { count } = await tx.order.updateMany({
         where: {

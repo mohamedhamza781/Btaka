@@ -9,6 +9,7 @@ import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "../iam/passwords.ts";
 import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
 import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
+import { pushSubscriptions } from "../push/push.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { evaluateIntakeState, isValidTimeHHmm } from "../operations/intake-window.ts";
 import {
@@ -28,6 +29,16 @@ import {
   serviceZones,
   zonePairRules,
 } from "../../shared/store.ts";
+import { PrismaLedger } from "../../adapters/prisma/ledger.adapter.ts";
+import { isFinished, pageFinished } from "./order-paging.ts";
+import {
+  balanceDue,
+  courierOwed,
+  MemoryLedger,
+  merchantOwed,
+  type LedgerRepository,
+  type PartyType,
+} from "../finance/ledger.ts";
 import { paymentBlocksDispatch } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
@@ -67,6 +78,31 @@ export const inMemoryAds: Array<{
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaAdminRepo = useDb ? new PrismaAdminSupportRepository() : null;
 const prismaMerchantRepo = useDb ? new PrismaMerchantRepository() : null;
+
+/** Orders of the in-memory mode, shaped for the ledger. */
+function memoryEarningOrders(partyType: PartyType, partyId: string) {
+  return [...b2cOrders, ...b2bOrders]
+    .filter((o) => {
+      const order = o as { assignedCourierId?: string | null; courierId?: string | null; merchantId?: string };
+      return partyType === "COURIER"
+        ? (order.assignedCourierId ?? order.courierId) === partyId
+        : order.merchantId === partyId;
+    })
+    .map((o) => ({
+      status: o.status,
+      feeAmount: (o as { quote?: { feeAmount: number } }).quote?.feeAmount ?? 0,
+      driverFee: (o as { driverFee?: number }).driverFee,
+      paymentConfirmed: (o as { receipt?: { status?: string } }).receipt?.status === "CONFIRMED",
+    }));
+}
+
+const ledger: LedgerRepository = useDb
+  ? new PrismaLedger()
+  : new MemoryLedger((partyType, partyId) =>
+      partyType === "COURIER"
+        ? courierOwed(memoryEarningOrders(partyType, partyId), operationsState.driverCommissionPct / 100)
+        : merchantOwed(memoryEarningOrders(partyType, partyId)),
+    );
 
 const auditPort = {
   async append(entry: (typeof auditEntries)[number]) {
@@ -162,6 +198,30 @@ adminRouter.use(async (req, res, next) => {
   next();
 });
 
+function memoryDashboardOrders(after?: string) {
+  const newestFirst = [...b2cOrders].sort((x, y) => +new Date(y.createdAt) - +new Date(x.createdAt));
+  const shaped = newestFirst.map((o) => ({
+    ...withoutReceiptImage(o),
+    payment: o.receipt && { ...o.receipt, receiptUrl: null, hasReceipt: Boolean(o.receipt.receiptUrl) },
+  }));
+  const { page, nextCursor } = pageFinished(shaped, after);
+  const open = after ? [] : shaped.filter((o) => !isFinished(o.status));
+  return { orders: [...open, ...page], nextCursor };
+}
+
+/** Older finished orders, one page at a time (AC 21.4). */
+adminRouter.get("/orders", validate(adminSchemas.olderOrders), async (req, res) => {
+  const after = String(req.query.after);
+  if (!prismaAdminRepo) {
+    const list = memoryDashboardOrders(after);
+    res.json({ ok: true, orders: list.orders, olderOrdersCursor: list.nextCursor });
+    return;
+  }
+  const config = await prismaAdminRepo.getOperationsConfig();
+  const list = await prismaAdminRepo.listDashboardOrders((config.driverCommissionPct ?? 75) / 100, after);
+  res.json({ ok: true, orders: list.orders, olderOrdersCursor: list.nextCursor });
+});
+
 adminRouter.get("/overview", validate(), async (_req, res) => {
   if (prismaAdminRepo) {
     const overview = await prismaAdminRepo.getOverview();
@@ -175,6 +235,8 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
     return;
   }
   const intake = evaluateIntakeState(operationsState);
+  const list = memoryDashboardOrders();
+  const paidCouriers = await ledger.paidByParty("COURIER");
   res.json({
     ok: true,
     acceptingOrders: operationsState.acceptingOrders,
@@ -189,11 +251,16 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
     paymentSettings: operationsState.paymentSettings,
     b2cCount: b2cOrders.length,
     b2bCount: b2bOrders.length,
-    orders: b2cOrders.map((o) => ({
-      ...withoutReceiptImage(o),
-      payment: o.receipt && { ...o.receipt, receiptUrl: null, hasReceipt: Boolean(o.receipt.receiptUrl) },
-    })),
-    couriers,
+    orders: list.orders,
+    olderOrdersCursor: list.nextCursor,
+    couriers: couriers.map((c) => {
+      const paidTotal = paidCouriers.get(c.courierId) ?? 0;
+      const owed = courierOwed(
+        memoryEarningOrders("COURIER", c.courierId),
+        operationsState.driverCommissionPct / 100,
+      );
+      return { ...c, paidTotal, balanceDue: balanceDue(owed, paidTotal) };
+    }),
     complaints: Array.from(complaints.values()),
     auditEntries,
     ads: inMemoryAds,
@@ -346,6 +413,10 @@ adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (
     typeof req.body?.shiftStart === "string" ? req.body.shiftStart : undefined;
   const shiftEnd =
     typeof req.body?.shiftEnd === "string" ? req.body.shiftEnd : undefined;
+
+  if (isActive === false) {
+    for (const channel of ["admin", "ops"] as const) await pushSubscriptions().removeAccount(channel, staffId);
+  }
 
   if (prismaAdminRepo) {
     const staff = await prismaAdminRepo.updateStaffUser(staffId, {
@@ -755,6 +826,7 @@ adminRouter.patch("/couriers/:courierId/active", validate(adminSchemas.courierAc
     const c = couriers.find((x) => x.courierId === req.params.courierId);
     if (c) c.isActive = isActive;
   }
+  if (!isActive) await pushSubscriptions().removeAccount("courier", req.params.courierId);
   res.json({ ok: true, isActive });
 });
 
@@ -808,6 +880,7 @@ adminRouter.patch("/merchants/:merchantId/active", validate(adminSchemas.merchan
   if (prismaAdminRepo) {
     await prismaAdminRepo.toggleMerchantActive(req.params.merchantId, isActive);
   }
+  if (!isActive) await pushSubscriptions().removeAccount("merchant", req.params.merchantId);
   res.json({ ok: true, isActive });
 });
 
@@ -825,32 +898,52 @@ adminRouter.post("/finance/settle-cod", validate(adminSchemas.courierMoney), asy
   res.json({ ok: true, messageAr: `تم استلام وتصفير عهدة COD (${amount} ₪) وتوثيقها في سجل التدقيق` });
 });
 
-adminRouter.post("/finance/approve-payout", validate(adminSchemas.courierMoney), async (req, res) => {
-  const courierId = String(req.body?.courierId ?? "");
-  const amount = Number(req.body?.amount ?? 0);
+async function payOut(res: Response, partyType: PartyType, partyId: string, body: { amount?: number; note?: string }) {
+  const result = await ledger.record({
+    partyType,
+    partyId,
+    amount: Number(body.amount ?? 0),
+    note: String(body.note ?? "").trim(),
+    recordedBy: String(res.locals.staff.email),
+  });
+  if (!result.ok) {
+    res.status(409).json({
+      ok: false,
+      error: result.error,
+      messageAr:
+        result.error === "Busy"
+          ? "جرت عملية أخرى على نفس الحساب، يرجى المحاولة مرة أخرى"
+          : `المبلغ يجب أن يكون أكبر من صفر ولا يتجاوز المستحق (${result.balance} ₪)`,
+    });
+    return;
+  }
   if (prismaAdminRepo) {
     await prismaAdminRepo.recordFinancialAction({
-      actionType: "DRIVER_PAYOUT_APPROVED",
-      targetEntityId: courierId,
-      amount,
-      note: `اعتماد صرف أرباح السائق بقيمة ${amount} ₪`,
+      actionType: partyType === "COURIER" ? "DRIVER_PAYOUT_APPROVED" : "MERCHANT_SETTLEMENT_COMPLETED",
+      targetEntityId: partyId,
+      amount: result.payout.amount,
+      note: result.payout.note,
+      actorId: res.locals.staff.staffId,
     });
   }
-  res.json({ ok: true, messageAr: `تم اعتماد صرف أرباح السائق (${amount} ₪) وتوثيقها في سجل التدقيق` });
+  res.json({
+    ok: true,
+    balanceAfter: result.balanceAfter,
+    messageAr: `تم تسجيل دفعة بقيمة ${result.payout.amount} ₪، المتبقي ${result.balanceAfter} ₪`,
+  });
+}
+
+adminRouter.post("/finance/approve-payout", validate(adminSchemas.courierMoney), async (req, res) => {
+  await payOut(res, "COURIER", String(req.body?.courierId ?? ""), req.body);
 });
 
 adminRouter.post("/finance/settle-merchant", validate(adminSchemas.merchantMoney), async (req, res) => {
-  const merchantId = String(req.body?.merchantId ?? "");
-  const amount = Number(req.body?.amount ?? 0);
-  if (prismaAdminRepo) {
-    await prismaAdminRepo.recordFinancialAction({
-      actionType: "MERCHANT_SETTLEMENT_COMPLETED",
-      targetEntityId: merchantId,
-      amount,
-      note: `تسوية مستحقات المتجر بقيمة ${amount} ₪`,
-    });
-  }
-  res.json({ ok: true, messageAr: `تمت تسوية مستحقات المتجر (${amount} ₪) وتوثيقها في سجل التدقيق` });
+  await payOut(res, "MERCHANT", String(req.body?.merchantId ?? ""), req.body);
+});
+
+adminRouter.get("/finance/payouts", validate(adminSchemas.payoutHistory), async (req, res) => {
+  const partyType = req.query.partyType as PartyType;
+  res.json({ ok: true, payouts: await ledger.list(partyType, String(req.query.partyId)) });
 });
 
 adminRouter.post("/orders/:orderId/resolve-issue", validate(adminSchemas.resolveIssue), async (req, res) => {

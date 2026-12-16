@@ -60,6 +60,9 @@ import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
+import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
+import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -140,6 +143,8 @@ interface AdminOverview {
     deliveredCount?: number;
     earningsBalance?: number;
     codCustody?: number;
+    paidTotal?: number;
+    balanceDue?: number;
     shiftStart?: string;
     shiftEnd?: string;
   }>;
@@ -153,7 +158,10 @@ interface AdminOverview {
     feePayer: string;
     orderCount: number;
     totalFees: number;
+    paidTotal?: number;
+    balanceDue?: number;
   }>;
+  olderOrdersCursor?: string | null;
   kpis?: {
     totalRevenue: number;
     platformCommission: number;
@@ -294,6 +302,8 @@ export function AdminView() {
   const [selectedOrder, setSelectedOrder] = useState<AdminOverview["orders"][number] | null>(null);
   const [selectedCourierByOrder, setSelectedCourierByOrder] = useState<Record<string, string>>({});
   const { showDialog, showConfirm, showToast } = useNotify();
+  const [payoutTarget, setPayoutTarget] = useState<PayoutTarget | null>(null);
+  const older = useOlderOrders(overview?.orders, overview?.olderOrdersCursor);
 
   function setFeedback(
     fb: { severity: "success" | "error" | "info"; text: string } | null,
@@ -526,7 +536,7 @@ export function AdminView() {
     }
   }
 
-  const filteredOrders = (overview?.orders ?? []).filter((ord) => {
+  const filteredOrders = older.orders.filter((ord) => {
     const matchesSearch = ord.trackingNumber
       .toLowerCase()
       .includes(orderSearch.trim().toLowerCase());
@@ -916,6 +926,7 @@ export function AdminView() {
                   </TableBody>
                 </Table>
               </TableContainer>
+              <LoadOlderButton {...older} />
             </CardContent>
           </Card>
         </Stack>
@@ -1304,7 +1315,7 @@ export function AdminView() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {overview.orders
+                    {older.orders
                       .filter((o) => o.status !== "CANCELLED")
                       .map((ord) => {
                         const totalFee = ord.quote?.feeAmount ?? 0;
@@ -1357,7 +1368,7 @@ export function AdminView() {
                           </TableRow>
                         );
                       })}
-                    {overview.orders.filter((o) => o.status !== "CANCELLED").length === 0 && (
+                    {older.orders.filter((o) => o.status !== "CANCELLED").length === 0 && (
                       <TableRow>
                         <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
                           لا توجد عمليات توصيل مسجلة حتى الآن.
@@ -1367,6 +1378,7 @@ export function AdminView() {
                   </TableBody>
                 </Table>
               </TableContainer>
+              <LoadOlderButton {...older} />
             </CardContent>
           </Card>
 
@@ -1398,29 +1410,18 @@ export function AdminView() {
                         <TableCell sx={{ fontWeight: 700 }}>{c.name}</TableCell>
                         <TableCell>{c.deliveredCount ?? 0}</TableCell>
                         <TableCell>
-                          <CurrencyText amount={c.earningsBalance ?? 0} color="primary.main" />
+                          <CurrencyText amount={c.balanceDue ?? 0} color="primary.main" />
+                          <Typography variant="caption" display="block" color="text.secondary">
+                            المدفوع: {c.paidTotal ?? 0} ₪ من {c.earningsBalance ?? 0} ₪
+                          </Typography>
                         </TableCell>
                         <TableActionsCell align="left">
                           <Button
                             size="small"
                             variant="contained"
-                            onClick={() => {
-                              void (async () => {
-                                const r = await fetch("/api/admin/finance/approve-payout", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({
-                                    courierId: c.courierId,
-                                    amount: c.earningsBalance ?? 0,
-                                  }),
-                                });
-                                const d = await r.json();
-                                setFeedback({ severity: "success", text: d.messageAr });
-                                await loadOverview();
-                              })();
-                            }}
+                            onClick={() => setPayoutTarget({ partyType: "COURIER", partyId: c.courierId, name: c.name, balanceDue: c.balanceDue ?? 0 })}
                           >
-                            اعتماد صرف الأرباح
+                            تسجيل دفعة
                           </Button>
                         </TableActionsCell>
                       </TableRow>
@@ -1449,7 +1450,7 @@ export function AdminView() {
                     <TableRow>
                       <TableCell>المتجر</TableCell>
                       <TableCell>عدد الطلبات</TableCell>
-                      <TableCell>إجمالي المستحقات / الرسوم</TableCell>
+                      <TableCell>المتبقي المستحق</TableCell>
                       <TableCell align="left">تسوية</TableCell>
                     </TableRow>
                   </TableHead>
@@ -1459,29 +1460,18 @@ export function AdminView() {
                         <TableCell sx={{ fontWeight: 700 }}>{m.name}</TableCell>
                         <TableCell>{m.orderCount}</TableCell>
                         <TableCell>
-                          <CurrencyText amount={m.totalFees} />
+                          <CurrencyText amount={m.balanceDue ?? 0} />
+                          <Typography variant="caption" display="block" color="text.secondary">
+                            المدفوع: {m.paidTotal ?? 0} ₪ · كل الرسوم: {m.totalFees} ₪
+                          </Typography>
                         </TableCell>
                         <TableActionsCell align="left">
                           <Button
                             size="small"
                             variant="contained"
-                            onClick={() => {
-                              void (async () => {
-                                const r = await fetch("/api/admin/finance/settle-merchant", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({
-                                    merchantId: m.merchantId,
-                                    amount: m.totalFees,
-                                  }),
-                                });
-                                const d = await r.json();
-                                setFeedback({ severity: "success", text: d.messageAr });
-                                await loadOverview();
-                              })();
-                            }}
+                            onClick={() => setPayoutTarget({ partyType: "MERCHANT", partyId: m.merchantId, name: m.name, balanceDue: m.balanceDue ?? 0 })}
                           >
-                            تسوية المستحقات
+                            تسجيل دفعة
                           </Button>
                         </TableActionsCell>
                       </TableRow>
@@ -2671,6 +2661,15 @@ export function AdminView() {
           <Button onClick={() => setSelectedOrder(null)}>إغلاق</Button>
         </DialogActions>
       </Dialog>
+      <PayoutDialog
+        target={payoutTarget}
+        onClose={() => setPayoutTarget(null)}
+        onDone={(ok, message) => {
+          setPayoutTarget(null);
+          setFeedback({ severity: ok ? "success" : "error", text: message });
+          void loadOverview(true);
+        }}
+      />
     </DashboardShell>
   );
 }

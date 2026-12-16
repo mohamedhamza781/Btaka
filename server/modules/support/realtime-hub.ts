@@ -1,9 +1,10 @@
+import { deliverPush } from "../push/push.ts";
 import type { Request, Response } from "express";
 
 export type NotificationChannel = "customer" | "merchant" | "courier" | "ops" | "admin";
 
 /** Channels whose events belong to one account and are never broadcast. */
-const PRIVATE_CHANNELS: ReadonlySet<NotificationChannel> = new Set(["customer", "merchant"]);
+export const PRIVATE_CHANNELS: ReadonlySet<NotificationChannel> = new Set(["customer", "merchant"]);
 
 export interface RealtimeNotificationEvent {
   id: string;
@@ -22,6 +23,25 @@ interface Subscriber {
   channel: NotificationChannel;
   targetId: string | null;
   res: Response;
+}
+
+/** Durable history. Without one, the list lives in memory only. */
+export interface NotificationStore {
+  add(event: RealtimeNotificationEvent): Promise<void>;
+  list(channel: NotificationChannel, targetId?: string | null): Promise<RealtimeNotificationEvent[]>;
+}
+
+let store: NotificationStore | null = null;
+
+export function useNotificationStore(next: NotificationStore): void {
+  store = next;
+}
+
+export async function loadNotificationHistory(
+  channel: NotificationChannel,
+  targetId?: string | null,
+): Promise<RealtimeNotificationEvent[]> {
+  return store ? store.list(channel, targetId) : listNotificationHistory(channel, targetId);
 }
 
 const subscribers = new Map<string, Subscriber>();
@@ -90,10 +110,14 @@ export function publishNotification(
 ): void {
   const event: RealtimeNotificationEvent = {
     ...input,
-    id: `ntf_${++seq}_${Date.now()}`,
+    // The random part keeps ids unique across restarts and instances.
+    id: `ntf_${Date.now()}_${++seq}_${Math.random().toString(36).slice(2, 8)}`,
     createdAt: new Date().toISOString(),
   };
 
+  // A failed write must never block the live message.
+  void store?.add(event).catch((error) => console.error("[notifications] not saved", error));
+  void deliverPush(event).catch((error) => console.error("[push] failed", error));
   notificationHistory.unshift(event);
   if (notificationHistory.length > 200) {
     notificationHistory.length = 200;

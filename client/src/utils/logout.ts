@@ -1,3 +1,5 @@
+import { disablePush } from "./push.ts";
+
 /**
  * Ends the server session before leaving a portal. The admin and ops cookies
  * belong to the same staff identity, so signing out of one ends both.
@@ -5,6 +7,7 @@
 export async function logoutFromPortal(loginHref: string): Promise<void> {
   const role = loginHref.replace("/login/", "");
   const roles = role === "admin" || role === "ops" ? ["admin", "ops"] : [role];
+  await disablePush();
   try {
     await Promise.all(
       roles.map((r) =>

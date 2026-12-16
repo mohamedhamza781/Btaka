@@ -1,3 +1,4 @@
+import { disablePush } from "./utils/push.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { batkaTheme } from "./theme/batkaTheme.ts";
@@ -120,6 +121,7 @@ export function App() {
   }
 
   function handleCustomerLogout() {
+    void disablePush();
     void fetch("/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
