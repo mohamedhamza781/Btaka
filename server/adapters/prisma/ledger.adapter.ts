@@ -2,8 +2,6 @@ import { Prisma } from "@prisma/client";
 import { prisma, type Tx } from "./client.ts";
 import {
   checkPayout,
-  courierOwed,
-  merchantOwed,
   round2,
   type LedgerRepository,
   type NewPayout,
@@ -11,21 +9,16 @@ import {
   type Payout,
   type PayoutResult,
 } from "../../modules/finance/ledger.ts";
+import { summarizeOrders } from "../../modules/admin/order-totals.ts";
+import { groupOrders } from "./order-groups.ts";
 
 async function owed(tx: Tx, partyType: PartyType, partyId: string): Promise<number> {
-  const rows = await tx.order.findMany({
-    where: partyType === "COURIER" ? { courierId: partyId } : { merchantId: partyId },
-    select: { status: true, feeAmount: true, driverFee: true, payment: { select: { status: true } } },
-  });
-  const orders = rows.map((o) => ({
-    status: o.status,
-    feeAmount: o.feeAmount,
-    driverFee: o.driverFee,
-    paymentConfirmed: o.payment?.status === "CONFIRMED",
-  }));
-  if (partyType === "MERCHANT") return merchantOwed(orders);
+  const groups = await groupOrders(tx, partyType === "COURIER" ? { courierId: partyId } : { merchantId: partyId });
   const config = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
-  return courierOwed(orders, (config?.driverCommissionPct ?? 75) / 100);
+  const totals = summarizeOrders(groups, (config?.driverCommissionPct ?? 75) / 100);
+  return partyType === "COURIER"
+    ? (totals.couriers.get(partyId)?.earned ?? 0)
+    : (totals.merchants.get(partyId)?.owed ?? 0);
 }
 
 export class PrismaLedger implements LedgerRepository {

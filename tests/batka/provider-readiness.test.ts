@@ -1,41 +1,34 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import {
-  cloudflareImagesConfig,
-  presentReceiptUrl,
-  storeReceiptImage,
-} from "../../server/adapters/cloudflare/images.ts";
+import { presentImage, storeImage } from "../../server/adapters/cloudflare/media.ts";
+import { r2Config } from "../../server/adapters/cloudflare/r2.ts";
 import { registerSmsProvider, smsSender } from "../../server/modules/sms/sms-sender.ts";
 
-const config = { accountId: "acc", token: "tok", accountHash: "hash", signingKey: "key" };
+const config = { accountId: "acc", accessKeyId: "key", secretAccessKey: "secret", bucket: "batka" };
 const image = "data:image/png;base64,iVBORw0KGgo=";
 
 describe("Story 12: external provider readiness", () => {
   it("ac_12_1: stays disabled until every Cloudflare variable is set", async () => {
-    assert.equal(cloudflareImagesConfig({ CLOUDFLARE_ACCOUNT_ID: "acc" }), null);
-    assert.equal(await storeReceiptImage(image, null), image);
+    assert.equal(r2Config({ R2_ACCOUNT_ID: "acc" }), null);
+    assert.equal(await storeImage(image, "receipts", null), image);
   });
 
   it("ac_12_2: uploads privately and signs links for a limited time", async () => {
-    const fetchMock = mock.method(globalThis, "fetch", async () =>
-      Response.json({ success: true, result: { id: "img1" } }),
-    );
-    const stored = await storeReceiptImage(image, config);
-    const form = fetchMock.mock.calls[0]?.arguments[1]?.body as FormData;
+    const fetchMock = mock.method(globalThis, "fetch", async () => new Response(""));
+    const stored = await storeImage(image, "receipts", config);
     fetchMock.mock.restore();
-    assert.equal(form.get("requireSignedURLs"), "true");
-    assert.equal(stored, "https://imagedelivery.net/hash/img1/public");
+    assert.match(stored, /^https:\/\/acc\.r2\.cloudflarestorage\.com\/batka\/receipts\//);
 
-    const link = new URL(presentReceiptUrl(stored, config, 0) as string);
-    assert.equal(link.searchParams.get("exp"), "3600");
-    assert.match(link.searchParams.get("sig") ?? "", /^[0-9a-f]{64}$/);
-    assert.equal(presentReceiptUrl(image, config), image);
+    const link = new URL(presentImage(stored, config) as string);
+    assert.equal(link.searchParams.get("X-Amz-Expires"), "7200");
+    assert.match(link.searchParams.get("X-Amz-Signature") ?? "", /^[0-9a-f]{64}$/);
+    assert.equal(presentImage(image, config), image);
   });
 
   it("ac_12_3: keeps the receipt when the upload fails", async () => {
     const fetchMock = mock.method(globalThis, "fetch", async () => new Response("{}", { status: 500 }));
     const errors = mock.method(console, "error", () => {});
-    assert.equal(await storeReceiptImage(image, config), image);
+    assert.equal(await storeImage(image, "receipts", config), image);
     fetchMock.mock.restore();
     errors.mock.restore();
   });

@@ -1,6 +1,8 @@
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
-import { balanceDue, courierOwed, driverDue, merchantOwed } from "../../modules/finance/ledger.ts";
+import { balanceDue, driverDue } from "../../modules/finance/ledger.ts";
+import { summarizeOrders } from "../../modules/admin/order-totals.ts";
+import { groupOrders } from "./order-groups.ts";
 import type { Prisma } from "@prisma/client";
 import type {
   AuditLogEntry,
@@ -954,7 +956,7 @@ export class PrismaAdminSupportRepository
   async getOverview() {
     const [
       config,
-      allOrders,
+      groups,
       couriers,
       merchants,
       complaints,
@@ -965,14 +967,8 @@ export class PrismaAdminSupportRepository
       zonePricingRules,
     ] = await Promise.all([
         this.getOperationsConfig(),
-        // Totals need every order, but only these few columns (AC 21.4).
-        prisma.order.findMany({
-          select: {
-            status: true, courierId: true, merchantId: true, isB2B: true,
-            feeAmount: true, driverFee: true, feePayer: true,
-            payment: { select: { status: true } },
-          },
-        }),
+        // Totals are counted by the database, not row by row (AC 23.1).
+        groupOrders(prisma),
         prisma.courier.findMany({ orderBy: { createdAt: "asc" } }),
         prisma.merchant.findMany({
           orderBy: { createdAt: "asc" },
@@ -986,86 +982,14 @@ export class PrismaAdminSupportRepository
         this.listZonePricingRules(),
       ]);
 
-    const activeStatuses = new Set([
-      "COURIER_ASSIGNED",
-      "PARCEL_PICKED_UP",
-      "OUT_FOR_DELIVERY",
-    ]);
-    const activeCountByCourier = new Map<string, number>();
-    const deliveredCountByCourier = new Map<string, number>();
-    const earningsByCourier = new Map<string, number>();
-    const codByCourier = new Map<string, number>();
-    const ordersByMerchant = new Map<string, { count: number; totalFees: number }>();
-
     const defaultDriverRatio = (config.driverCommissionPct ?? 75) / 100;
-    const calcDriverDue = (feeAmount: number, explicitDriverFee?: number | null) =>
-      explicitDriverFee !== null && explicitDriverFee !== undefined
-        ? Math.round(explicitDriverFee * 100) / 100
-        : Math.round(feeAmount * defaultDriverRatio * 100) / 100;
-
-    let totalPlatformNet = 0;
-    let totalCourierDues = 0;
-
-    for (const o of allOrders) {
-      if (o.courierId && activeStatuses.has(o.status)) {
-        activeCountByCourier.set(
-          o.courierId,
-          (activeCountByCourier.get(o.courierId) ?? 0) + 1,
-        );
-      }
-      if (o.courierId && o.status === "DELIVERED") {
-        const driverFee = calcDriverDue(o.feeAmount, o.driverFee);
-        deliveredCountByCourier.set(
-          o.courierId,
-          (deliveredCountByCourier.get(o.courierId) ?? 0) + 1,
-        );
-        earningsByCourier.set(o.courierId, (earningsByCourier.get(o.courierId) ?? 0) + driverFee);
-        totalCourierDues += driverFee;
-        totalPlatformNet += o.feeAmount - driverFee;
-        if (o.feePayer === "CUSTOMER" && !o.payment) {
-          codByCourier.set(o.courierId, (codByCourier.get(o.courierId) ?? 0) + o.feeAmount);
-        }
-      } else if (o.status === "DELIVERED") {
-        const driverFee = calcDriverDue(o.feeAmount, o.driverFee);
-        totalCourierDues += driverFee;
-        totalPlatformNet += o.feeAmount - driverFee;
-      }
-      if (o.merchantId) {
-        const prev = ordersByMerchant.get(o.merchantId) ?? { count: 0, totalFees: 0 };
-        ordersByMerchant.set(o.merchantId, {
-          count: prev.count + 1,
-          totalFees: prev.totalFees + o.feeAmount,
-        });
-      }
-    }
-
-    const b2cCount = allOrders.filter((o) => !o.isB2B).length;
-    const b2bCount = allOrders.filter((o) => o.isB2B).length;
-    const deliveredOrders = allOrders.filter((o) => o.status === "DELIVERED");
-    const failedOrders = allOrders.filter(
-      (o) => o.status === "DELIVERY_FAILED" || o.status === "CANCELLED",
-    );
-    const totalRevenue = deliveredOrders.reduce((s, o) => s + o.feeAmount, 0);
-    const platformCommission = Math.round(totalPlatformNet * 100) / 100;
-    const roundedCourierDues = Math.round(totalCourierDues * 100) / 100;
-    const closedTotal = deliveredOrders.length + failedOrders.length;
-    const deliveryRate = closedTotal > 0 ? Math.round((deliveredOrders.length / closedTotal) * 100) : 100;
-    const returnRate = closedTotal > 0 ? Math.round((failedOrders.length / closedTotal) * 100) : 0;
-
+    const totals = summarizeOrders(groups, defaultDriverRatio);
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
     const [paidCouriers, paidMerchants] = await Promise.all([
       ledger.paidByParty("COURIER"),
       ledger.paidByParty("MERCHANT"),
     ]);
-    const forLedger = allOrders.map((o) => ({
-      courierId: o.courierId,
-      merchantId: o.merchantId,
-      status: o.status,
-      feeAmount: o.feeAmount,
-      driverFee: o.driverFee,
-      paymentConfirmed: o.payment?.status === "CONFIRMED",
-    }));
 
     return {
       acceptingOrders: config.acceptingOrders,
@@ -1091,17 +1015,9 @@ export class PrismaAdminSupportRepository
         bankTransferEnabled: config.bankTransferEnabled,
         eWalletEnabled: config.eWalletEnabled,
       },
-      b2cCount,
-      b2bCount,
-      kpis: {
-        totalRevenue,
-        platformCommission,
-        totalCourierDues: roundedCourierDues,
-        deliveredCount: deliveredOrders.length,
-        failedCount: failedOrders.length,
-        deliveryRate,
-        returnRate,
-      },
+      b2cCount: totals.b2cCount,
+      b2bCount: totals.b2bCount,
+      kpis: totals.kpis,
       orders: list.orders,
       olderOrdersCursor: list.nextCursor,
       couriers: couriers.map((c) => ({
@@ -1115,15 +1031,13 @@ export class PrismaAdminSupportRepository
         isAvailable: c.isAvailable,
         shiftStart: c.shiftStart,
         shiftEnd: c.shiftEnd,
-        activeTaskCount: activeCountByCourier.get(c.id) ?? 0,
-        deliveredCount: deliveredCountByCourier.get(c.id) ?? 0,
-        earningsBalance: Math.round((earningsByCourier.get(c.id) ?? 0) * 100) / 100,
-        codCustody: codByCourier.get(c.id) ?? 0,
+        activeTaskCount: totals.couriers.get(c.id)?.active ?? 0,
+        deliveredCount: totals.couriers.get(c.id)?.delivered ?? 0,
+        earningsBalance: totals.couriers.get(c.id)?.earned ?? 0,
+        // Every order is prepaid, so a courier never holds cash.
+        codCustody: 0,
         paidTotal: paidCouriers.get(c.id) ?? 0,
-        balanceDue: balanceDue(
-          courierOwed(forLedger.filter((o) => o.courierId === c.id), defaultDriverRatio),
-          paidCouriers.get(c.id) ?? 0,
-        ),
+        balanceDue: balanceDue(totals.couriers.get(c.id)?.earned ?? 0, paidCouriers.get(c.id) ?? 0),
       })),
       merchants: merchants.map((m) => ({
         merchantId: m.id,
@@ -1133,13 +1047,10 @@ export class PrismaAdminSupportRepository
         baseFee: m.agreement?.baseFee ?? 8,
         perKmRate: m.agreement?.perKmRate ?? 1.5,
         feePayer: m.agreement?.feePayer ?? "MERCHANT",
-        orderCount: ordersByMerchant.get(m.id)?.count ?? 0,
-        totalFees: ordersByMerchant.get(m.id)?.totalFees ?? 0,
+        orderCount: totals.merchants.get(m.id)?.orders ?? 0,
+        totalFees: totals.merchants.get(m.id)?.fees ?? 0,
         paidTotal: paidMerchants.get(m.id) ?? 0,
-        balanceDue: balanceDue(
-          merchantOwed(forLedger.filter((o) => o.merchantId === m.id)),
-          paidMerchants.get(m.id) ?? 0,
-        ),
+        balanceDue: balanceDue(totals.merchants.get(m.id)?.owed ?? 0, paidMerchants.get(m.id) ?? 0),
       })),
       complaints,
       auditEntries,

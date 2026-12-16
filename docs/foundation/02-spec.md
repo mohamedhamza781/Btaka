@@ -353,3 +353,12 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 22.3 | R2 is configured | A receipt, invoice photo, ad or payment QR is uploaded | The object goes to R2 and the database holds only its address |
 | 22.4 | A stored R2 address | It is returned to an allowed reader | It is signed; other values pass through unchanged |
 | 22.5 | R2 refuses or is unreachable | An image is uploaded | The image stays in the database and the failure is logged |
+
+---
+
+### Story 23: Totals Counted by the Database
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 23.1 | Many orders | The dashboard or a payout needs totals | The database returns grouped counts, not one row per order |
+| 23.2 | The same orders | Totals are computed from the groups | They equal an order-by-order calculation, including per-order rounding |

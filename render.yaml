@@ -34,14 +34,6 @@ services:
         sync: false
       - key: SEED_COURIER_PASSWORD
         sync: false
-      - key: CLOUDFLARE_ACCOUNT_ID
-        sync: false
-      - key: CLOUDFLARE_IMAGES_TOKEN
-        sync: false
-      - key: CLOUDFLARE_IMAGES_HASH
-        sync: false
-      - key: CLOUDFLARE_IMAGES_SIGNING_KEY
-        sync: false
       - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_ACCESS_KEY_ID
