@@ -9,7 +9,7 @@ import { prisma, type Tx } from "./client.ts";
 /**
  * PostgreSQL / Prisma adapter implementing the OrderRepository Hexagonal Port.
  */
-const ADDRESS_CHANGE_NOTE = "Delivery address changed by customer";
+const ADDRESS_CHANGE_NOTE = "Order address changed by customer";
 
 export class PrismaOrderRepository implements OrderRepository {
   async save(order: B2COrder): Promise<void> {
@@ -239,7 +239,7 @@ export class PrismaOrderRepository implements OrderRepository {
   }
 
   /** One conditional write: an approval that lands first keeps the old address. */
-  async changeRecipientAddress(orderId: string, address: object): Promise<boolean> {
+  async changeAddresses(orderId: string, addresses: { sender: object; recipient: object }): Promise<boolean> {
     return prisma.$transaction(async (tx: Tx) => {
       const { count } = await tx.order.updateMany({
         where: {
@@ -248,7 +248,7 @@ export class PrismaOrderRepository implements OrderRepository {
           opsStatus: "PENDING",
           status: { in: [...ADDRESS_CHANGE_STATUSES] },
         },
-        data: { recipientAddress: address },
+        data: { senderAddress: addresses.sender, recipientAddress: addresses.recipient },
       });
       if (count === 0) return false;
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });

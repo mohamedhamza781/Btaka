@@ -6,7 +6,7 @@
 
 ## 1. Goal
 
-Provide a unified, reliable, and extensible parcel delivery operations platform (**Batka**) serving individuals, merchants, employed couriers, and central operations across all governorates of the Gaza Strip, with strict electronic-payment gating, offline-capable courier execution, RBAC, and immutable audit logging.
+Provide a unified, reliable, and extensible parcel delivery operations platform (**Batka**) serving individuals, merchants, employed couriers, and central operations across all governorates of the Gaza Strip, with strict electronic-payment gating, RBAC, and immutable audit logging.
 
 ---
 
@@ -16,7 +16,7 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 | :--- | :--- |
 | **Customer (Guest / Registered)** | Create B2C orders, manage saved addresses (registered), pay electronically, view own order timeline, request cancellation/edit, file text complaints, rate courier post-delivery. |
 | **Merchant (Business Account)** | Single-login account created by Admin; create B2B orders for off-platform customers, set/confirm readiness, pay per agreement, view current order status and assigned courier name/phone, chat with Admin. |
-| **Courier (Employed Driver)** | Phone+password login via Admin-managed account; view active assigned tasks only (no fees/history/ratings), update task status via buttons (online/offline), set availability per shift, send maintenance/leave requests, chat with Admin. |
+| **Courier (Employed Driver)** | Phone+password login via Admin-managed account; view active assigned tasks only (no fees/history/ratings), update task status via buttons (online; without a connection, operations staff record the stage), set availability per shift, send maintenance/leave requests, chat with Admin. |
 | **Admin / Staff (RBAC)** | Email+password login; granular RBAC permissions (view/create/edit/delete/approve/section access), manual dispatch, pricing & operating hours control, refund/compensation decisions, immutable audit log inspection. |
 
 ---
@@ -28,7 +28,7 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
   - B2B merchant portal with Admin-provisioned single account, readiness workflow, and custom pricing agreements.
   - Electronic-only payment gating (order not confirmed for dispatch until payment succeeds) via pluggable Payment Port.
   - 8-state Order Finite State Machine with chronological timeline (B2C) and current status (B2B).
-  - Offline-first Courier PWA supporting pre-loaded task status updates with idempotent conflict-safe sync.
+  - Courier PWA for task status updates with idempotent, conflict-safe writes; no offline mode (Story 26).
   - Central Admin Dashboard with manual dispatch, dynamic pricing, operating hours/pause controls, RBAC, and immutable Audit Log.
   - Text-based Complaints/Support workflow and Admin-configurable Notifications (in-app, WhatsApp, SMS via Ports).
 - **Should Have:**
@@ -90,12 +90,12 @@ Provide a unified, reliable, and extensible parcel delivery operations platform 
 
 **As an** employed Batka courier,  
 **I want to** view only my currently assigned tasks, update pickup/delivery statuses even when offline, and submit operational requests,  
-**So that** field deliveries continue reliably despite intermittent connectivity in Gaza.
+**So that** field deliveries continue reliably in Gaza.
 
 | ID | Given | When | Then |
 | :--- | :--- | :--- | :--- |
 | 4.1 | Courier logs into the Courier PWA with phone number and password | Task list loads | Courier sees only currently assigned active tasks without delivery fees, payment details, past history, or ratings |
-| 4.2 | Courier has pre-loaded tasks and loses internet connectivity | Courier taps pickup or delivered button offline | Transition is queued locally with an idempotency key and synced automatically upon reconnection without duplicate mutations |
+| 4.2 | Courier has pre-loaded tasks and loses internet connectivity | Courier taps pickup or delivered button offline | Nothing is queued on the device (superseded by Story 26); the courier is told the update was not saved, and staff can record it |
 | 4.3 | Courier encounters a vehicle issue or needs time off | Courier submits a text maintenance report or leave/shift-change request | Request is recorded with status (`NEW` for maintenance, `PENDING` for leave) and Admin receives a dashboard notification |
 
 ---
@@ -339,7 +339,7 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 21.4 | Many orders | Staff open the dashboard | Totals cover all orders, the list holds every unfinished order and the latest 50 finished ones, and older ones load on demand |
 | 21.5 | A rating or a notification | The server restarts | It is still there |
 | 21.6 | A customer who installed the app or allowed notifications | Something happens while the app is closed | The device shows a notification that holds no personal data beyond the message itself |
-| 21.7 | A customer with an order that Operations has not approved | Changes the delivery address | The order takes the new address and staff are told; if the fee would change the change is refused |
+| 21.7 | A customer with an order that Operations has not approved | Changes the pickup or delivery address | The order takes the new addresses and staff are told; if the fee would change the change is refused |
 | 21.8 | An order that is approved or later | The customer tries to change the address | It is refused |
 
 ---
@@ -362,3 +362,54 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | :--- | :--- | :--- | :--- |
 | 23.1 | Many orders | The dashboard or a payout needs totals | The database returns grouped counts, not one row per order |
 | 23.2 | The same orders | Totals are computed from the groups | They equal an order-by-order calculation, including per-order rounding |
+
+---
+
+### Story 24: Profile Photo
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 24.1 | A signed-in customer | Chooses a photo | The device crops and compresses it to a 256 pixel JPEG before upload |
+| 24.2 | An upload that is not a small PNG, JPEG or WebP | It reaches the server | It is refused |
+| 24.3 | A stored photo | It is replaced, removed or the account is deactivated | The old object is deleted; only its owner can read or change it |
+
+---
+
+### Story 25: One Order Shown Once to a Courier
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 25.1 | An order already assigned to a courier | Staff assign it to the same courier again, including two requests at once | It is refused; the courier's answer is kept and no new notice or history entry is created |
+| 25.2 | An order assigned to another courier, or one the courier declined | Staff assign it | The assignment works as before |
+| 25.3 | An assignment the courier has not answered | The courier opens the home screen | The order appears once, in the list awaiting approval, not also as the active parcel |
+
+---
+
+### Story 26: Staff Record the Delivery Stage
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 26.1 | An assigned order whose courier has no connection | Staff with dispatch permission record a later stage | The order moves to it, the history and audit log say staff did it, and the customer is notified |
+| 26.2 | A stage that is earlier or the same, an unassigned order, or a delivered one | Staff try to record it | It is refused |
+| 26.3 | A failed delivery | Staff record it | A reason is required |
+| 26.4 | A courier who reconnects and sends a stage already recorded | It reaches the server | It is not applied, nobody is notified, and the courier's screen refreshes |
+| 26.5 | A courier without a connection | They press a stage button | They are told it was not saved and to call operations |
+
+---
+
+### Story 27: Courier Reports Reach Staff
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 27.1 | A courier | Sends a maintenance report or a leave or shift-change request | Operations and Admin are notified and see it in a couriers section |
+| 27.2 | An open item | Staff with dispatch permission close, approve or reject it | It changes once, is audited, and the courier is notified |
+
+---
+
+### Story 28: Customer Rates a Delivery
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 28.1 | A delivered order | Its signed-in owner rates the service and the courier from 1 to 5 | Both are saved; the app asks once |
+| 28.2 | An order that is not delivered, or someone who is not the owner | A rating is sent | It is refused |
+| 28.3 | A rated order | Operations or Admin view completed orders | They see both ratings and the comment; couriers see no ratings |

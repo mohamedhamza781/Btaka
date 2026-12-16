@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Alert,
-  Avatar,
   Badge,
   Box,
   Button,
@@ -66,7 +69,9 @@ import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
 import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { ProfileAvatar } from "./ProfileAvatar.tsx";
 import { AddressChangeDialog } from "./AddressChangeDialog.tsx";
+import { RateOrder } from "./RateOrder.tsx";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -249,11 +254,29 @@ export function CustomerView({
       etaSetAt?: string | null;
       cancelRequest?: "PENDING" | "APPROVED" | "REJECTED" | null;
       timeline?: Array<{ status: string; note?: string; occurredAt: string }>;
+      rating?: { stars: number } | null;
       sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
       recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
       createdAt?: string;
     }>
   >([]);
+
+  // Ask once per delivered order; "later" is remembered on this device (Story 28).
+  const [askedRatings, setAskedRatings] = useState<string[]>(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem("batka_asked_ratings") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const orderToRate = customer
+    ? recentOrders.find((o) => o.status === "DELIVERED" && !o.rating && !askedRatings.includes(o.orderId))
+    : undefined;
+  function stopAsking(orderId: string) {
+    const next = [...askedRatings, orderId].slice(-50);
+    setAskedRatings(next);
+    window.localStorage.setItem("batka_asked_ratings", JSON.stringify(next));
+  }
 
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [editName, setEditName] = useState(customer?.name || "");
@@ -421,6 +444,36 @@ export function CustomerView({
       setTempDetails(target === "pickup" ? pickupDetails : deliveryDetails);
       setDetailsSheetFor(target);
     }
+  }
+
+  const recipientIsMe = Boolean(customer?.phone) && recipientPhone === customer?.phone;
+
+  /** Fills the recipient with the signed-in customer's details, or empties them again. */
+  function toggleRecipientIsMe() {
+    if (recipientIsMe) {
+      setRecipientName("");
+      setRecipientPhone("");
+      // Only clear the address this button filled in.
+      if (deliveryArea?.label === customer?.address?.area && deliveryDetails === (customer?.address?.details ?? "")) {
+        setDeliveryArea(null);
+        setDeliveryDetails("");
+      }
+      return;
+    }
+    setRecipientName(customer?.name ?? "");
+    setRecipientPhone(customer?.phone ?? "");
+    applySavedAddress();
+  }
+
+  function applySavedAddress() {
+    const saved = customer?.address;
+    if (!saved?.area) return;
+    setDeliveryArea({
+      label: saved.area,
+      governorate: (saved.governorate as AreaOption["governorate"]) || "GAZA",
+    });
+    setDeliveryDetails(saved.details ?? "");
+    setAreaSheetFor(null);
   }
 
   function saveDetailsSheet() {
@@ -1039,21 +1092,7 @@ export function CustomerView({
                   <Button
                     fullWidth
                     variant={orderDirection === "PICKUP" ? "contained" : "outlined"}
-                    onClick={() => {
-                      setOrderDirection("PICKUP");
-                      if (!recipientName && customer?.name) setRecipientName(customer.name);
-                      if (!recipientPhone && customer?.phone) setRecipientPhone(customer.phone);
-                      if (!deliveryArea && customer?.address?.area) {
-                        setDeliveryArea({
-                          label: customer.address.area,
-                          governorate:
-                            (customer.address.governorate as AreaOption["governorate"]) || "GAZA",
-                        });
-                      }
-                      if (!deliveryDetails && customer?.address?.details) {
-                        setDeliveryDetails(customer.address.details);
-                      }
-                    }}
+                    onClick={() => setOrderDirection("PICKUP")}
                     sx={{ borderRadius: "10px", fontWeight: 700, py: 1 }}
                   >
                     من محل / متجر
@@ -1243,13 +1282,33 @@ export function CustomerView({
                       <>
                         <TextField fullWidth label="اسم المحل / المتجر" value={storeName} onChange={(e) => setStoreName(e.target.value)} />
                         <TextField fullWidth label="هاتف المحل (اختياري)" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
-                        <TextField fullWidth label="اسمك (المستلم)" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
-                        <TextField fullWidth label="رقم جوالك" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
+                        {customer && (
+                          <Button
+                            size="small"
+                            variant={recipientIsMe ? "contained" : "outlined"}
+                            onClick={toggleRecipientIsMe}
+                            sx={{ alignSelf: "flex-start", borderRadius: 999, fontWeight: 700 }}
+                          >
+                            {recipientIsMe ? "أنا المستلم ✓" : "أنا المستلم (عبّي بياناتي)"}
+                          </Button>
+                        )}
+                        <TextField fullWidth label="اسم المستلم" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
+                        <TextField fullWidth label="رقم جوال المستلم" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
                       </>
                     ) : (
                       <>
                         <TextField fullWidth label="اسم المرسل" value={senderName} onChange={(e) => setSenderName(e.target.value)} />
                         <TextField fullWidth label="هاتف المرسل" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
+                        {customer && (
+                          <Button
+                            size="small"
+                            variant={recipientIsMe ? "contained" : "outlined"}
+                            onClick={toggleRecipientIsMe}
+                            sx={{ alignSelf: "flex-start", borderRadius: 999, fontWeight: 700 }}
+                          >
+                            {recipientIsMe ? "أنا المستلم ✓" : "أنا المستلم (عبّي بياناتي)"}
+                          </Button>
+                        )}
                         <TextField fullWidth label="اسم المستلم" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
                         <TextField fullWidth label="هاتف المستلم" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
                       </>
@@ -1694,9 +1753,9 @@ export function CustomerView({
                         variant="outlined"
                         size="small"
                         onClick={() => setAddressOpen(true)}
-                        sx={{ borderRadius: 999, fontWeight: 700 }}
+                        sx={{ borderRadius: 999, fontWeight: 700, mb: 1.25 }}
                       >
-                        تعديل عنوان التوصيل
+                        تعديل العناوين (من / إلى)
                       </Button>
                     )}
 
@@ -1715,6 +1774,20 @@ export function CustomerView({
                         {ordData.opsStatus === "APPROVED" ? "طلب إلغاء الطلب" : "إلغاء الطلب"}
                       </Button>
                     )}
+
+                    {ordData.status === "DELIVERED" && customer && (() => {
+                      const own = recentOrders.find((o) => o.orderId === ordData.orderId);
+                      if (!own) return null;
+                      return (
+                        <Box sx={{ mb: 1.25 }}>
+                          {own.rating ? (
+                            <Alert severity="success">شكراً، وصلنا تقييمك لهذا الطلب.</Alert>
+                          ) : (
+                            <RateOrder orderId={ordData.orderId} onRated={() => void refreshOrders()} />
+                          )}
+                        </Box>
+                      );
+                    })()}
 
                     {ordData.status === "DELIVERED" && (
                       <Button
@@ -1995,9 +2068,11 @@ export function CustomerView({
               <CardContent sx={{ p: 2.75 }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Stack direction="row" spacing={1.5} alignItems="center">
-                    <Avatar sx={{ width: 52, height: 52, bgcolor: "#FFFFFF", color: "#1241B0", fontWeight: 800 }}>
-                      {senderName.trim().slice(0, 2) || "ب"}
-                    </Avatar>
+                    <ProfileAvatar
+                      signedIn={Boolean(customer)}
+                      fallback={senderName.trim().slice(0, 2) || "ب"}
+                      onError={(message) => showDialog({ kind: "error", title: "تعذر حفظ الصورة", message })}
+                    />
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.85 }}>
                         ملفي الشخصي
@@ -2192,6 +2267,20 @@ export function CustomerView({
             "&::-webkit-scrollbar": { display: "none" },
           }}
         >
+          {areaSheetFor === "delivery" && orderDirection === "PICKUP" && customer?.address?.area && (
+            <ListItemButton
+              onClick={applySavedAddress}
+              sx={{ borderRadius: "10px", mb: 1, border: "1px solid #1241B0", py: 1.25 }}
+            >
+              <ListItemIcon sx={{ minWidth: 36 }}>
+                <LocationIcon color="primary" fontSize="small" />
+              </ListItemIcon>
+              <ListItemText
+                primary={<Typography fontWeight={700}>التسليم إليك (موقعك المحفوظ)</Typography>}
+                secondary={`${customer.address.area}${customer.address.details ? ` — ${customer.address.details}` : ""}`}
+              />
+            </ListItemButton>
+          )}
           {filteredAreas.map((area) => (
             <ListItemButton
               key={area.label}
@@ -2594,11 +2683,29 @@ export function CustomerView({
           );
         })()}
       </Drawer>
+      <Dialog open={Boolean(orderToRate)} onClose={() => orderToRate && stopAsking(orderToRate.orderId)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>كيف كانت التجربة؟</DialogTitle>
+        <DialogContent>
+          {orderToRate && (
+            <Stack spacing={1.5}>
+              <Typography variant="body2" color="text.secondary">
+                تم تسليم طردك {orderToRate.trackingNumber}
+              </Typography>
+              <RateOrder key={orderToRate.orderId} orderId={orderToRate.orderId} onRated={() => void refreshOrders()} />
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => orderToRate && stopAsking(orderToRate.orderId)}>لاحقاً</Button>
+        </DialogActions>
+      </Dialog>
+
       {tracked && (
         <AddressChangeDialog
           open={addressOpen}
           orderId={tracked.orderId}
-          current={tracked.recipient?.address ?? {}}
+          pickup={tracked.sender?.address ?? {}}
+          delivery={tracked.recipient?.address ?? {}}
           areas={availableZones}
           onClose={() => setAddressOpen(false)}
           onDone={(ok, message) => {

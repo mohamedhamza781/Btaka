@@ -96,6 +96,8 @@ model Customer {
   name         String?
   email        String?
   passwordHash String?
+  /// A data URL, or the address of the object on R2.
+  avatarUrl    String?
   isActive     Boolean        @default(true)
   addresses    SavedAddress[]
   orders       Order[]
@@ -395,6 +397,7 @@ model Payout {
 model OrderRating {
   orderId   String   @id
   stars     Int
+  courierStars Int?
   comment   String   @default("")
   createdAt DateTime @default(now())
 }

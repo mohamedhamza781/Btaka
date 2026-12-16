@@ -258,7 +258,13 @@ export const merchantChats: Array<{
 }> = [
   { id: "chat_1", merchantId: "merch_1", sender: "MERCHANT", text: "مرحباً، طلب رقم #BTK-B2B-10257 جاهز للاستلام.", at: now },
 ];
-export const ratings: Array<{ orderId: string; stars: number; comment: string; at: Date }> = [];
+export const ratings: Array<{
+  orderId: string;
+  stars: number;
+  courierStars: number | null;
+  comment: string;
+  at: Date;
+}> = [];
 
 const defaultZones: ReadonlyArray<readonly [string, GazaGovernorate]> = [
   ["الرمال", "GAZA"],

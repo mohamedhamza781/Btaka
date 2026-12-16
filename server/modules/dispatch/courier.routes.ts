@@ -71,9 +71,19 @@ const requestRepo = {
   },
 };
 
+function alertStaff(titleAr: string, bodyAr: string): void {
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({ channel, eventType: "COURIER_REQUEST", titleAr, bodyAr });
+  }
+}
+
 const adminAlert = {
-  async notifyMaintenanceReport() {},
-  async notifyLeaveOrShiftRequest() {},
+  async notifyMaintenanceReport() {
+    alertStaff("بلاغ صيانة من مندوب", "افتح قسم بلاغات المناديب للاطلاع.");
+  },
+  async notifyLeaveOrShiftRequest() {
+    alertStaff("طلب إجازة أو تغيير شفت", "افتح قسم بلاغات المناديب للاطلاع.");
+  },
 };
 
 courierRouter.get("/tasks", validate(courierSchemas.own), async (req, res) => {
@@ -108,8 +118,10 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
     courierId,
     mutations,
   );
-  if (result.ok && mutations.length > 0) {
-    const last = mutations[mutations.length - 1];
+  // A refused update (staff may have moved the order already) must not notify anyone.
+  const applied = result.ok ? result.outcomes.filter((o) => o.status === "APPLIED") : [];
+  const last = mutations.find((m) => m.idempotencyKey === applied.at(-1)?.idempotencyKey);
+  if (last) {
     for (const channel of ["ops", "admin"] as const) {
       publishNotification({
         channel,
@@ -197,7 +209,6 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
     ok: true,
     courier: {
       ...courier,
-      rating: 4.9,
       plateNumber: "G-4028-PS",
       completedCount: 0,
     },

@@ -60,6 +60,8 @@ import {
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
+import { CourierRequestsPanel } from "../../components/CourierRequestsPanel.tsx";
+import { OrderRatingSummary, type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
@@ -97,6 +99,7 @@ interface MonitorOrder {
   assignedCourierPhone?: string | null;
   createdAt?: string;
   timeline?: TimelineEntry[];
+  rating?: OrderRatingView | null;
   recipient?: {
     name: string;
     phone: string;
@@ -164,7 +167,7 @@ function getOpsDeliveryProgress(ord: MonitorOrder): {
   if (ord.status === "OUT_FOR_DELIVERY") {
     return { step: 6, total: 7, percent: 85, label: "6/7 في الطريق للتسليم", color: "primary" };
   }
-  if (ord.status === "PICKED_UP") {
+  if (ord.status === "PARCEL_PICKED_UP" || ord.status === "PICKED_UP") {
     return { step: 5, total: 7, percent: 71, label: "5/7 تم الاستلام من المرسل", color: "primary" };
   }
   if (ord.courierAccept === "ACCEPTED") {
@@ -192,6 +195,14 @@ interface MonitorComplaint {
 
 interface OpsMonitorViewProps {
   staff?: StaffAuthPayload | null;
+}
+
+/** Stages staff may record for a courier without a connection, in order. */
+function nextStages(status: string): string[] {
+  const flow = ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"];
+  const current = flow.indexOf(status);
+  if (current < 0 || status === "DELIVERED") return [];
+  return [...flow.slice(current + 1), "DELIVERY_FAILED"];
 }
 
 const VEHICLE_LABELS: Record<string, string> = {
@@ -235,7 +246,7 @@ function getDriverStatus(c: MonitorCourier): {
 
 export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
-    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants"
+    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers"
   >("pipeline");
   const [recentOrders, setOrders] = useState<MonitorOrder[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -266,6 +277,9 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [issueDetails, setIssueDetails] = useState("");
   const [rejectOrder, setRejectOrder] = useState<MonitorOrder | null>(null);
   const [rejectNote, setRejectNote] = useState("");
+  const [stageOrder, setStageOrder] = useState<MonitorOrder | null>(null);
+  const [stage, setStage] = useState("");
+  const [stageNote, setStageNote] = useState("");
 
   const { showDialog, showToast } = useNotify();
   const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
@@ -475,6 +489,25 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
+  async function handleSetStage() {
+    if (!stageOrder || !stage) return;
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(stageOrder.orderId)}/stage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stage, note: stageNote.trim() || undefined }),
+    });
+    const data = await res.json();
+    if (data.ok) setStageOrder(null);
+    showDialog({
+      kind: data.ok ? "success" : "error",
+      title: data.ok ? "تم تحديث المرحلة" : "تعذر تحديث المرحلة",
+      message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
+      referenceLabel: "رقم التتبع",
+      referenceValue: stageOrder.trackingNumber,
+    });
+    await loadData(true);
+  }
+
   async function handleReturnToSender(orderId: string) {
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/return-to-sender`, {
       method: "POST",
@@ -546,10 +579,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
+        { id: "couriers", label: "بلاغات المناديب", icon: <CourierIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
-        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants")
+        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers")
       }
       userTitle={staff?.displayName || "موظف العمليات والمتابعة"}
       userSubtitle={staff?.roleName || "OperationsMonitor"}
@@ -933,11 +967,26 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                                       {isReassign ? "إعادة إسناد" : "توكيل"}
                                     </Button>
                                   </Stack>
+                                ) : ord.status === "DELIVERED" ? (
+                                  <OrderRatingSummary rating={ord.rating} />
                                 ) : (
                                   "—"
                                 )}
                               </TableCell>
                               <TableActionsCell align="left">
+                                {canAssign && nextStages(ord.status).length > 0 && (
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    onClick={() => {
+                                      setStageOrder(ord);
+                                      setStage("");
+                                      setStageNote("");
+                                    }}
+                                  >
+                                    المرحلة
+                                  </Button>
+                                )}
                                 <Button
                                   size="small"
                                   startIcon={<TimelineIcon />}
@@ -1435,6 +1484,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       )}
 
       {tab === "merchants" && <MerchantInbox />}
+      {tab === "couriers" && <CourierRequestsPanel />}
 
       {tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
@@ -1636,6 +1686,58 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       </Dialog>
 
       {eta.dialog}
+
+      {/* Manual stage update when the courier has no connection */}
+      <Dialog open={Boolean(stageOrder)} onClose={() => setStageOrder(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>تحديث مرحلة الطرد — {stageOrder?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            تأكد من السائق {stageOrder?.assignedCourierName} أولاً. يصل الزبون إشعار بالمرحلة الجديدة.
+          </Typography>
+          {stageOrder?.assignedCourierPhone && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<CallIcon />}
+              href={`tel:${stageOrder.assignedCourierPhone}`}
+              sx={{ mb: 2 }}
+            >
+              اتصال بالسائق
+            </Button>
+          )}
+          <TextField select fullWidth label="وصل الطرد إلى مرحلة" value={stage} onChange={(e) => setStage(e.target.value)}>
+            {nextStages(stageOrder?.status ?? "").map((s) => (
+              <MenuItem key={s} value={s}>
+                {translateTimelineStatus(s)}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            fullWidth
+            multiline
+            rows={2}
+            label={stage === "DELIVERY_FAILED" ? "سبب التعذر (مطلوب)" : "ملاحظة (اختيارية، تظهر في السجل)"}
+            value={stageNote}
+            onChange={(e) => setStageNote(e.target.value)}
+            sx={{ mt: 2 }}
+          />
+          {stage === "DELIVERED" && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              هذا يغلق الطلب نهائياً ولا يمكن التراجع عنه.
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setStageOrder(null)}>إلغاء</Button>
+          <Button
+            variant="contained"
+            disabled={!stage || (stage === "DELIVERY_FAILED" && !stageNote.trim())}
+            onClick={() => void handleSetStage()}
+          >
+            تأكيد المرحلة
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Resolve Address / Delay Issue Dialog */}
       <Dialog open={Boolean(issueOrder)} onClose={() => setIssueOrder(null)} fullWidth maxWidth="xs">

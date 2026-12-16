@@ -12,7 +12,7 @@ import type {
   Complaint,
   ComplaintRepository,
 } from "../../modules/support/complaints-and-notify.ts";
-import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
+import { ALLOWED_FROM, canAct, canSetStage, type StaffStage } from "../../modules/orders/state-guards.ts";
 import { paymentBlocksDispatch, type PaymentDecision } from "../../modules/payments/review.ts";
 import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
 import { presentImage } from "../cloudflare/media.ts";
@@ -294,6 +294,9 @@ export class PrismaAdminSupportRepository
     if (order.opsStatus === "REJECTED" || !canAct("assign", order.status)) {
       return "لا يمكن تعيين سائق لهذا الطلب في حالته الحالية";
     }
+    if (order.courierId === courierId && order.status === "COURIER_ASSIGNED") {
+      return "هذا الطلب مسند لهذا السائق مسبقاً";
+    }
     return dispatchBlocker(order, courier);
   }
 
@@ -374,6 +377,30 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  /** Records a stage reported to staff. Returns the previous status, or null if refused. */
+  async setStage(
+    orderId: string,
+    stage: StaffStage,
+    note: string,
+  ): Promise<{ from: string; courierId: string } | null> {
+    return prisma.$transaction(async (tx: Tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order?.courierId || !canSetStage(order.status, stage)) return null;
+      // Conditional: the courier may have moved the order since it was read.
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: order.status, courierId: order.courierId },
+        data: {
+          status: stage,
+          courierAccept: "ACCEPTED",
+          ...(stage === "DELIVERY_FAILED" ? { failureReason: note } : {}),
+        },
+      });
+      if (count === 0) return null;
+      await tx.orderTimelineEvent.create({ data: { orderId, status: stage, note } });
+      return { from: order.status, courierId: order.courierId };
+    });
+  }
+
   async isAssignable(orderId: string, courierId: string): Promise<boolean> {
     return (await this.assignmentBlocker(orderId, courierId)) === null;
   }
@@ -393,6 +420,13 @@ export class PrismaAdminSupportRepository
           id: orderId,
           status: { in: ALLOWED_FROM.assign },
           opsStatus: { not: "REJECTED" },
+          // Never the same courier twice, even for two requests at once (Story 25).
+          // `courierId: null` is listed because `not` skips empty values in SQL.
+          OR: [
+            { courierId: null },
+            { courierId: { not: courier.id } },
+            { status: { not: "COURIER_ASSIGNED" } },
+          ],
         },
         data: {
           courierId: courier.id,
@@ -898,6 +932,11 @@ export class PrismaAdminSupportRepository
         })
       ).map((p) => p.orderId),
     );
+    const ratingByOrder = new Map(
+      (
+        await prisma.orderRating.findMany({ where: { orderId: { in: rows.map((r) => r.id) } } })
+      ).map((r) => [r.orderId, { stars: r.stars, courierStars: r.courierStars, comment: r.comment }]),
+    );
     const orders = rows.map((row) => {
       const courierDue = driverDue(row, driverRatio);
       const platformNet = Math.round((row.feeAmount - courierDue) * 100) / 100;
@@ -948,6 +987,7 @@ export class PrismaAdminSupportRepository
           : null,
         timeline: row.timeline,
         createdAt: row.createdAt,
+        rating: ratingByOrder.get(row.id) ?? null,
       };
     });
     return { orders, nextCursor: older.length > FINISHED_PAGE_SIZE ? page[page.length - 1].id : null };

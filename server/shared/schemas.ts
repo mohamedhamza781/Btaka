@@ -85,11 +85,20 @@ export const b2cSchemas = {
   cancel: { params: idParams("orderId") },
   changeAddress: {
     params: idParams("orderId"),
-    body: z.strictObject({ governorate: text(20), area: text(120), details: text(300) }),
+    body: z.strictObject({
+      governorate: text(20),
+      area: text(120),
+      details: text(300),
+      pickup: z.strictObject({ governorate: text(20), area: text(120), details: text(300) }).optional(),
+    }),
   },
   rate: {
     params: idParams("orderId"),
-    body: z.strictObject({ stars: amount.optional(), comment: text(1000).optional() }),
+    body: z.strictObject({
+      stars: amount.optional(),
+      courierStars: amount.optional(),
+      comment: text(1000).optional(),
+    }),
   },
 };
 
@@ -159,6 +168,15 @@ export const courierSchemas = {
 };
 
 export const customerSchemas = {
+  // A compressed avatar is far below this; anything bigger skipped the compression.
+  avatar: {
+    body: z.strictObject({
+      image: z
+        .string()
+        .max(90_000)
+        .refine((v) => v === "" || /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(v)),
+    }),
+  },
   checkPhone: { body: z.strictObject({ phone: phone.optional() }) },
   sendOtp: {
     body: z.strictObject({ phone: phone.optional(), purpose: text(20).optional() }),
@@ -337,6 +355,17 @@ export const adminSchemas = {
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
+  courierRequestDecision: {
+    params: idParams("requestId"),
+    body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]) }),
+  },
+  orderStage: {
+    params: idParams("orderId"),
+    body: z.strictObject({
+      stage: z.enum(["PARCEL_PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_FAILED"]),
+      note: text(500).optional(),
+    }),
+  },
   opsDecision: {
     params: idParams("orderId"),
     body: z.strictObject({

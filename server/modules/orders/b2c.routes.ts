@@ -94,6 +94,15 @@ const orderRepo = {
   },
 };
 
+/** The order with its owner's rating, so the app asks only once (Story 28). */
+function withRating<T extends { orderId: string }>(
+  order: T,
+  stored: ReadonlyArray<{ orderId: string; stars: number; courierStars: number | null }>,
+) {
+  const found = stored.find((r) => r.orderId === order.orderId);
+  return { ...order, rating: found ? { stars: found.stars, courierStars: found.courierStars } : null };
+}
+
 b2cRouter.get("/orders", validate(b2cSchemas.list), async (req, res) => {
   const customerId = readSession(req, "customer")?.sub;
   if (!customerId) {
@@ -102,11 +111,14 @@ b2cRouter.get("/orders", validate(b2cSchemas.list), async (req, res) => {
   }
   if (prismaRepo) {
     const orders = await prismaRepo.listRecent(10, { customerId });
-    res.json({ ok: true, orders: orders.map(withoutReceiptImage) });
+    const stored = await prisma.orderRating.findMany({
+      where: { orderId: { in: orders.map((o) => o.orderId) } },
+    });
+    res.json({ ok: true, orders: orders.map((o) => withRating(withoutReceiptImage(o), stored)) });
     return;
   }
   const filtered = b2cOrders.filter((o) => o.customerId === customerId);
-  res.json({ ok: true, orders: filtered.slice(0, 10).map(withoutReceiptImage) });
+  res.json({ ok: true, orders: filtered.slice(0, 10).map((o) => withRating(withoutReceiptImage(o), ratings)) });
 });
 
 b2cRouter.post("/quote", validate(b2cSchemas.quote), async (req, res) => {
@@ -299,6 +311,22 @@ const ADDRESS_REFUSALS = {
   FeeWouldChange: "المنطقة الجديدة تغيّر أجرة التوصيل. ألغِ الطلب وأنشئ طلباً جديداً",
 };
 
+type AddressInput = { governorate: string; area: string; details: string };
+
+/** The new address of one end; the old neighborhood belongs to the old area. */
+function movedAddress<T extends { area: string; neighborhood?: string; governorate: string; details: string }>(
+  old: T,
+  next: AddressInput,
+): T {
+  return {
+    ...old,
+    governorate: next.governorate as T["governorate"],
+    area: next.area,
+    details: next.details,
+    neighborhood: next.area === old.area ? old.neighborhood : "",
+  };
+}
+
 b2cRouter.post("/orders/:orderId/address", requireOwner, validate(b2cSchemas.changeAddress), async (req, res) => {
   const found = await loadForAddressChange(req.params.orderId);
   if (!found) {
@@ -306,19 +334,17 @@ b2cRouter.post("/orders/:orderId/address", requireOwner, validate(b2cSchemas.cha
     return;
   }
   const { order, opsStatus } = found;
-  const { governorate, area, details } = req.body as { governorate: string; area: string; details: string };
-  const old = order.recipient.address;
-  const address = {
-    ...old,
-    governorate: governorate as typeof old.governorate,
-    area,
-    details,
-    // The old neighborhood belongs to the old area.
-    neighborhood: area === old.area ? old.neighborhood : "",
-  };
+  const { pickup, ...delivery } = req.body as AddressInput & { pickup?: AddressInput };
+  const sender = pickup
+    ? { ...order.sender, address: movedAddress(order.sender.address, pickup) }
+    : order.sender;
+  const recipient = { ...order.recipient, address: movedAddress(order.recipient.address, delivery) };
+  const areas = (from: string, to: string) => `${from}|${to}`;
+  const oldAreas = areas(order.sender.address.area, order.recipient.address.area);
+  const newAreas = areas(sender.address.area, recipient.address.area);
 
   let newFee: number | null = null;
-  if (area !== old.area) {
+  if (newAreas !== oldAreas) {
     // The same quoting as a new order, ignoring the intake window.
     const ports = await getLiveB2CPorts();
     const quoted = await quoteB2COrder(
@@ -327,8 +353,8 @@ b2cRouter.post("/orders/:orderId/address", requireOwner, validate(b2cSchemas.cha
         operations: { isAcceptingOrders: async () => ({ accepting: true, pauseMessageAr: "", pauseMessageEn: "" }) },
       },
       {
-        sender: order.sender,
-        recipient: { ...order.recipient, address },
+        sender,
+        recipient,
         parcelBrief: order.parcelBrief,
         serviceType: order.serviceType,
         scheduleType: "IMMEDIATE",
@@ -338,48 +364,65 @@ b2cRouter.post("/orders/:orderId/address", requireOwner, validate(b2cSchemas.cha
   }
 
   const check = checkAddressChange(
-    { status: order.status, opsStatus, feeAmount: order.quote.feeAmount, area: old.area },
-    area,
+    { status: order.status, opsStatus, feeAmount: order.quote.feeAmount, area: oldAreas },
+    newAreas,
     newFee,
   );
   const applied =
     check.ok &&
-    (prismaRepo ? await prismaRepo.changeRecipientAddress(order.orderId, address) : true);
+    (prismaRepo
+      ? await prismaRepo.changeAddresses(order.orderId, { sender: sender.address, recipient: recipient.address })
+      : true);
   if (!check.ok || !applied) {
     const error = check.ok ? "TooLate" : check.error;
     res.status(409).json({ ok: false, error, messageAr: ADDRESS_REFUSALS[error] });
     return;
   }
-  if (!prismaRepo) order.recipient = { ...order.recipient, address };
+  if (!prismaRepo) Object.assign(order, { sender, recipient });
   for (const channel of ["ops", "admin"] as const) {
     publishNotification({
       channel,
       eventType: "ADDRESS_CHANGED",
-      titleAr: "تعديل عنوان توصيل",
-      bodyAr: `عدّل الزبون عنوان التوصيل للطلب (${order.trackingNumber}).`,
+      titleAr: "تعديل عنوان طلب",
+      bodyAr: `عدّل الزبون عنوان الطلب (${order.trackingNumber}).`,
       orderId: order.orderId,
       trackingNumber: order.trackingNumber,
     });
   }
-  res.json({ ok: true, messageAr: "تم تعديل عنوان التوصيل" });
+  res.json({ ok: true, messageAr: "تم تعديل العنوان" });
 });
 
 b2cRouter.post("/orders/:orderId/rate", requireOwner, validate(b2cSchemas.rate), async (req, res) => {
   const stars = Number(req.body?.stars ?? 0);
   const comment = String(req.body?.comment ?? "");
-  if (stars < 1 || stars > 5) {
+  const courierStars = req.body?.courierStars === undefined ? null : Number(req.body.courierStars);
+  if ([stars, courierStars ?? stars].some((n) => n < 1 || n > 5)) {
     res.status(400).json({ ok: false, messageAr: "التقييم يجب أن يكون من 1 إلى 5 نجوم" });
     return;
   }
+  const rated = prismaRepo
+    ? await prisma.order.findUnique({ where: { id: req.params.orderId }, select: { status: true } })
+    : b2cOrders.find((o) => o.orderId === req.params.orderId);
+  if (rated?.status !== "DELIVERED") {
+    res.status(409).json({ ok: false, messageAr: "يمكن التقييم بعد تسليم الطرد" });
+    return;
+  }
   if (prismaRepo) {
-    const data = { stars: Math.round(stars), comment };
+    const data = {
+      stars: Math.round(stars),
+      courierStars: courierStars === null ? null : Math.round(courierStars),
+      comment,
+    };
     await prisma.orderRating.upsert({
       where: { orderId: req.params.orderId },
       update: data,
       create: { orderId: req.params.orderId, ...data },
     });
   } else {
-    ratings.push({ orderId: req.params.orderId, stars, comment, at: new Date() });
+    const entry = { orderId: req.params.orderId, stars, courierStars, comment, at: new Date() };
+    const index = ratings.findIndex((r) => r.orderId === entry.orderId);
+    if (index < 0) ratings.push(entry);
+    else ratings[index] = entry;
   }
   res.status(201).json({ ok: true, messageAr: "شكراً لتقييمك!" });
 });

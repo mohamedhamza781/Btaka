@@ -5,6 +5,7 @@ import { catchAsyncErrors } from "../../shared/http-errors.ts";
 import { validate } from "../../shared/validation.ts";
 import { customerSchemas } from "../../shared/schemas.ts";
 import { prisma } from "../../adapters/prisma/client.ts";
+import { presentImage, removeImage, storeImage } from "../../adapters/cloudflare/media.ts";
 import type { GazaGovernorate } from "../../shared/types.ts";
 import { smsSender } from "../sms/sms-sender.ts";
 import { keyValue } from "../../shared/key-value.ts";
@@ -31,6 +32,7 @@ const useDb = Boolean(process.env.DATABASE_URL);
 const OTP_TTL_MS = 5 * 60_000;
 const RESET_TTL_MS = 15 * 60_000;
 const inMemoryCustomers = new Map<string, InMemoryCustomer>();
+const inMemoryAvatars = new Map<string, string>();
 
 function normalizePhone(raw: unknown): string | null {
   const digits = String(raw ?? "").replace(/\D/g, "");
@@ -514,6 +516,45 @@ customerAuthRouter.put("/profile", requireCustomer, validate(customerSchemas.pro
   res.status(404).json({ ok: false, messageAr: "الحساب غير موجود" });
 });
 
+/** The signed-in customer's stored photo, and a way to replace it. */
+async function avatarOf(customerId: string): Promise<string | null> {
+  if (!useDb) return inMemoryAvatars.get(customerId) ?? null;
+  const row = await prisma.customer.findUnique({ where: { id: customerId }, select: { avatarUrl: true } });
+  return row?.avatarUrl ?? null;
+}
+
+async function setAvatar(customerId: string, stored: string | null): Promise<void> {
+  const previous = await avatarOf(customerId);
+  if (useDb) await prisma.customer.update({ where: { id: customerId }, data: { avatarUrl: stored } });
+  else if (stored) inMemoryAvatars.set(customerId, stored);
+  else inMemoryAvatars.delete(customerId);
+  if (previous !== stored) await removeImage(previous);
+}
+
+customerAuthRouter.get("/avatar", requireCustomer, validate(), async (req, res) => {
+  const session = readSession(req, "customer");
+  res.json({ ok: true, url: presentImage(await avatarOf(session!.sub)) });
+});
+
+customerAuthRouter.put(
+  "/avatar",
+  rateLimit(10, 60_000),
+  requireCustomer,
+  validate(customerSchemas.avatar),
+  async (req, res) => {
+    const session = readSession(req, "customer");
+    if (!session || !(await sessionPhone(session.sub))) {
+      unauthorized(res);
+      return;
+    }
+    const image = String(req.body.image);
+    // Without a database there is nowhere durable to keep an R2 address.
+    const stored = image ? (useDb ? await storeImage(image, "avatars") : image) : null;
+    await setAvatar(session.sub, stored);
+    res.json({ ok: true, url: presentImage(stored) });
+  },
+);
+
 customerAuthRouter.post("/deactivate", requireCustomer, validate(customerSchemas.deactivate), async (req, res) => {
   const session = readSession(req, "customer");
   const phone = session ? await sessionPhone(session.sub) : null;
@@ -529,6 +570,9 @@ customerAuthRouter.post("/deactivate", requireCustomer, validate(customerSchemas
   } else {
     inMemoryCustomers.delete(phone);
   }
-  if (session) await revokeAccountSessions("customer", session.sub);
+  if (session) {
+    await setAvatar(session.sub, null);
+    await revokeAccountSessions("customer", session.sub);
+  }
   res.json({ ok: true, messageAr: "تم تعطيل الحساب مؤقتاً" });
 });

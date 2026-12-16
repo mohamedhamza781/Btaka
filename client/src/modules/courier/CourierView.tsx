@@ -15,12 +15,8 @@ import {
   DialogTitle,
   Divider,
   Drawer,
-  FormControl,
   IconButton,
-  InputLabel,
-  MenuItem,
   Paper,
-  Select,
   Stack,
   Switch,
   TextField,
@@ -33,20 +29,17 @@ import {
   CallOutlined as CallIcon,
   CameraAltOutlined as CameraIcon,
   CheckCircleOutline as CheckIcon,
-  CloudOffOutlined as OfflineIcon,
   DirectionsCarOutlined as CarIcon,
   DrawOutlined as SignatureIcon,
   ErrorOutline as FailIcon,
   HistoryOutlined as HistoryIcon,
   HomeOutlined as HomeIcon,
   Inventory2Outlined as ParcelIcon,
-  LocalShippingOutlined as DeliveryIcon,
   LocationOnOutlined as LocationIcon,
   Logout as LogoutIcon,
   MapOutlined as MapIcon,
   NotificationsActiveOutlined as SoundIcon,
   PersonOutline as ProfileIcon,
-  Star as StarIcon,
   SupportAgentOutlined as SupportIcon,
 } from "@mui/icons-material";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
@@ -55,10 +48,10 @@ import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.t
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { useOnline } from "../../hooks/useOnline.ts";
 
 type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
 type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
-type MapsProvider = "GOOGLE_MAPS" | "ORGANIC_MAPS";
 
 interface AddressInfo {
   governorate?: string;
@@ -94,7 +87,6 @@ interface DriverProfile {
   maxWeightKg: number;
   isAvailable: boolean;
   isActive: boolean;
-  rating: number;
   plateNumber: string;
   completedCount: number;
 }
@@ -112,7 +104,7 @@ interface DriverDashboardData {
   };
 }
 
-interface OfflineItem {
+interface StageUpdate {
   idempotencyKey: string;
   orderId: string;
   targetStatus: "PARCEL_PICKED_UP" | "OUT_FOR_DELIVERY" | "DELIVERED";
@@ -150,7 +142,9 @@ const FAIL_REASONS = [
   "تأجيل بناءً على طلب المستلم",
 ];
 
-const CACHE_KEY_PREFIX = "batka_driver_cache_";
+/** Where earlier versions kept a copy of the dashboard; removed from the device on load. */
+const OLD_CACHE_KEY_PREFIX = "batka_driver_cache_";
+const NO_CONNECTION = "لا يوجد اتصال بالإنترنت. اتصل بالعمليات ليحدّثوا مرحلة الطرد.";
 
 export function CourierView({ courier: authCourier }: { courier?: StaffAuthPayload | null } = {}) {
   const courierId = authCourier?.userId || "drv_1";
@@ -160,9 +154,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [availability, setAvailability] = useState<AvailabilityMode>("AVAILABLE");
   const [activeParcel, setActiveParcel] = useState<DriverOrder | null>(null);
 
-  const [offlineMode, setOfflineMode] = useState(false);
-  const [queue, setQueue] = useState<OfflineItem[]>([]);
-  const [mapsProvider, setMapsProvider] = useState<MapsProvider>("GOOGLE_MAPS");
   const [soundEnabled, setSoundEnabled] = useState(true);
 
   const [walletPeriod, setWalletPeriod] = useState<"TODAY" | "WEEK" | "MONTH">("TODAY");
@@ -181,18 +172,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [leaveText, setLeaveText] = useState("");
 
   async function loadDashboard() {
-    if (offlineMode) {
-      try {
-        const cached = window.localStorage.getItem(`${CACHE_KEY_PREFIX}${courierId}`);
-        if (cached) {
-          setDashboard(JSON.parse(cached) as DriverDashboardData);
-        }
-      } catch {
-        // Ignore cache read error
-      }
-      return;
-    }
-
     try {
       const res = await fetch(`/api/courier/dashboard?courierId=${encodeURIComponent(courierId)}`);
       const data = await res.json();
@@ -206,24 +185,21 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         };
         setDashboard(next);
         setAvailability(data.courier.isAvailable ? "AVAILABLE" : "BUSY");
-        try {
-          window.localStorage.setItem(`${CACHE_KEY_PREFIX}${courierId}`, JSON.stringify(next));
-        } catch {
-          // Ignore quota error
-        }
         if (activeParcel) {
           const updated = next.activeOrders.find((o) => o.orderId === activeParcel.orderId) ?? null;
           setActiveParcel(updated);
         }
       }
     } catch {
-      const cached = window.localStorage.getItem(`${CACHE_KEY_PREFIX}${courierId}`);
-      if (cached) {
-        setDashboard(JSON.parse(cached) as DriverDashboardData);
-        showToast("تعذر الاتصال — يتم عرض البيانات المحفوظة مؤقتاً", "warning");
-      }
+      showToast("تعذر تحديث البيانات — تحقق من الإنترنت", "warning");
     }
   }
+
+  const online = useOnline(() => void loadDashboard());
+
+  useEffect(() => {
+    window.localStorage.removeItem(`${OLD_CACHE_KEY_PREFIX}${courierId}`);
+  }, [courierId]);
 
   useEffect(() => {
     void loadDashboard();
@@ -244,21 +220,28 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     const query = encodeURIComponent(
       `${address.area || "Gaza"} ${address.details || ""} Gaza Strip`,
     );
-    const url =
-      mapsProvider === "GOOGLE_MAPS"
-        ? `https://www.google.com/maps/search/?api=1&query=${query}`
-        : `https://omaps.app/search?query=${query}`;
+    const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
+  /** Sends a courier action; without a connection it says so and returns null. */
+  async function postCourier(path: string, body: object) {
+    try {
+      const res = await fetch(`/api/courier/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courierId, ...body }),
+      });
+      return await res.json();
+    } catch {
+      showDialog({ kind: "warning", title: "لم يتم الحفظ", message: NO_CONNECTION });
+      return null;
+    }
+  }
+
   async function handleAvailabilityChange(mode: AvailabilityMode) {
+    if (!(await postCourier("availability", { isAvailable: mode === "AVAILABLE" }))) return;
     setAvailability(mode);
-    if (offlineMode) return;
-    await fetch("/api/courier/availability", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ courierId, isAvailable: mode === "AVAILABLE" }),
-    });
     showToast(
       mode === "AVAILABLE"
         ? "الحالة الآن: متاح لاستقبال الطرود"
@@ -270,12 +253,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   }
 
   async function handleAcceptOrder(orderId: string) {
-    const res = await fetch("/api/courier/accept", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ courierId, orderId }),
-    });
-    const data = await res.json();
+    const data = await postCourier("accept", { orderId });
+    if (!data) return;
     if (!data.ok) {
       showDialog({
         kind: "error",
@@ -295,60 +274,35 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
 
   async function handleLifecycleStep(
     orderId: string,
-    targetStatus: OfflineItem["targetStatus"],
+    targetStatus: StageUpdate["targetStatus"],
   ) {
-    const item: OfflineItem = {
+    const item: StageUpdate = {
       idempotencyKey: `idem_${orderId}_${targetStatus}_${Date.now()}`,
       orderId,
       targetStatus,
       clientTimestamp: new Date().toISOString(),
     };
-
-    if (offlineMode) {
-      setQueue((prev) => [...prev, item]);
-      showToast(`تم حفظ التحديث محلياً (${STATUS_LABELS[targetStatus]?.label}) بانتظار عودة الاتصال`, "warning");
-      return;
-    }
-
-    const res = await fetch("/api/courier/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ courierId, mutations: [item] }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      if (targetStatus === "DELIVERED") {
-        setPodOpen(false);
-        setActiveParcel(null);
-        showDialog({
-          kind: "success",
-          title: "تم تسليم الطرد بنجاح",
-          message: "تم توثيق التسليم وإضافته إلى سجل التوصيلات المكتملة.",
-        });
-      } else {
-        showToast(`تم تحديث حالة الطرد: ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}`, "success");
-      }
-      await loadDashboard();
-    }
-  }
-
-  async function handleSyncQueue() {
-    if (queue.length === 0) return;
-    const res = await fetch("/api/courier/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ courierId, mutations: queue }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setQueue([]);
+    const data = await postCourier("sync", { mutations: [item] });
+    if (!data?.ok) return;
+    if (data.outcomes?.[0]?.status === "CONFLICT") {
+      setPodOpen(false);
+      showDialog({
+        kind: "warning",
+        title: "تغيرت حالة الطرد",
+        message: "مرحلة هذا الطرد تحدّثت من قبل، ربما من العمليات. تم تحديث الشاشة.",
+      });
+    } else if (targetStatus === "DELIVERED") {
+      setPodOpen(false);
+      setActiveParcel(null);
       showDialog({
         kind: "success",
-        title: "تمت المزامنة بنجاح",
-        message: `تمت مزامنة ${data.outcomes.length} تحديثات محفوظة مع الخادم.`,
+        title: "تم تسليم الطرد بنجاح",
+        message: "تم توثيق التسليم وإضافته إلى سجل التوصيلات المكتملة.",
       });
-      await loadDashboard();
+    } else {
+      showToast(`تم تحديث حالة الطرد: ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}`, "success");
     }
+    await loadDashboard();
   }
 
   async function handleConfirmPod() {
@@ -377,17 +331,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   async function handleConfirmFail() {
     if (!activeParcel) return;
     const tn = activeParcel.trackingNumber;
-    const res = await fetch("/api/courier/fail", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        courierId,
-        orderId: activeParcel.orderId,
-        reason: failReason,
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
+    const data = await postCourier("fail", { orderId: activeParcel.orderId, reason: failReason });
+    if (data?.ok) {
       setFailOpen(false);
       setActiveParcel(null);
       showDialog({
@@ -405,13 +350,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     orderId: string,
     decision: "ACCEPTED" | "REJECTED",
   ) {
-    const res = await fetch("/api/courier/respond", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ courierId, orderId, decision }),
-    });
-    const data = await res.json();
-    if (data.ok) {
+    const data = await postCourier("respond", { orderId, decision });
+    if (data?.ok) {
       showDialog({
         kind: decision === "ACCEPTED" ? "success" : "info",
         title: decision === "ACCEPTED" ? "تم قبول المهمة" : "تم رفض المهمة",
@@ -426,7 +366,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
 
   const profile = dashboard?.courier;
   const activeOrders = dashboard?.activeOrders ?? [];
-  const primaryActive = activeOrders[0] ?? null;
+  // An unanswered assignment is shown only in the approval list, never twice (Story 25).
+  const pendingOrders = activeOrders.filter((o) => o.courierAccept === "PENDING");
+  const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING") ?? null;
   const availableOrders = dashboard?.availableOrders ?? [];
   const historyOrders = dashboard?.historyOrders ?? [];
   const wallet = dashboard?.wallet ?? {
@@ -457,16 +399,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: primaryActive ? 20 : 12 }}>
       <Container maxWidth="xs" sx={{ pt: 2, px: 2 }}>
         <InstallAppPrompt />
-        {queue.length > 0 && !offlineMode && (
-          <Button
-            fullWidth
-            variant="contained"
-            color="warning"
-            onClick={() => void handleSyncQueue()}
-            sx={{ mb: 2, borderRadius: 2, py: 1.25, fontWeight: 800 }}
-          >
-            مزامنة {queue.length} عمليات محفوظة دون اتصال
-          </Button>
+        {!online && (
+          <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
+            {NO_CONNECTION}
+          </Alert>
         )}
 
         {/* TAB 1: HOME */}
@@ -485,9 +421,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                         {profile?.name || "كابتن التوصيل"}
                       </Typography>
                       <Stack direction="row" spacing={1} alignItems="center">
-                        <StarIcon sx={{ fontSize: 16, color: "#FFC700" }} />
                         <Typography variant="caption" fontWeight={700}>
-                          {profile?.rating ?? 4.9} · {profile?.completedCount ?? 0} توصيلة مكتملة
+                          {profile?.completedCount ?? 0} توصيلة مكتملة
                         </Typography>
                       </Stack>
                     </Box>
@@ -541,14 +476,12 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
             </KpiGrid>
 
             {/* Pending Assigned Orders Awaiting Driver Acceptance */}
-            {activeOrders.filter((o) => o.courierAccept === "PENDING").length > 0 && (
+            {pendingOrders.length > 0 && (
               <Stack spacing={1.5}>
                 <Typography variant="subtitle1" fontWeight={800} color="primary">
-                  طلبات موجهة إليك بانتظار موافقتك ({activeOrders.filter((o) => o.courierAccept === "PENDING").length})
+                  طلبات موجهة إليك بانتظار موافقتك ({pendingOrders.length})
                 </Typography>
-                {activeOrders
-                  .filter((o) => o.courierAccept === "PENDING")
-                  .map((ord) => (
+                {pendingOrders.map((ord) => (
                     <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2.5, borderColor: "warning.main" }}>
                       <CardContent sx={{ p: 2 }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
@@ -659,7 +592,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   </Button>
                 </CardContent>
               </Card>
-            ) : (
+            ) : pendingOrders.length > 0 ? null : (
               <Card variant="outlined" sx={{ borderRadius: 2 }}>
                 <CardContent sx={{ p: 2.5, textAlign: "center" }}>
                   <ParcelIcon color="primary" sx={{ fontSize: 36, mb: 1 }} />
@@ -914,18 +847,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
             <Card variant="outlined" sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 2.25 }}>
                 <Stack spacing={2}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>تطبيق الخرائط المفضل</InputLabel>
-                    <Select
-                      label="تطبيق الخرائط المفضل"
-                      value={mapsProvider}
-                      onChange={(e) => setMapsProvider(e.target.value as MapsProvider)}
-                    >
-                      <MenuItem value="GOOGLE_MAPS">Google Maps</MenuItem>
-                      <MenuItem value="ORGANIC_MAPS">Organic Maps</MenuItem>
-                    </Select>
-                  </FormControl>
-
                   <Stack direction="row" justifyContent="space-between" alignItems="center">
                     <Stack direction="row" spacing={1} alignItems="center">
                       <SoundIcon color="primary" fontSize="small" />
@@ -955,18 +876,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     />
                   </Stack>
 
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <OfflineIcon color="warning" fontSize="small" />
-                      <Typography variant="body2" fontWeight={700}>
-                        وضع عدم الاتصال (Offline Mode)
-                      </Typography>
-                    </Stack>
-                    <Switch
-                      checked={offlineMode}
-                      onChange={(e) => setOfflineMode(e.target.checked)}
-                    />
-                  </Stack>
                 </Stack>
               </CardContent>
             </Card>
@@ -1134,7 +1043,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       >
         {[
           { key: "home" as const, label: "الرئيسية", icon: <HomeIcon fontSize="small" /> },
-          { key: "available" as const, label: "المتاحة", icon: <DeliveryIcon fontSize="small" /> },
+          { key: "available" as const, label: "المتاحة", icon: <ParcelIcon fontSize="small" /> },
           { key: "wallet" as const, label: "أرباحي", icon: <WalletIcon fontSize="small" /> },
           { key: "history" as const, label: "السجل", icon: <HistoryIcon fontSize="small" /> },
           { key: "profile" as const, label: "حسابي", icon: <ProfileIcon fontSize="small" /> },

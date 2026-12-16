@@ -59,6 +59,8 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
+import { CourierRequestsPanel } from "../../components/CourierRequestsPanel.tsx";
+import { OrderRatingSummary, type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
@@ -102,6 +104,7 @@ interface AdminOverview {
   b2cCount: number;
   b2bCount: number;
   orders: Array<{
+    rating?: OrderRatingView | null;
     etaMinutes?: number | null;
     orderId: string;
     trackingNumber: string;
@@ -248,7 +251,7 @@ export function AdminView() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "audit"
+    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "audit"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -617,6 +620,7 @@ export function AdminView() {
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
+        { id: "couriers", label: "بلاغات المناديب", icon: <EntitiesIcon fontSize="small" /> },
         { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
@@ -626,6 +630,7 @@ export function AdminView() {
           | "overview"
           | "entities"
           | "finance"
+          | "couriers"
           | "pricing"
           | "ads"
           | "staff"
@@ -911,6 +916,8 @@ export function AdminView() {
                                   تعيين
                                 </Button>
                               </>
+                            ) : ord.status === "DELIVERED" ? (
+                              <OrderRatingSummary rating={ord.rating} />
                             ) : null}
                           </TableActionsCell>
                         </TableRow>
@@ -2479,6 +2486,7 @@ export function AdminView() {
         </Grid2>
       )}
       {tab === "merchants" && <MerchantInbox />}
+      {tab === "couriers" && <CourierRequestsPanel />}
 
       {overview && tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>

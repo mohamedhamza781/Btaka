@@ -1,6 +1,6 @@
 import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
 import { Router, type Response } from "express";
-import { canAct } from "../orders/state-guards.ts";
+import { canAct, canSetStage, type StaffStage } from "../orders/state-guards.ts";
 import { catchAsyncErrors } from "../../shared/http-errors.ts";
 import { validate } from "../../shared/validation.ts";
 import { adminSchemas } from "../../shared/schemas.ts";
@@ -8,6 +8,7 @@ import { currentStaff } from "../iam/accounts.ts";
 import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "../iam/passwords.ts";
 import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
+import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { PrismaMerchantRepository } from "../../adapters/prisma/merchant-repository.adapter.ts";
 import { pushSubscriptions } from "../push/push.ts";
 import { presentImage, storeImage } from "../../adapters/cloudflare/media.ts";
@@ -24,9 +25,12 @@ import {
   b2cOrders,
   complaints,
   couriers,
+  leaveRequests,
+  maintenanceReports,
   merchantChats,
   nextId,
   operationsState,
+  ratings,
   serviceZones,
   zonePairRules,
 } from "../../shared/store.ts";
@@ -171,7 +175,7 @@ async function currentConfig(): Promise<typeof operationsState> {
 const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
-  [/^\/(dispatch|orders|intake)(\/|$)/, "dispatch:assign"],
+  [/^\/(dispatch|orders|intake|courier-requests)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
   [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
@@ -207,8 +211,85 @@ function memoryDashboardOrders(after?: string) {
   }));
   const { page, nextCursor } = pageFinished(shaped, after);
   const open = after ? [] : shaped.filter((o) => !isFinished(o.status));
-  return { orders: [...open, ...page], nextCursor };
+  const orders = [...open, ...page].map((o) => ({
+    ...o,
+    rating: ratings.find((r) => r.orderId === o.orderId) ?? null,
+  }));
+  return { orders, nextCursor };
 }
+
+const courierRequests = process.env.DATABASE_URL ? new PrismaDispatchRepository() : null;
+
+/** The in-memory counterpart of the database list and decision. */
+const memoryCourierRequests = {
+  async listCourierRequests() {
+    const who = (id: string) => couriers.find((c) => c.courierId === id);
+    return [
+      ...maintenanceReports.map((r) => ({ ...r, requestId: r.reportId, kind: "MAINTENANCE", details: r.description })),
+      ...leaveRequests.map((r) => ({ ...r, kind: r.requestType })),
+    ]
+      .map((r) => ({
+        requestId: r.requestId,
+        kind: r.kind,
+        courierName: who(r.courierId)?.name ?? "",
+        courierPhone: who(r.courierId)?.phone ?? "",
+        details: r.details,
+        status: r.status,
+        createdAt: r.createdAt,
+      }))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  },
+  async decideCourierRequest(requestId: string, status: "APPROVED" | "REJECTED" | "COMPLETED") {
+    if (status === "COMPLETED") {
+      const report = maintenanceReports.find((r) => r.reportId === requestId && r.status !== "COMPLETED");
+      if (!report) return null;
+      report.status = status;
+      return report.courierId;
+    }
+    const request = leaveRequests.find((r) => r.requestId === requestId && r.status === "PENDING");
+    if (!request) return null;
+    request.status = status;
+    return request.courierId;
+  },
+};
+
+adminRouter.get("/courier-requests", validate(), async (_req, res) => {
+  const requests = await (courierRequests ?? memoryCourierRequests).listCourierRequests();
+  res.json({ ok: true, requests });
+});
+
+adminRouter.post(
+  "/courier-requests/:requestId/decision",
+  validate(adminSchemas.courierRequestDecision),
+  async (req, res) => {
+    const { requestId } = req.params;
+    const status = req.body.status as "APPROVED" | "REJECTED" | "COMPLETED";
+    const courierId = await (courierRequests ?? memoryCourierRequests).decideCourierRequest(requestId, status);
+    if (!courierId) {
+      rejectState(res);
+      return;
+    }
+    await auditPort.append({
+      entryId: nextId("aud"),
+      actorId: res.locals.staff.staffId,
+      actionType: "COURIER_REQUEST_DECIDED",
+      targetEntityId: requestId,
+      beforeState: null,
+      afterState: { status },
+      occurredAt: new Date(),
+    });
+    const answer =
+      status === "COMPLETED" ? "تمت معالجة بلاغ الصيانة" : status === "APPROVED" ? "تمت الموافقة على طلبك" : "تم رفض طلبك";
+    publishNotification({
+      channel: "courier",
+      targetId: courierId,
+      eventType: "COURIER_REQUEST_DECIDED",
+      titleAr: "رد العمليات",
+      bodyAr: answer,
+    });
+    res.json({ ok: true, messageAr: "تم حفظ القرار وإشعار المندوب" });
+  },
+);
 
 /** Older finished orders, one page at a time (AC 21.4). */
 adminRouter.get("/orders", validate(adminSchemas.olderOrders), async (req, res) => {
@@ -976,6 +1057,75 @@ adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orde
     return;
   }
   res.json({ ok: true, messageAr: "تم توثيق إعادة الطرد المرتجع إلى المُرسِل / المتجر" });
+});
+
+const STAGE_MESSAGES: Record<StaffStage, string> = {
+  PARCEL_PICKED_UP: "تم استلام طردك من المُرسِل.",
+  OUT_FOR_DELIVERY: "طردك الآن في الطريق للتسليم.",
+  DELIVERED: "تم تسليم طردك بنجاح!",
+  DELIVERY_FAILED: "تعذر تسليم طردك — ستتواصل معك العمليات.",
+};
+
+// For a courier without a connection: staff record where the parcel is (Story 26).
+adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), async (req, res) => {
+  const { orderId } = req.params;
+  const stage = req.body.stage as StaffStage;
+  const reason = typeof req.body.note === "string" ? req.body.note.trim() : "";
+  if (stage === "DELIVERY_FAILED" && !reason) {
+    res.status(400).json({ ok: false, messageAr: "يرجى كتابة سبب تعذر التسليم" });
+    return;
+  }
+  const note = reason || "تم تحديث المرحلة من العمليات";
+
+  let from: string;
+  let courierId: string | null = null;
+  if (prismaAdminRepo) {
+    const applied = await prismaAdminRepo.setStage(orderId, stage, note);
+    if (!applied) {
+      rejectState(res);
+      return;
+    }
+    ({ from, courierId } = applied);
+  } else {
+    const order = [...b2cOrders, ...b2bOrders].find((o) => o.orderId === orderId);
+    if (!order || !canSetStage(order.status, stage)) {
+      rejectState(res);
+      return;
+    }
+    from = order.status;
+    Object.assign(order, { status: stage });
+    (order as { timeline?: Array<{ status: string; occurredAt: Date }> }).timeline?.push({
+      status: stage,
+      occurredAt: new Date(),
+    });
+  }
+
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "ORDER_STAGE_SET",
+    targetEntityId: orderId,
+    beforeState: { status: from },
+    afterState: { status: stage, note },
+    occurredAt: new Date(),
+  });
+  if (courierId) {
+    publishNotification({
+      channel: "courier",
+      targetId: courierId,
+      eventType: "DELIVERY_STAGE_UPDATED",
+      titleAr: "حدّثت العمليات مرحلة الطرد",
+      bodyAr: `تم تحديث مرحلة الطرد (${orderId}) من العمليات.`,
+      orderId,
+    });
+  }
+  await notifyOrderCustomer({
+    eventType: stage === "DELIVERY_FAILED" ? "DELIVERY_FAILED" : "DELIVERY_STAGE_UPDATED",
+    titleAr: "تحديث حالة طردك",
+    bodyAr: STAGE_MESSAGES[stage],
+    orderId,
+  });
+  res.json({ ok: true, status: stage, messageAr: "تم تحديث مرحلة الطرد وإشعار الزبون" });
 });
 
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {

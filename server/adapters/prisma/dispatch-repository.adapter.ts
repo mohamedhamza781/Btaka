@@ -146,6 +146,53 @@ export class PrismaDispatchRepository
     });
   }
 
+  /** Newest courier reports and requests, for staff (Story 27). */
+  async listCourierRequests() {
+    const include = { courier: { select: { name: true, phone: true } } };
+    const newest = { orderBy: { createdAt: "desc" as const }, take: 100, include };
+    const [reports, leaves] = await Promise.all([
+      prisma.maintenanceReport.findMany(newest),
+      prisma.leaveRequest.findMany(newest),
+    ]);
+    return [
+      ...reports.map((r) => ({
+        requestId: r.id,
+        kind: "MAINTENANCE",
+        courierName: r.courier.name,
+        courierPhone: r.courier.phone,
+        details: r.description,
+        status: r.status,
+        createdAt: r.createdAt,
+      })),
+      ...leaves.map((r) => ({
+        requestId: r.id,
+        kind: r.requestType,
+        courierName: r.courier.name,
+        courierPhone: r.courier.phone,
+        details: r.details,
+        status: r.status,
+        createdAt: r.createdAt,
+      })),
+    ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  /** Closes an open request once. Returns its courier, or null if nothing was open. */
+  async decideCourierRequest(requestId: string, status: "APPROVED" | "REJECTED" | "COMPLETED") {
+    const where = { id: requestId };
+    if (status === "COMPLETED") {
+      const { count } = await prisma.maintenanceReport.updateMany({
+        where: { ...where, status: { not: "COMPLETED" } },
+        data: { status },
+      });
+      return count ? ((await prisma.maintenanceReport.findUnique({ where }))?.courierId ?? null) : null;
+    }
+    const { count } = await prisma.leaveRequest.updateMany({
+      where: { ...where, status: "PENDING" },
+      data: { status },
+    });
+    return count ? ((await prisma.leaveRequest.findUnique({ where }))?.courierId ?? null) : null;
+  }
+
   async getDriverDashboard(courierId: string) {
     const [courier, assignedRows, availableRows] = await Promise.all([
       prisma.courier.findUnique({ where: { id: courierId } }),
@@ -221,7 +268,6 @@ export class PrismaDispatchRepository
         maxWeightKg: courier.maxWeightKg,
         isAvailable: courier.isAvailable,
         isActive: courier.isActive,
-        rating: 4.9,
         plateNumber: "G-4028-PS",
         completedCount: delivered.length,
       },
