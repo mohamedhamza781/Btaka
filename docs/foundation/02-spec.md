@@ -413,3 +413,36 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 28.1 | A delivered order | Its signed-in owner rates the service and the courier from 1 to 5 | Both are saved; the app asks once |
 | 28.2 | An order that is not delivered, or someone who is not the owner | A rating is sent | It is refused |
 | 28.3 | A rated order | Operations or Admin view completed orders | They see both ratings and the comment; couriers see no ratings |
+
+---
+
+### Story 29: Couriers Section for Staff
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 29.1 | Signed-in staff | Open the couriers section for a day, month or year in Gaza time | They see each courier's deliveries, failures, earnings, average rating and comments, best rated first |
+| 29.2 | A period | The top figures are shown | They name the best rated and the busiest courier of that period |
+| 29.3 | The same section | Staff scroll down | Courier reports and leave requests are there (Story 27) |
+
+---
+
+### Story 30: Several Parcels in One Merchant Order
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 30.1 | A merchant with 2 to 20 parcels for different people | They submit them with one transfer receipt | Each becomes its own order with its own tracking number, courier and stages |
+| 30.2 | Any parcel in the set is invalid | They submit | None is stored and the message names the parcel |
+| 30.3 | The areas are chosen | The form is shown | The merchant sees the total to transfer |
+| 30.4 | A shared receipt | Staff confirm or reject it | The decision applies to every parcel it covers, and they see the count and total first |
+| 30.6 | A merchant creating an order | They choose a transfer method | BATKA's account for that method is shown with a copy button, or a warning when staff have not set it |
+| 30.5 | A merchant order for any recipient | The courier or staff read it | The sender is the store (its name and the pickup phone it gave), and the recipient is the person receiving |
+
+---
+
+### Story 31: Staff Order Board
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 31.1 | Customer and merchant orders | Operations or Admin open the orders | They are in separate tabs, each showing how many wait for staff |
+| 31.2 | An order | It is shown | Its stage is visible and one primary button offers the next step: review payment, approve, assign or change courier, record stage |
+| 31.3 | Assigning a courier | Staff open the chooser | Free couriers come first, with their zone and current load, and the fee is optional |

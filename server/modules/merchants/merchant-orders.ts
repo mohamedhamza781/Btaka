@@ -1,7 +1,7 @@
 import type { DistanceMatrixPort } from "../pricing/calculator.ts";
 import type { PaymentGatewayPort } from "../payments/ports.ts";
 import { sanitizeReceiptUrl } from "../operations/intake-window.ts";
-import type { ServiceType } from "../../shared/types.ts";
+import type { Address, ServiceType } from "../../shared/types.ts";
 import type {
   ClockPort,
   IdGeneratorPort,
@@ -15,6 +15,7 @@ import type {
 import type {
   B2BOrder,
   CreateB2BOrderInput,
+  MerchantAgreement,
   MerchantOrderView,
 } from "./types.ts";
 
@@ -74,6 +75,50 @@ export type GetMerchantOrderViewResult =
       messageEn: string;
     };
 
+/** The fee of one parcel: the fixed zone price, else the merchant's agreement. */
+export async function priceParcel(
+  deps: Pick<MerchantOrderDeps, "distanceMatrix" | "zonePricing">,
+  agreement: MerchantAgreement,
+  pickup: Address,
+  delivery: Address,
+  serviceType: ServiceType,
+): Promise<number> {
+  const distanceKm = await deps.distanceMatrix.getDistanceKm(pickup, delivery);
+  const rawFee = agreement.baseFee + distanceKm * agreement.perKmRate;
+  const adjusted = serviceType === "EXPRESS" ? rawFee * agreement.expressMultiplier : rawFee;
+  const zoneFee = await deps.zonePricing?.findFixedFee(pickup.area, delivery.area, serviceType);
+  return zoneFee ?? Math.round(adjusted * 100) / 100;
+}
+
+export type BatchParcel = Pick<CreateB2BOrderInput, "customer" | "recipient" | "parcelBrief">;
+
+/**
+ * Several parcels from one pickup, paid with one transfer (Story 30). Every
+ * parcel is checked and priced first; either all are stored or none.
+ */
+export async function createB2BBatch(
+  deps: MerchantOrderDeps & { saveAll(orders: B2BOrder[]): Promise<void> },
+  shared: Omit<CreateB2BOrderInput, keyof BatchParcel>,
+  parcels: readonly BatchParcel[],
+): Promise<{ ok: true; orders: B2BOrder[] } | Exclude<CreateB2BOrderResult, { ok: true }>> {
+  const batchId = deps.ids.nextId("batch");
+  const orders: B2BOrder[] = [];
+  const collect = {
+    ...deps.orders,
+    async save(order: B2BOrder) {
+      orders.push({ ...order, batchId });
+    },
+  };
+  for (const [index, parcel] of parcels.entries()) {
+    const result = await createB2BOrder({ ...deps, orders: collect }, { ...shared, ...parcel });
+    if (!result.ok) {
+      return { ...result, messageAr: `الطرد رقم ${index + 1}: ${result.messageAr}` };
+    }
+  }
+  await deps.saveAll(orders);
+  return { ok: true, orders };
+}
+
 /**
  * Creates a B2B merchant order priced according to the merchant's active
  * agreement and gated by electronic payment.
@@ -130,21 +175,13 @@ export async function createB2BOrder(
     };
   }
 
-  const distanceKm = await deps.distanceMatrix.getDistanceKm(
+  const feeAmount = await priceParcel(
+    deps,
+    agreement,
     input.pickupAddress,
     input.recipient.address,
-  );
-  const rawFee = agreement.baseFee + distanceKm * agreement.perKmRate;
-  const adjustedFee =
-    input.serviceType === "EXPRESS"
-      ? rawFee * agreement.expressMultiplier
-      : rawFee;
-  const zoneFee = await deps.zonePricing?.findFixedFee(
-    input.pickupAddress.area,
-    input.recipient.address.area,
     input.serviceType,
   );
-  const feeAmount = zoneFee ?? Math.round(adjustedFee * 100) / 100;
 
   const orderId = deps.ids.nextId("b2b");
   const charge = await deps.paymentGateway.charge({
@@ -168,6 +205,7 @@ export async function createB2BOrder(
     trackingNumber: deps.ids.nextTrackingNumber(),
     merchantId: input.merchantId,
     customer: input.customer,
+    sender: { name: agreement.merchantName, phone: input.pickupPhone?.trim() ?? "" },
     recipient: input.recipient,
     pickupAddress: input.pickupAddress,
     parcelBrief: input.parcelBrief.trim(),

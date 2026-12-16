@@ -39,11 +39,13 @@ import { isFinished, pageFinished } from "./order-paging.ts";
 import {
   balanceDue,
   courierOwed,
+  driverDue,
   MemoryLedger,
   merchantOwed,
   type LedgerRepository,
   type PartyType,
 } from "../finance/ledger.ts";
+import { periodRange, summarizeCouriers, type Period } from "../dispatch/performance.ts";
 import { paymentBlocksDispatch } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
@@ -252,6 +254,46 @@ const memoryCourierRequests = {
     return request.courierId;
   },
 };
+
+/** The in-memory counterpart: these orders name their courier instead of holding an id. */
+function memoryPerformanceData(from: Date, to: Date) {
+  const deliveries = b2cOrders.flatMap((o) => {
+    const courier = couriers.find((c) => c.name === o.assignedCourierName);
+    if (!courier) return [];
+    return o.timeline
+      .filter((e) => ["DELIVERED", "DELIVERY_FAILED"].includes(e.status))
+      .filter((e) => new Date(e.occurredAt) >= from && new Date(e.occurredAt) < to)
+      .map((e) => ({
+        orderId: o.orderId,
+        courierId: courier.courierId,
+        outcome: e.status as "DELIVERED" | "DELIVERY_FAILED",
+        earned: driverDue(
+          { feeAmount: o.quote?.feeAmount ?? 0 },
+          operationsState.driverCommissionPct / 100,
+        ),
+      }));
+  });
+  const profiles = couriers.map((c) => ({
+    ...c,
+    vehicleType: c.vehicleType as string,
+    shiftStart: "08:00",
+    shiftEnd: "16:00",
+    activeTaskCount: b2cOrders.filter(
+      (o) =>
+        o.assignedCourierName === c.name &&
+        ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"].includes(o.status),
+    ).length,
+  }));
+  return { couriers: profiles, deliveries, ratings };
+}
+
+adminRouter.get("/courier-performance", validate(adminSchemas.courierPerformance), async (req, res) => {
+  const { from, to } = periodRange(req.query.period as Period, String(req.query.date));
+  const data = courierRequests
+    ? await courierRequests.courierPerformanceData(from, to)
+    : memoryPerformanceData(from, to);
+  res.json({ ok: true, couriers: summarizeCouriers(data.couriers, data.deliveries, data.ratings) });
+});
 
 adminRouter.get("/courier-requests", validate(), async (_req, res) => {
   const requests = await (courierRequests ?? memoryCourierRequests).listCourierRequests();
@@ -1187,9 +1229,12 @@ adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paym
   } else {
     const order =
       b2cOrders.find((o) => o.orderId === orderId) ?? b2bOrders.find((o) => o.orderId === orderId);
-    if (order?.receipt?.status === "PENDING_REVIEW") {
-      order.receipt.status = decision;
-      if (decision === "REJECTED") order.status = "CANCELLED";
+    const batchId = (order as { batchId?: string | null } | undefined)?.batchId;
+    const covered = batchId ? b2bOrders.filter((o) => o.batchId === batchId) : order ? [order] : [];
+    for (const item of covered) {
+      if (item.receipt?.status !== "PENDING_REVIEW") continue;
+      item.receipt.status = decision;
+      if (decision === "REJECTED") item.status = "CANCELLED";
       decided = true;
     }
   }

@@ -2,23 +2,40 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Avatar, Box, Button, CircularProgress, Stack } from "@mui/material";
 import { compressAvatar } from "../../utils/imageAvatar.ts";
 
-/** The customer's own photo: compressed on the device, then uploaded (Story 24). */
-export function ProfileAvatar(props: {
-  signedIn: boolean;
-  fallback: string;
-  onError: (message: string) => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
+/** The stored photo address, shared by the profile card and the edit sheet. */
+export function useAvatar(signedIn: boolean) {
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
-    if (!props.signedIn) return;
+    if (!signedIn) return;
     void fetch("/api/auth/customer/avatar")
       .then((res) => res.json())
       .then((data) => data.ok && setUrl(data.url ?? ""))
       .catch(() => {});
-  }, [props.signedIn]);
+  }, [signedIn]);
+  return [url, setUrl] as const;
+}
+
+export function ProfileAvatar({ url, fallback, size = 52 }: { url: string; fallback: string; size?: number }) {
+  return (
+    <Avatar
+      src={url || undefined}
+      alt="صورتي"
+      sx={{ width: size, height: size, bgcolor: "#EEF3FB", color: "#1241B0", fontWeight: 800 }}
+    >
+      {fallback}
+    </Avatar>
+  );
+}
+
+/** Upload or remove, in the profile edit sheet: compressed on the device first (Story 24). */
+export function ProfilePhotoEditor(props: {
+  url: string;
+  fallback: string;
+  onChange: (url: string) => void;
+  onError: (message: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
 
   async function save(image: string) {
     const res = await fetch("/api/auth/customer/avatar", {
@@ -27,7 +44,7 @@ export function ProfileAvatar(props: {
       body: JSON.stringify({ image }),
     });
     const data = await res.json();
-    if (data.ok) setUrl(data.url ?? "");
+    if (data.ok) props.onChange(data.url ?? "");
     else props.onError(data.messageAr ?? "تعذر حفظ الصورة");
   }
 
@@ -48,32 +65,22 @@ export function ProfileAvatar(props: {
     if (file) void run(async () => save(await compressAvatar(file)));
   }
 
-  const linkSx = { color: "#FFFFFF", minWidth: "auto", p: 0, fontSize: "0.68rem", textDecoration: "underline" };
-
   return (
-    <Stack alignItems="center" spacing={0.25}>
+    <Stack alignItems="center" spacing={1} sx={{ mb: 2 }}>
       <Box sx={{ position: "relative" }}>
-        <Avatar
-          src={url || undefined}
-          alt="صورتي"
-          sx={{ width: 52, height: 52, bgcolor: "#FFFFFF", color: "#1241B0", fontWeight: 800 }}
-        >
-          {props.fallback}
-        </Avatar>
-        {busy && <CircularProgress size={52} sx={{ position: "absolute", inset: 0, color: "#FFD54A" }} />}
+        <ProfileAvatar url={props.url} fallback={props.fallback} size={84} />
+        {busy && <CircularProgress size={84} sx={{ position: "absolute", inset: 0 }} />}
       </Box>
-      {props.signedIn && (
-        <Stack direction="row" spacing={0.75}>
-          <Button size="small" disabled={busy} onClick={() => input.current?.click()} sx={linkSx}>
-            {url ? "تغيير" : "إضافة صورة"}
+      <Stack direction="row" spacing={1}>
+        <Button size="small" variant="outlined" disabled={busy} onClick={() => input.current?.click()}>
+          {props.url ? "تغيير الصورة" : "إضافة صورة"}
+        </Button>
+        {props.url && (
+          <Button size="small" color="error" disabled={busy} onClick={() => void run(() => save(""))}>
+            إزالة الصورة
           </Button>
-          {url && (
-            <Button size="small" disabled={busy} onClick={() => void run(() => save(""))} sx={linkSx}>
-              إزالة
-            </Button>
-          )}
-        </Stack>
-      )}
+        )}
+      </Stack>
       <input ref={input} type="file" accept="image/*" hidden onChange={onPick} />
     </Stack>
   );

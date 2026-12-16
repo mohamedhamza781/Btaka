@@ -13,6 +13,7 @@ import type {
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
+import { driverDue } from "../../modules/finance/ledger.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { prisma } from "./client.ts";
 
@@ -191,6 +192,59 @@ export class PrismaDispatchRepository
       data: { status },
     });
     return count ? ((await prisma.leaveRequest.findUnique({ where }))?.courierId ?? null) : null;
+  }
+
+  /** Raw figures for the couriers section (Story 29). */
+  async courierPerformanceData(from: Date, to: Date) {
+    const [couriers, active, events, config] = await Promise.all([
+      prisma.courier.findMany({ orderBy: { name: "asc" } }),
+      prisma.order.groupBy({
+        by: ["courierId"],
+        where: { status: { in: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"] } },
+        _count: { _all: true },
+      }),
+      prisma.orderTimelineEvent.findMany({
+        where: { status: { in: ["DELIVERED", "DELIVERY_FAILED"] }, occurredAt: { gte: from, lt: to } },
+        select: {
+          orderId: true,
+          status: true,
+          order: { select: { courierId: true, driverFee: true, feeAmount: true } },
+        },
+      }),
+      prisma.operationsConfig.findUnique({ where: { id: "singleton" } }),
+    ]);
+    const ratio = (config?.driverCommissionPct ?? 75) / 100;
+    const ratings = await prisma.orderRating.findMany({
+      where: { orderId: { in: events.map((e) => e.orderId) } },
+    });
+    return {
+      couriers: couriers.map((c) => ({
+        courierId: c.id,
+        name: c.name,
+        phone: c.phone,
+        zone: c.zone,
+        vehicleType: c.vehicleType as string,
+        isActive: c.isActive,
+        isAvailable: c.isAvailable,
+        shiftStart: c.shiftStart,
+        shiftEnd: c.shiftEnd,
+        activeTaskCount: active.find((a) => a.courierId === c.id)?._count._all ?? 0,
+      })),
+      deliveries: events.flatMap((e) =>
+        e.order.courierId
+          ? [{
+              orderId: e.orderId,
+              courierId: e.order.courierId,
+              outcome: e.status as "DELIVERED" | "DELIVERY_FAILED",
+              earned: driverDue(
+                { feeAmount: Number(e.order.feeAmount), driverFee: e.order.driverFee === null ? null : Number(e.order.driverFee) },
+                ratio,
+              ),
+            }]
+          : [],
+      ),
+      ratings,
+    };
   }
 
   async getDriverDashboard(courierId: string) {

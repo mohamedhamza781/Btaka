@@ -50,17 +50,16 @@ import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 import {
-  PaymentReceiptBadge,
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
-import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
-import { CourierRequestsPanel } from "../../components/CourierRequestsPanel.tsx";
-import { OrderRatingSummary, type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
+import { OrderBoard } from "../../components/OrderBoard.tsx";
+import { CouriersSection } from "../../components/CouriersSection.tsx";
+import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
@@ -273,9 +272,6 @@ export function AdminView() {
   const [adObjectPos, setAdObjectPos] = useState("center");
   const [adWebpData, setAdWebpData] = useState("");
   const [adSizeKb, setAdSizeKb] = useState<number>(0);
-  const [orderSearch, setOrderSearch] = useState("");
-  const [orderTypeFilter, setOrderTypeFilter] = useState<"ALL" | "B2C" | "B2B">("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
   const [staffEmail, setStaffEmail] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffRoleName, setStaffRoleName] = useState("موظف متابعة ورقابة");
@@ -303,7 +299,6 @@ export function AdminView() {
   const [zoneFixedFee, setZoneFixedFee] = useState(15);
   const [zoneExpressFee, setZoneExpressFee] = useState(22);
   const [selectedOrder, setSelectedOrder] = useState<AdminOverview["orders"][number] | null>(null);
-  const [selectedCourierByOrder, setSelectedCourierByOrder] = useState<Record<string, string>>({});
   const { showDialog, showConfirm, showToast } = useNotify();
   const [payoutTarget, setPayoutTarget] = useState<PayoutTarget | null>(null);
   const older = useOlderOrders(overview?.orders, overview?.olderOrdersCursor);
@@ -411,34 +406,6 @@ export function AdminView() {
     return { percent: 14, label: "1/7 طلب جديد", color: "warning" };
   }
 
-  const eta = useEtaPrompt();
-
-  async function handleAdminOpsDecision(orderId: string, decision: "APPROVED" | "REJECTED") {
-    const known = overview?.orders.find((o) => o.orderId === orderId)?.etaMinutes;
-    const etaMinutes = decision === "APPROVED" && !known ? await eta.ask() : undefined;
-    if (decision === "APPROVED" && !known && etaMinutes === null) return;
-    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/ops-decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, ...(etaMinutes ? { etaMinutes } : {}) }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      showDialog({
-        kind: decision === "APPROVED" ? "success" : "warning",
-        title: decision === "APPROVED" ? "تمت الموافقة على الطلب" : "تم رفض الطلب",
-        message: data.messageAr,
-      });
-      await loadOverview();
-    } else {
-      showDialog({
-        kind: "error",
-        title: "تعذر تنفيذ القرار",
-        message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
-      });
-    }
-  }
-
   async function toggleIntake() {
     if (!overview) return;
     const res = await fetch("/api/admin/intake", {
@@ -539,16 +506,6 @@ export function AdminView() {
     }
   }
 
-  const filteredOrders = older.orders.filter((ord) => {
-    const matchesSearch = ord.trackingNumber
-      .toLowerCase()
-      .includes(orderSearch.trim().toLowerCase());
-    const matchesType =
-      orderTypeFilter === "ALL" || (ord.orderType ?? "B2C") === orderTypeFilter;
-    const matchesStatus = statusFilter === "ALL" || ord.status === statusFilter;
-    return matchesSearch && matchesType && matchesStatus;
-  });
-
   const translateAuditActor = (actorId: string) => {
     if (actorId === "staff_ops") return "فريق العمليات / الإدارة";
     if (actorId === "admin") return "مدير النظام";
@@ -620,7 +577,7 @@ export function AdminView() {
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
-        { id: "couriers", label: "بلاغات المناديب", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "couriers", label: "المناديب", icon: <EntitiesIcon fontSize="small" /> },
         { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
@@ -688,254 +645,14 @@ export function AdminView() {
             />
           </KpiGrid>
 
-          {/* Manual Dispatch Table Card with Search & Status Filter */}
-          <Card sx={{ borderRadius: 3.5 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                justifyContent="space-between"
-                alignItems={{ xs: "stretch", sm: "center" }}
-                spacing={2}
-                sx={{ mb: 2.5 }}
-              >
-                <Box>
-                  <Typography variant="h6" fontWeight={700}>
-                    التعيين اليدوي للمندوبين (Manual Dispatch)
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    إسناد المندوبين للطلبات المؤكدة إلكترونياً
-                  </Typography>
-                </Box>
-
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
-                  <TextField
-                    size="small"
-                    placeholder="بحث برقم التتبع..."
-                    value={orderSearch}
-                    onChange={(e) => setOrderSearch(e.target.value)}
-                    InputProps={{
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon fontSize="small" color="action" />
-                        </InputAdornment>
-                      ),
-                      sx: { borderRadius: 999 },
-                    }}
-                  />
-                  <FormControl size="small" sx={{ minWidth: 150 }}>
-                    <InputLabel>نوع الطلب</InputLabel>
-                    <Select
-                      label="نوع الطلب"
-                      value={orderTypeFilter}
-                      onChange={(e) => setOrderTypeFilter(e.target.value as "ALL" | "B2C" | "B2B")}
-                    >
-                      <MenuItem value="ALL">الكل (عملاء + متاجر)</MenuItem>
-                      <MenuItem value="B2C">طلبات العملاء (B2C)</MenuItem>
-                      <MenuItem value="B2B">طلبات المتاجر (B2B)</MenuItem>
-                    </Select>
-                  </FormControl>
-                  <FormControl size="small" sx={{ minWidth: 180 }}>
-                    <InputLabel>تصفية الحالة</InputLabel>
-                    <Select
-                      label="تصفية الحالة"
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
-                    >
-                      <MenuItem value="ALL">جميع الحالات</MenuItem>
-                      <MenuItem value="AWAITING_COURIER_ASSIGNMENT">بانتظار تعيين المندوب</MenuItem>
-                      <MenuItem value="COURIER_ASSIGNED">تم تعيين المندوب</MenuItem>
-                      <MenuItem value="OUT_FOR_DELIVERY">قيد التوصيل</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Stack>
-              </Stack>
-
-              <TableContainer>
-                <Table sx={{ minWidth: 820 }}>
-                  <colgroup>
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "26%" }} />
-                    <col style={{ width: "23%" }} />
-                    <col style={{ width: "14%" }} />
-                    <col style={{ width: "24%" }} />
-                  </colgroup>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>رقم التتبع</TableCell>
-                      <TableCell>بيانات الطلب والمسار</TableCell>
-                      <TableCell>سير العملية (7 مراحل)</TableCell>
-                      <TableCell>المندوب المعين</TableCell>
-                      <TableCell align="left">الإجراءات والتفاصيل</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filteredOrders.map((ord) => {
-                      const prog = getAdminDeliveryProgress(ord);
-                      const opsState = ord.opsStatus ?? "PENDING";
-                      const selectedDrv = selectedCourierByOrder[ord.orderId] || overview.couriers[0]?.courierId || "";
-                      return (
-                        <TableRow key={ord.orderId} hover>
-                          <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
-                            {ord.trackingNumber}
-                          </TableCell>
-                          <TableCell>
-                            <Stack direction="row" alignItems="center" spacing={0.75}>
-                              <Chip
-                                label={ord.orderType === "B2B" ? "متجر" : "عميل"}
-                                size="small"
-                              />
-                              <Typography variant="body2" fontWeight={700} noWrap>
-                                {ord.merchantName || ord.senderName || "—"}
-                              </Typography>
-                            </Stack>
-                            {ord.parcelBrief && (
-                              <Typography variant="caption" color="text.secondary" display="block" noWrap sx={{ maxWidth: 230 }}>
-                                {ord.parcelBrief}
-                              </Typography>
-                            )}
-                            {(ord.senderAddress?.area || ord.recipient?.address?.area) && (
-                              <Typography variant="caption" color="text.secondary" display="block">
-                                {ord.senderAddress?.area || "—"} ← {ord.recipient?.address?.area || "—"}
-                              </Typography>
-                            )}
-                            {ord.quote && (
-                              <Typography variant="caption" color="primary" fontWeight={700} display="block">
-                                {ord.quote.feeAmount} ₪
-                              </Typography>
-                            )}
-                            <Box sx={{ mt: 0.5 }}>
-                              <PaymentReceiptBadge
-                                payment={ord.payment}
-                                onInspect={() => setSelectedOrder(ord)}
-                              />
-                            </Box>
-                          </TableCell>
-                          <TableCell>
-                            <Box sx={{ minWidth: 165 }}>
-                              <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.35 }}>
-                                <Typography variant="caption" fontWeight={700} color={`${prog.color}.main`}>
-                                  {prog.label}
-                                </Typography>
-                                <Typography variant="caption" color="text.secondary">
-                                  {prog.percent}%
-                                </Typography>
-                              </Stack>
-                              <LinearProgress
-                                variant="determinate"
-                                value={prog.percent}
-                                color={prog.color}
-                                sx={{ height: 6, borderRadius: 999 }}
-                              />
-                            </Box>
-                          </TableCell>
-                          <TableCell>
-                            {ord.assignedCourierName ?? (
-                              <Typography variant="body2" color="text.secondary">
-                                غير معين
-                              </Typography>
-                            )}
-                          </TableCell>
-                          <TableActionsCell align="left">
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              onClick={() => setSelectedOrder(ord)}
-                            >
-                              التفاصيل
-                            </Button>
-                            {opsState === "PENDING" && ord.status !== "CANCELLED" ? (
-                              <>
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  color="primary"
-                                  onClick={() => void handleAdminOpsDecision(ord.orderId, "APPROVED")}
-                                >
-                                  قبول
-                                </Button>
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  color="error"
-                                  onClick={() => void handleAdminOpsDecision(ord.orderId, "REJECTED")}
-                                >
-                                  رفض
-                                </Button>
-                              </>
-                            ) : opsState !== "REJECTED" && ord.status !== "DELIVERED" && ord.status !== "CANCELLED" ? (
-                              <>
-                                <FormControl size="small" sx={{ minWidth: 120 }}>
-                                  <Select
-                                    value={selectedDrv}
-                                    onChange={(e) =>
-                                      setSelectedCourierByOrder((prev) => ({
-                                        ...prev,
-                                        [ord.orderId]: e.target.value,
-                                      }))
-                                    }
-                                  >
-                                    {overview.couriers.map((c) => (
-                                      <MenuItem key={c.courierId} value={c.courierId}>
-                                        {c.name}
-                                      </MenuItem>
-                                    ))}
-                                  </Select>
-                                </FormControl>
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  color="primary"
-                                  disabled={!selectedDrv}
-                                  onClick={async () => {
-                                    const etaMinutes = ord.etaMinutes ? undefined : await eta.ask();
-                                    if (!ord.etaMinutes && etaMinutes === null) return;
-                                    const r = await fetch("/api/admin/dispatch", {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ orderId: ord.orderId, courierId: selectedDrv, ...(etaMinutes ? { etaMinutes } : {}) }),
-                                    });
-                                    const d = await r.json();
-                                    if (d.ok) {
-                                      showDialog({
-                                        kind: "success",
-                                        title: "تم تعيين المندوب بنجاح",
-                                        message: `تم إسناد الطلب ${ord.trackingNumber} وتوثيق العملية في سجل التدقيق.`,
-                                        referenceLabel: "مرجع التدقيق",
-                                        referenceValue: d.auditEntry.entryId,
-                                      });
-                                      await loadOverview();
-                                    } else {
-                                      showDialog({
-                                        kind: "error",
-                                        title: "تعذر تعيين المندوب",
-                                        message: d.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
-                                      });
-                                    }
-                                  }}
-                                >
-                                  تعيين
-                                </Button>
-                              </>
-                            ) : ord.status === "DELIVERED" ? (
-                              <OrderRatingSummary rating={ord.rating} />
-                            ) : null}
-                          </TableActionsCell>
-                        </TableRow>
-                      );
-                    })}
-                    {filteredOrders.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={5} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                          لا توجد طلبات مطابقة لمعايير البحث الحالية.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-              <LoadOlderButton {...older} />
-            </CardContent>
-          </Card>
+          <OrderBoard
+            orders={older.orders}
+            couriers={overview.couriers}
+            canAssign
+            onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
+            onChanged={() => loadOverview(true)}
+            footer={<LoadOlderButton {...older} />}
+          />
         </Stack>
       )}
 
@@ -2486,7 +2203,7 @@ export function AdminView() {
         </Grid2>
       )}
       {tab === "merchants" && <MerchantInbox />}
-      {tab === "couriers" && <CourierRequestsPanel />}
+      {tab === "couriers" && <CouriersSection balances={overview?.couriers} />}
 
       {overview && tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
@@ -2553,8 +2270,6 @@ export function AdminView() {
       )}
 
       {/* Full Customer Order Details & 7-Stage Workflow Dialog */}
-      {eta.dialog}
-
       <Dialog open={Boolean(selectedOrder)} onClose={() => setSelectedOrder(null)} fullWidth maxWidth="sm">
         <DialogTitle fontWeight={800}>
           تفاصيل الطلب ومسار التوصيل — {selectedOrder?.trackingNumber}

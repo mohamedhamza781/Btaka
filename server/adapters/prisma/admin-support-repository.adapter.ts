@@ -245,8 +245,21 @@ export class PrismaAdminSupportRepository
     note?: string;
   }): Promise<boolean> {
     return prisma.$transaction(async (tx: Tx) => {
+      // One transfer may cover several parcels: the decision applies to all of them.
+      const reviewed = await tx.order.findUnique({ where: { id: input.orderId } });
+      const orderIds = reviewed?.batchId
+        ? (await tx.order.findMany({ where: { batchId: reviewed.batchId }, select: { id: true } })).map((o) => o.id)
+        : [input.orderId];
+      const pending = reviewed?.batchId
+        ? (
+            await tx.paymentTransaction.findMany({
+              where: { orderId: { in: orderIds }, status: "PENDING_REVIEW" },
+              select: { orderId: true },
+            })
+          ).map((p) => p.orderId)
+        : orderIds;
       const { count } = await tx.paymentTransaction.updateMany({
-        where: { orderId: input.orderId, status: "PENDING_REVIEW" },
+        where: { orderId: { in: pending }, status: "PENDING_REVIEW" },
         data: {
           status: input.decision,
           reviewedAt: new Date(),
@@ -255,10 +268,11 @@ export class PrismaAdminSupportRepository
         },
       });
       if (count === 0) return false;
+      for (const orderId of pending) {
       if (input.decision === "REJECTED") {
         const message = input.note || "لم يتم تأكيد إشعار التحويل";
         await tx.order.updateMany({
-          where: { id: input.orderId, status: { in: ALLOWED_FROM.opsReject } },
+          where: { id: orderId, status: { in: ALLOWED_FROM.opsReject } },
           data: {
             status: "CANCELLED",
             opsStatus: "REJECTED",
@@ -267,10 +281,10 @@ export class PrismaAdminSupportRepository
           },
         });
       }
-      const order = await tx.order.findUnique({ where: { id: input.orderId } });
+      const order = await tx.order.findUnique({ where: { id: orderId } });
       await tx.orderTimelineEvent.create({
         data: {
-          orderId: input.orderId,
+          orderId,
           status: order?.status ?? "CANCELLED",
           note:
             input.decision === "CONFIRMED"
@@ -279,7 +293,8 @@ export class PrismaAdminSupportRepository
         },
       });
       // The order may have been cancelled while the transfer waited for review.
-      if (input.decision === "CONFIRMED") await openRefundIfDue(tx, input.orderId);
+      if (input.decision === "CONFIRMED") await openRefundIfDue(tx, orderId);
+      }
       return true;
     });
   }
@@ -937,6 +952,18 @@ export class PrismaAdminSupportRepository
         await prisma.orderRating.findMany({ where: { orderId: { in: rows.map((r) => r.id) } } })
       ).map((r) => [r.orderId, { stars: r.stars, courierStars: r.courierStars, comment: r.comment }]),
     );
+    const batchIds = [...new Set(rows.flatMap((r) => (r.batchId ? [r.batchId] : [])))];
+    const batches = new Map(
+      (batchIds.length
+        ? await prisma.order.groupBy({
+            by: ["batchId"],
+            where: { batchId: { in: batchIds } },
+            _count: { _all: true },
+            _sum: { feeAmount: true },
+          })
+        : []
+      ).map((g) => [g.batchId, { size: g._count._all, total: Number(g._sum.feeAmount ?? 0) }]),
+    );
     const orders = rows.map((row) => {
       const courierDue = driverDue(row, driverRatio);
       const platformNet = Math.round((row.feeAmount - courierDue) * 100) / 100;
@@ -981,6 +1008,7 @@ export class PrismaAdminSupportRepository
               method: row.payment.method,
               receiptUrl: null,
               hasReceipt: withImage.has(row.id),
+              batch: row.batchId ? batches.get(row.batchId) : undefined,
               status: row.payment.status,
               paidAt: row.payment.paidAt,
             }

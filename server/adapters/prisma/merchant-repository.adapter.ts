@@ -36,8 +36,13 @@ export class PrismaMerchantRepository
   }
 
   async save(order: B2BOrder): Promise<void> {
+    await this.saveAll([order]);
+  }
+
+  /** One transaction, so a batch is never half stored. */
+  async saveAll(orders: B2BOrder[]): Promise<void> {
     await prisma.$transaction(async (tx: Tx) => {
-      await tx.order.upsert({
+      for (const order of orders) await tx.order.upsert({
         where: { id: order.orderId },
         // Status is left alone: dispatch may have changed it since this order was read.
         update: {
@@ -50,8 +55,8 @@ export class PrismaMerchantRepository
           isB2B: true,
           merchantId: order.merchantId,
           isGuest: false,
-          senderName: order.customer.name,
-          senderPhone: order.customer.phone,
+          senderName: order.sender?.name ?? order.customer.name,
+          senderPhone: order.sender?.phone ?? order.customer.phone,
           senderAddress: order.pickupAddress as unknown as Prisma.InputJsonValue,
           recipientName: order.recipient.name,
           recipientPhone: order.recipient.phone,
@@ -66,6 +71,7 @@ export class PrismaMerchantRepository
           feePayer: order.feePayer,
           currency: order.currency,
           status: order.status,
+          batchId: order.batchId ?? null,
           ...(order.receipt
             ? {
                 payment: {
@@ -96,7 +102,8 @@ export class PrismaMerchantRepository
       orderId: row.id,
       trackingNumber: row.trackingNumber,
       merchantId: row.merchantId,
-      customer: { name: row.senderName, phone: row.senderPhone },
+      customer: { name: row.recipientName, phone: row.recipientPhone },
+      sender: { name: row.senderName, phone: row.senderPhone },
       recipient: {
         name: row.recipientName,
         phone: row.recipientPhone,
@@ -112,6 +119,7 @@ export class PrismaMerchantRepository
       feePayer: row.feePayer,
       currency: "ILS",
       status: row.status,
+      batchId: row.batchId,
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
         : null,
@@ -205,7 +213,8 @@ export class PrismaMerchantRepository
       orderId: row.id,
       trackingNumber: row.trackingNumber,
       merchantId: row.merchantId ?? merchantId,
-      customer: { name: row.senderName, phone: row.senderPhone },
+      customer: { name: row.recipientName, phone: row.recipientPhone },
+      sender: { name: row.senderName, phone: row.senderPhone },
       recipient: {
         name: row.recipientName,
         phone: row.recipientPhone,

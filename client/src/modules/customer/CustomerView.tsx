@@ -69,7 +69,7 @@ import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
 import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
-import { ProfileAvatar } from "./ProfileAvatar.tsx";
+import { ProfileAvatar, ProfilePhotoEditor, useAvatar } from "./ProfileAvatar.tsx";
 import { AddressChangeDialog } from "./AddressChangeDialog.tsx";
 import { RateOrder } from "./RateOrder.tsx";
 
@@ -256,7 +256,7 @@ export function CustomerView({
       timeline?: Array<{ status: string; note?: string; occurredAt: string }>;
       rating?: { stars: number } | null;
       sender?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
-      recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
+      recipient?: { name?: string; phone?: string; address?: { governorate?: string; area?: string; details?: string } };
       createdAt?: string;
     }>
   >([]);
@@ -279,6 +279,7 @@ export function CustomerView({
   }
 
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useAvatar(Boolean(customer));
   const [editName, setEditName] = useState(customer?.name || "");
   const [editArea, setEditArea] = useState(customer?.address?.area || "");
   const [editDetails, setEditDetails] = useState(customer?.address?.details || "");
@@ -1783,7 +1784,7 @@ export function CustomerView({
                           {own.rating ? (
                             <Alert severity="success">شكراً، وصلنا تقييمك لهذا الطلب.</Alert>
                           ) : (
-                            <RateOrder orderId={ordData.orderId} onRated={() => void refreshOrders()} />
+                            <RateOrder orderId={ordData.orderId} courierName={own.assignedCourierName} onRated={() => void refreshOrders()} />
                           )}
                         </Box>
                       );
@@ -2068,11 +2069,7 @@ export function CustomerView({
               <CardContent sx={{ p: 2.75 }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Stack direction="row" spacing={1.5} alignItems="center">
-                    <ProfileAvatar
-                      signedIn={Boolean(customer)}
-                      fallback={senderName.trim().slice(0, 2) || "ب"}
-                      onError={(message) => showDialog({ kind: "error", title: "تعذر حفظ الصورة", message })}
-                    />
+                    <ProfileAvatar url={avatarUrl} fallback={senderName.trim().slice(0, 2) || "ب"} />
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.85 }}>
                         ملفي الشخصي
@@ -2355,6 +2352,14 @@ export function CustomerView({
         <Typography variant="h6" fontWeight={800} gutterBottom>
           تعديل الملف الشخصي
         </Typography>
+        {customer && (
+          <ProfilePhotoEditor
+            url={avatarUrl}
+            fallback={senderName.trim().slice(0, 2) || "ب"}
+            onChange={setAvatarUrl}
+            onError={(message) => showDialog({ kind: "error", title: "تعذر حفظ الصورة", message })}
+          />
+        )}
         <Stack spacing={1.5} sx={{ mb: 2 }}>
           <TextField
             fullWidth
@@ -2688,10 +2693,28 @@ export function CustomerView({
         <DialogContent>
           {orderToRate && (
             <Stack spacing={1.5}>
-              <Typography variant="body2" color="text.secondary">
-                تم تسليم طردك {orderToRate.trackingNumber}
-              </Typography>
-              <RateOrder key={orderToRate.orderId} orderId={orderToRate.orderId} onRated={() => void refreshOrders()} />
+              {/* What was sent and to whom says more than a tracking number. */}
+              <Box>
+                <Typography variant="body1" fontWeight={700}>
+                  تم تسليم طردك: {orderToRate.parcelBrief}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {[
+                    orderToRate.recipient?.phone === customer?.phone
+                      ? "إليك"
+                      : orderToRate.recipient?.name && `إلى ${orderToRate.recipient.name}`,
+                    orderToRate.recipient?.address?.area,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Typography>
+              </Box>
+              <RateOrder
+                key={orderToRate.orderId}
+                orderId={orderToRate.orderId}
+                courierName={orderToRate.assignedCourierName}
+                onRated={() => void refreshOrders()}
+              />
             </Stack>
           )}
         </DialogContent>

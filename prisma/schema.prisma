@@ -215,11 +215,14 @@ model Order {
   refunds         RefundRequest[]
   complaints      Complaint[]
   createdAt       DateTime        @default(now())
+  /// Parcels a merchant paid for with one transfer (Story 30).
+  batchId         String?
 
   @@index([customerId, createdAt])
   @@index([merchantId, createdAt])
   @@index([courierId, createdAt])
   @@index([createdAt])
+  @@index([batchId])
 }
 
 model OrderTimelineEvent {

@@ -31,6 +31,8 @@ export interface B2BOrder {
   trackingNumber: string;
   merchantId: string;
   customer: { name: string; phone: string };
+  /** The store the courier collects from (Story 30). */
+  sender?: { name: string; phone: string };
   recipient: B2BParty;
   pickupAddress: Address;
   parcelBrief: string;
@@ -44,6 +46,8 @@ export interface B2BOrder {
   status: OrderStatus;
   assignedCourier: { name: string; phone: string } | null;
   receipt: PaymentReceipt | null;
+  /** Set when several parcels were paid with one transfer (Story 30). */
+  batchId?: string | null;
   etaMinutes?: number | null;
   etaSetAt?: Date | null;
   createdAt: Date;
@@ -75,4 +79,6 @@ export interface CreateB2BOrderInput {
   expectedReadyAt?: Date | null;
   paymentMethod: ElectronicPaymentMethod;
   receiptUrl?: string | null;
+  /** The number the courier calls at pickup. */
+  pickupPhone?: string;
 }

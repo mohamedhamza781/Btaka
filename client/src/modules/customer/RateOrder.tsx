@@ -2,7 +2,11 @@ import { useState } from "react";
 import { Alert, Button, Rating, Stack, TextField, Typography } from "@mui/material";
 
 /** Lets the customer rate the service and the courier of a delivered order (Story 28). */
-export function RateOrder({ orderId, onRated }: { orderId: string; onRated: () => void }) {
+export function RateOrder({ orderId, courierName, onRated }: {
+  orderId: string;
+  courierName?: string | null;
+  onRated: () => void;
+}) {
   const [stars, setStars] = useState<number | null>(null);
   const [courierStars, setCourierStars] = useState<number | null>(null);
   const [comment, setComment] = useState("");
@@ -32,7 +36,7 @@ export function RateOrder({ orderId, onRated }: { orderId: string; onRated: () =
     <Stack spacing={1} onClick={(e) => e.stopPropagation()}>
       {[
         ["تقييم الخدمة", stars, setStars] as const,
-        ["تقييم المندوب", courierStars, setCourierStars] as const,
+        [courierName ? `تقييم المندوب ${courierName}` : "تقييم المندوب", courierStars, setCourierStars] as const,
       ].map(([label, value, set]) => (
         <Stack key={label} direction="row" justifyContent="space-between" alignItems="center">
           <Typography variant="body2" fontWeight={700}>{label}</Typography>

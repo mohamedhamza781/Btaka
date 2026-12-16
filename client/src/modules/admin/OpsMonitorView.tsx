@@ -48,22 +48,21 @@ import {
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
-import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
+import { CurrencyText } from "../../components/TablePrimitives.tsx";
 import { AdBannerManager } from "../../components/AdBannerManager.tsx";
 import type { AdBannerItem } from "../../components/AdBannerCarousel.tsx";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import {
-  PaymentReceiptBadge,
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
-import { CourierRequestsPanel } from "../../components/CourierRequestsPanel.tsx";
-import { OrderRatingSummary, type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
+import { OrderBoard } from "../../components/OrderBoard.tsx";
+import { CouriersSection } from "../../components/CouriersSection.tsx";
+import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
-import { useEtaPrompt } from "../../components/EtaPrompt.tsx";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
@@ -267,16 +266,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [priceFromZone, setPriceFromZone] = useState("");
   const [, setPriceToZone] = useState("");
   const [loading, setLoading] = useState(true);
-  const [typeFilter, setTypeFilter] = useState<"ALL" | "B2C" | "B2B">("ALL");
-  const [selectedCourierByOrder, setSelectedCourierByOrder] = useState<Record<string, string>>({});
-  const [driverFeeByOrder, setDriverFeeByOrder] = useState<Record<string, string>>({});
   const [selectedMapDriver, setSelectedMapDriver] = useState<MonitorCourier | null>(null);
 
   const [timelineOrder, setTimelineOrder] = useState<MonitorOrder | null>(null);
   const [issueOrder, setIssueOrder] = useState<MonitorOrder | null>(null);
   const [issueDetails, setIssueDetails] = useState("");
-  const [rejectOrder, setRejectOrder] = useState<MonitorOrder | null>(null);
-  const [rejectNote, setRejectNote] = useState("");
   const [stageOrder, setStageOrder] = useState<MonitorOrder | null>(null);
   const [stage, setStage] = useState("");
   const [stageNote, setStageNote] = useState("");
@@ -372,98 +366,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     },
   );
 
-  const eta = useEtaPrompt();
-
-  async function handleAssign(orderId: string, isReassign = false) {
-    const courierId = selectedCourierByOrder[orderId] || couriers[0]?.courierId;
-    if (!courierId) {
-      showDialog({
-        kind: "warning",
-        title: "اختيار المندوب مطلوب",
-        message: "يرجى اختيار مندوب متاح أولاً قبل إسناد الطرد.",
-      });
-      return;
-    }
-    const rawFee = driverFeeByOrder[orderId];
-    const parsedFee = rawFee !== undefined && rawFee.trim() !== "" ? Number(rawFee) : undefined;
-    const known = orders.find((o) => o.orderId === orderId)?.etaMinutes;
-    const etaMinutes = known ? undefined : await eta.ask();
-    if (!known && etaMinutes === null) return;
-    const res = await fetch("/api/admin/dispatch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId,
-        courierId,
-        actorId: staff?.userId,
-        ...(etaMinutes ? { etaMinutes } : {}),
-        ...(parsedFee !== undefined && Number.isFinite(parsedFee) ? { driverFee: parsedFee } : {}),
-      }),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      showDialog({
-        kind: "error",
-        title: "تعذر إسناد الطرد",
-        message: data.messageAr ?? "ليست لديك صلاحية توكيل المناديب.",
-      });
-      return;
-    }
-    const targetOrder = orders.find((o) => o.orderId === orderId);
-    showDialog({
-      kind: "success",
-      title: isReassign ? "تمت إعادة إسناد الطرد" : "تم إسناد الطرد للسائق",
-      message: isReassign
-        ? "تمت إعادة إسناد الطرد لسائق بديل وتوثيق العملية في سجل العمليات."
-        : "تم إسناد الطرد للسائق وإرسال إشعار القبول إليه.",
-      referenceLabel: "رقم التتبع",
-      referenceValue: targetOrder?.trackingNumber,
-      primaryActionLabel: targetOrder ? "عرض تفاصيل الطلب" : undefined,
-      onPrimaryAction: targetOrder ? () => setTimelineOrder(targetOrder) : undefined,
-    });
-    await loadData();
-  }
-
-  async function handleOpsDecision(
-    orderId: string,
-    decision: "APPROVED" | "REJECTED",
-    note?: string,
-  ) {
-    const known = orders.find((o) => o.orderId === orderId)?.etaMinutes;
-    const etaMinutes = decision === "APPROVED" && !known ? await eta.ask() : undefined;
-    if (decision === "APPROVED" && !known && etaMinutes === null) return;
-    const res = await fetch(
-      `/api/admin/orders/${encodeURIComponent(orderId)}/ops-decision`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, note, ...(etaMinutes ? { etaMinutes } : {}) }),
-      },
-    );
-    const data = await res.json();
-    if (data.ok) {
-      setRejectOrder(null);
-      setRejectNote("");
-      const targetOrder = orders.find((o) => o.orderId === orderId);
-      showDialog({
-        kind: decision === "APPROVED" ? "success" : "warning",
-        title: decision === "APPROVED" ? "تمت الموافقة على الطلب" : "تم رفض الطلب",
-        message: data.messageAr,
-        referenceLabel: "رقم التتبع",
-        referenceValue: targetOrder?.trackingNumber,
-        primaryActionLabel: targetOrder ? "عرض تفاصيل الطلب" : undefined,
-        onPrimaryAction: targetOrder ? () => setTimelineOrder(targetOrder) : undefined,
-      });
-      await loadData();
-    } else {
-      showDialog({
-        kind: "error",
-        title: "تعذر تنفيذ القرار",
-        message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
-      });
-    }
-  }
-
   const [retryCourier, setRetryCourier] = useState<"SAME" | "RELEASE">("SAME");
 
   async function handleResolveIssue() {
@@ -543,10 +445,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
-  const filteredOrders = orders.filter((o) =>
-    typeFilter === "ALL" ? true : o.orderType === typeFilter,
-  );
-
   const awaitingCount = orders.filter(
     (o) => o.status === "CREATED" || o.status === "AWAITING_COURIER_ASSIGNMENT",
   ).length;
@@ -579,7 +477,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
-        { id: "couriers", label: "بلاغات المناديب", icon: <CourierIcon fontSize="small" /> },
+        { id: "couriers", label: "المناديب", icon: <CourierIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
@@ -735,282 +633,24 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
 
           <Grid2 container spacing={3}>
             <Grid2 size={{ xs: 12 }}>
-              <Card sx={{ borderRadius: 2 }}>
-                <CardContent sx={{ p: 3 }}>
-                  <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    justifyContent="space-between"
-                    alignItems={{ sm: "center" }}
-                    spacing={1.5}
-                    sx={{ mb: 2 }}
-                  >
-                    <Box>
-                      <Typography variant="h6" fontWeight={700}>
-                        إسناد وإعادة إسناد الطرود
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        إسناد الطرود الجديدة أو إعادة إسنادها عند التأخير والاعتذار، مع مراجعة السجل الزمني
-                      </Typography>
-                    </Box>
-                    <Stack direction="row" spacing={1}>
-                      {[
-                        { id: "ALL" as const, label: "الكل" },
-                        { id: "B2C" as const, label: "العملاء" },
-                        { id: "B2B" as const, label: "المتاجر" },
-                      ].map((f) => (
-                        <Chip
-                          key={f.id}
-                          label={f.label}
-                          size="small"
-                          onClick={() => setTypeFilter(f.id)}
-                          color={typeFilter === f.id ? "primary" : "default"}
-                          variant={typeFilter === f.id ? "filled" : "outlined"}
-                        />
-                      ))}
-                    </Stack>
-                  </Stack>
-
-                  {!canAssign && (
-                    <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
-                      ليس لديك صلاحية توكيل المناديب (`dispatch:assign`) — وضع العرض فقط.
-                    </Alert>
-                  )}
-
-                  <TableContainer>
-                    <Table sx={{ width: "100%", tableLayout: "auto" }}>
-                      <colgroup>
-                        <col style={{ width: "12%" }} />
-                        <col style={{ width: "21%" }} />
-                        <col style={{ width: "21%" }} />
-                        <col style={{ width: "13%" }} />
-                        <col style={{ width: "24%" }} />
-                        <col style={{ width: "9%" }} />
-                      </colgroup>
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>رقم التتبع</TableCell>
-                          <TableCell>النوع / المرسل</TableCell>
-                          <TableCell>مراجعة العمليات والسائق</TableCell>
-                          <TableCell>السائق الحالي</TableCell>
-                          <TableCell>الإجراء (موافقة / إسناد)</TableCell>
-                          <TableCell align="left">التفاصيل</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {filteredOrders.map((ord) => {
-                          const isReassign = Boolean(ord.assignedCourierName);
-                          const opsState = ord.opsStatus ?? "PENDING";
-                          const drvState = ord.courierAccept ?? "NONE";
-                          const sortedCouriers = [...couriers].sort((a, b) => {
-                            const aFree = a.isActive !== false && a.isAvailable && (a.activeTaskCount ?? 0) === 0 ? 0 : 1;
-                            const bFree = b.isActive !== false && b.isAvailable && (b.activeTaskCount ?? 0) === 0 ? 0 : 1;
-                            return aFree - bFree;
-                          });
-                          return (
-                            <TableRow key={ord.orderId} hover>
-                              <TableCell sx={{ fontWeight: 700 }}>{ord.trackingNumber}</TableCell>
-                              <TableCell>
-                                <Stack direction="row" alignItems="center" spacing={0.75}>
-                                  <Chip
-                                    label={ord.orderType === "B2B" ? "متجر" : "عميل"}
-                                    size="small"
-                                  />
-                                  <Typography variant="caption" fontWeight={600}>
-                                    {ord.merchantName || ord.senderName}
-                                  </Typography>
-                                </Stack>
-                                {ord.parcelBrief && (
-                                  <Typography variant="caption" color="text.secondary" display="block" noWrap sx={{ maxWidth: 210 }}>
-                                    {ord.parcelBrief}
-                                  </Typography>
-                                )}
-                                {(ord.senderAddress?.area || ord.recipient?.address?.area) && (
-                                  <Typography variant="caption" color="text.secondary" display="block">
-                                    {ord.senderAddress?.area || "—"} ← {ord.recipient?.address?.area || "—"}
-                                  </Typography>
-                                )}
-                                {ord.quote && (
-                                  <Typography variant="caption" color="primary" display="block" fontWeight={700}>
-                                    {ord.quote.feeAmount} ₪
-                                  </Typography>
-                                )}
-                                <Box sx={{ mt: 0.5 }}>
-                                  <PaymentReceiptBadge
-                                    payment={ord.payment}
-                                    onInspect={() => setTimelineOrder(ord)}
-                                  />
-                                </Box>
-                              </TableCell>
-                              <TableCell>
-                                {(() => {
-                                  const prog = getOpsDeliveryProgress(ord);
-                                  return (
-                                    <Stack spacing={0.5} alignItems="flex-start">
-                                      <Box sx={{ width: "100%" }}>
-                                        <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.25 }}>
-                                          <Typography variant="caption" fontWeight={700} color={`${prog.color}.main`}>
-                                            {prog.label}
-                                          </Typography>
-                                          <Typography variant="caption" color="text.secondary">
-                                            {prog.percent}%
-                                          </Typography>
-                                        </Stack>
-                                        <LinearProgress
-                                          variant="determinate"
-                                          value={prog.percent}
-                                          color={prog.color}
-                                          sx={{ height: 6, borderRadius: 999 }}
-                                        />
-                                      </Box>
-                                      {opsState === "PENDING" && (
-                                        <Chip label="بانتظار موافقة العمليات" size="small" color="warning" />
-                                      )}
-                                      {opsState === "APPROVED" && drvState === "NONE" && (
-                                        <Chip label="تمت الموافقة" size="small" color="primary" />
-                                      )}
-                                      {opsState === "REJECTED" && (
-                                        <Chip label="مرفوض من العمليات" size="small" color="error" />
-                                      )}
-                                      {drvState === "PENDING" && (
-                                        <Chip label="بانتظار قبول السائق" size="small" color="warning" />
-                                      )}
-                                      {drvState === "ACCEPTED" && (
-                                        <Chip label="قبل السائق" size="small" color="success" />
-                                      )}
-                                      {drvState === "REJECTED" && !ord.assignedCourierName && (
-                                        <Chip label="رفض السائق — اختر بديلاً" size="small" color="error" />
-                                      )}
-                                    </Stack>
-                                  );
-                                })()}
-                              </TableCell>
-                              <TableCell>
-                                {ord.assignedCourierName || (
-                                  <Typography variant="caption" color="text.secondary">
-                                    بانتظار الإسناد
-                                  </Typography>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {opsState === "PENDING" && ord.status !== "CANCELLED" ? (
-                                  <Stack direction="row" spacing={1}>
-                                    <Button
-                                      size="small"
-                                      variant="contained"
-                                      color="primary"
-                                      onClick={() => void handleOpsDecision(ord.orderId, "APPROVED")}
-                                    >
-                                      موافقة
-                                    </Button>
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      color="error"
-                                      onClick={() => {
-                                        setRejectOrder(ord);
-                                        setRejectNote("");
-                                      }}
-                                    >
-                                      رفض
-                                    </Button>
-                                  </Stack>
-                                ) : opsState !== "REJECTED" && ord.status !== "DELIVERED" && ord.status !== "CANCELLED" ? (
-                                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                                    <FormControl size="small" sx={{ minWidth: 115 }}>
-                                      <InputLabel>السائق المتاح</InputLabel>
-                                      <Select
-                                        label="السائق المتاح"
-                                        disabled={!canAssign}
-                                        value={
-                                          selectedCourierByOrder[ord.orderId] ??
-                                          sortedCouriers[0]?.courierId ??
-                                          ""
-                                        }
-                                        onChange={(e) =>
-                                          setSelectedCourierByOrder((prev) => ({
-                                            ...prev,
-                                            [ord.orderId]: e.target.value,
-                                          }))
-                                        }
-                                      >
-                                        {sortedCouriers.map((c) => {
-                                          const st = getDriverStatus(c);
-                                          return (
-                                            <MenuItem key={c.courierId} value={c.courierId}>
-                                              {c.name} ({c.zone} · {st.label})
-                                            </MenuItem>
-                                          );
-                                        })}
-                                      </Select>
-                                    </FormControl>
-                                    <TextField
-                                      size="small"
-                                      type="number"
-                                      label="الأجرة (₪)"
-                                      disabled={!canAssign}
-                                      placeholder={String(Math.round((ord.quote?.feeAmount ?? 20) * 0.75))}
-                                      value={driverFeeByOrder[ord.orderId] ?? ""}
-                                      onChange={(e) =>
-                                        setDriverFeeByOrder((prev) => ({
-                                          ...prev,
-                                          [ord.orderId]: e.target.value,
-                                        }))
-                                      }
-                                      sx={{ width: 92 }}
-                                    />
-                                    <Button
-                                      size="small"
-                                      variant={isReassign ? "outlined" : "contained"}
-                                      disabled={!canAssign}
-                                      onClick={() => void handleAssign(ord.orderId, isReassign)}
-                                    >
-                                      {isReassign ? "إعادة إسناد" : "توكيل"}
-                                    </Button>
-                                  </Stack>
-                                ) : ord.status === "DELIVERED" ? (
-                                  <OrderRatingSummary rating={ord.rating} />
-                                ) : (
-                                  "—"
-                                )}
-                              </TableCell>
-                              <TableActionsCell align="left">
-                                {canAssign && nextStages(ord.status).length > 0 && (
-                                  <Button
-                                    size="small"
-                                    variant="outlined"
-                                    onClick={() => {
-                                      setStageOrder(ord);
-                                      setStage("");
-                                      setStageNote("");
-                                    }}
-                                  >
-                                    المرحلة
-                                  </Button>
-                                )}
-                                <Button
-                                  size="small"
-                                  startIcon={<TimelineIcon />}
-                                  onClick={() => setTimelineOrder(ord)}
-                                >
-                                  عرض
-                                </Button>
-                              </TableActionsCell>
-                            </TableRow>
-                          );
-                        })}
-                        {filteredOrders.length === 0 && (
-                          <TableRow>
-                            <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                              لا توجد طلبات حالياً.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                  <LoadOlderButton {...older} />
-                </CardContent>
-              </Card>
+              {!canAssign && (
+                <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
+                  ليس لديك صلاحية توكيل المناديب — وضع العرض فقط.
+                </Alert>
+              )}
+              <OrderBoard
+                orders={orders}
+                couriers={couriers}
+                canAssign={canAssign}
+                onOpen={(id) => setTimelineOrder(orders.find((o) => o.orderId === id) ?? null)}
+                onChanged={() => loadData(true)}
+                onStage={(id) => {
+                  setStageOrder(orders.find((o) => o.orderId === id) ?? null);
+                  setStage("");
+                  setStageNote("");
+                }}
+                footer={<LoadOlderButton {...older} />}
+              />
             </Grid2>
 
             {/* Courier Status Guide */}
@@ -1484,7 +1124,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       )}
 
       {tab === "merchants" && <MerchantInbox />}
-      {tab === "couriers" && <CourierRequestsPanel />}
+      {tab === "couriers" && <CouriersSection balances={couriers} />}
 
       {tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
@@ -1685,8 +1325,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         </DialogActions>
       </Dialog>
 
-      {eta.dialog}
-
       {/* Manual stage update when the courier has no connection */}
       <Dialog open={Boolean(stageOrder)} onClose={() => setStageOrder(null)} fullWidth maxWidth="xs">
         <DialogTitle fontWeight={800}>تحديث مرحلة الطرد — {stageOrder?.trackingNumber}</DialogTitle>
@@ -1774,36 +1412,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         </DialogActions>
       </Dialog>
 
-      {/* Reject Order Dialog */}
-      <Dialog open={Boolean(rejectOrder)} onClose={() => setRejectOrder(null)} fullWidth maxWidth="xs">
-        <DialogTitle fontWeight={800}>رفض الطلب — {rejectOrder?.trackingNumber}</DialogTitle>
-        <DialogContent>
-          <TextField
-            fullWidth
-            multiline
-            rows={2}
-            label="سبب الرفض (يظهر للزبون)"
-            placeholder="مثال: المنطقة خارج نطاق التغطية حالياً"
-            value={rejectNote}
-            onChange={(e) => setRejectNote(e.target.value)}
-            sx={{ mt: 1 }}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setRejectOrder(null)}>إلغاء</Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={() => {
-              if (rejectOrder) {
-                void handleOpsDecision(rejectOrder.orderId, "REJECTED", rejectNote);
-              }
-            }}
-          >
-            تأكيد الرفض
-          </Button>
-        </DialogActions>
-      </Dialog>
     </DashboardShell>
   );
 }

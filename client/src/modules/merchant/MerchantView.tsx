@@ -39,6 +39,7 @@ import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
+import { TransferDetails } from "../../components/TransferDetails.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { orderStatusLabel } from "../../utils/labels.ts";
 import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
@@ -71,6 +72,16 @@ interface ChatMessage {
   hasAttachment?: boolean;
 }
 
+/** One more person in the same order (Story 30). */
+interface ExtraParcel {
+  key: string;
+  name: string;
+  phone: string;
+  area: string;
+  details: string;
+  brief: string;
+}
+
 export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null } = {}) {
   const merchantId = merchant?.userId || "merch_1";
   const [orders, setOrders] = useState<MerchantOrderItem[]>([]);
@@ -95,6 +106,10 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [intakeStatus, setIntakeStatus] = useState<{ accepting: boolean; pauseMessageAr?: string }>({
     accepting: true,
   });
+  const [extras, setExtras] = useState<ExtraParcel[]>([]);
+  const storePhoneKey = `batka_store_phone_${merchantId}`;
+  const [storePhone, setStorePhone] = useState(() => localStorage.getItem(storePhoneKey) ?? "");
+  const [total, setTotal] = useState<number | null>(null);
   const { showDialog, showToast } = useNotify();
   const [chatInput, setChatInput] = useState("");
   const [chatPhoto, setChatPhoto] = useState("");
@@ -164,30 +179,53 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
 
   const governorateOf = (area: string) => zones.find((z) => z.name === area)?.governorate ?? "GAZA";
 
+  const addressOf = (area: string, details: string) => ({
+    governorate: governorateOf(area),
+    city: "غزة",
+    area: area.trim(),
+    neighborhood: area.trim(),
+    details: details.trim(),
+  });
+  const person = (name: string, phone: string, area: string, details: string, brief: string) => ({
+    customer: { name, phone },
+    recipient: { name, phone, address: addressOf(area, details) },
+    parcelBrief: brief,
+  });
+  const setExtra = (key: string, patch: Partial<ExtraParcel>) =>
+    setExtras((list) => list.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+
+  // The amount to transfer, once every area is chosen.
+  const deliveryAreas = [deliveryArea, ...extras.map((x) => x.area)];
+  const quoteKey = [pickupArea, ...deliveryAreas].join("|");
+  useEffect(() => {
+    setTotal(null);
+    if (!pickupArea || deliveryAreas.some((a) => !a)) return;
+    let stale = false;
+    void fetch("/api/b2b/quote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pickupAddress: addressOf(pickupArea, "-"),
+        serviceType: "STANDARD",
+        deliveries: deliveryAreas.map((a) => addressOf(a, "-")),
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!stale && data.ok) setTotal(data.total);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [quoteKey, zones]);
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    const body = {
-        merchantId,
-        customer: { name: customerName, phone: customerPhone },
-        recipient: {
-          name: customerName,
-          phone: customerPhone,
-          address: {
-            governorate: governorateOf(deliveryArea),
-            city: "غزة",
-            area: deliveryArea.trim() || "تل الهوا",
-            neighborhood: deliveryArea.trim() || "تل الهوا",
-            details: deliveryDetails.trim() || "تفاصيل عنوان التسليم",
-          },
-        },
-        pickupAddress: {
-          governorate: governorateOf(pickupArea),
-          city: "غزة",
-          area: pickupArea.trim() || "الرمال",
-          neighborhood: pickupArea.trim() || "الرمال",
-          details: pickupDetails.trim() || "نقطة الاستلام من المتجر",
-        },
-        parcelBrief,
+    const first = person(customerName, customerPhone, deliveryArea, deliveryDetails, parcelBrief);
+    const shared = {
+        pickupAddress: addressOf(pickupArea, pickupDetails),
+        
         serviceType: "STANDARD",
         readinessStatus,
         expectedReadyAt:
@@ -196,16 +234,23 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             : null,
         paymentMethod,
         receiptUrl: receiptPreviewUrl || null,
+        pickupPhone: storePhone.trim(),
       };
+    localStorage.setItem(storePhoneKey, storePhone.trim());
+    const url = extras.length ? "/api/b2b/orders/batch" : "/api/b2b/orders";
+    const body = extras.length
+      ? { ...shared, parcels: [first, ...extras.map((x) => person(x.name, x.phone, x.area, x.details, x.brief))] }
+      : { ...shared, ...first, merchantId };
+    const summary = `${pickupArea} ← ${deliveryAreas.join("، ")} — ${extras.length ? `${extras.length + 1} طرود` : parcelBrief || "طرد"}`;
     const requestId = (requestIdRef.current ??= crypto.randomUUID());
-    const result = await sendOrder({ url: "/api/b2b/orders", body, requestId });
+    const result = await sendOrder({ url, body, requestId });
     if (result.state === "retry") {
       const stored = outbox.enqueue({
         requestId,
         kind: "b2b",
-        url: "/api/b2b/orders",
+        url,
         body,
-        summary: `${pickupArea} ← ${deliveryArea} — ${parcelBrief || "طرد"}`,
+        summary,
         queuedAt: new Date().toISOString(),
       });
       if (!stored) {
@@ -215,6 +260,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       requestIdRef.current = null;
       setReceiptFileName("");
       setReceiptPreviewUrl("");
+      setExtras([]);
       setTab("orders");
       showDialog({
         kind: "warning",
@@ -227,6 +273,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       ok: boolean;
       messageAr?: string;
       order: { trackingNumber: string };
+      orders?: Array<{ trackingNumber: string }>;
     };
     if (!data.ok) {
       showDialog({
@@ -239,6 +286,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     requestIdRef.current = null;
     setReceiptFileName("");
     setReceiptPreviewUrl("");
+    setExtras([]);
     setTab("orders");
     await loadOrders();
     showDialog({
@@ -246,7 +294,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       title: "تم إنشاء طلب المتجر بنجاح",
       message: "تم تسجيل الطلب وإرساله للمتابعة والتوصيل.",
       referenceLabel: "رقم التتبع",
-      referenceValue: data.order.trackingNumber,
+      referenceValue: (data.orders ?? [data.order]).map((o) => o.trackingNumber).join("، "),
       primaryActionLabel: "عرض قائمة الطلبات",
       onPrimaryAction: () => setTab("orders"),
     });
@@ -435,12 +483,84 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField
                     fullWidth
+                    label="هاتف المتجر"
+                    helperText="يتصل عليه المندوب عند الاستلام"
+                    type="tel"
+                    value={storePhone}
+                    onChange={(e) => setStorePhone(e.target.value)}
+                    required
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
                     label="تفاصيل نقطة التسليم للزبون"
                     value={deliveryDetails}
                     onChange={(e) => setDeliveryDetails(e.target.value)}
                     required
                   />
                 </Grid2>
+                {extras.map((x, index) => (
+                  <Grid2 key={x.key} size={{ xs: 12 }}>
+                    <Box sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}>
+                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
+                        <Typography fontWeight={800}>الطرد رقم {index + 2}</Typography>
+                        <Button size="small" color="error" onClick={() => setExtras((l) => l.filter((o) => o.key !== x.key))}>
+                          حذف
+                        </Button>
+                      </Box>
+                      <Grid2 container spacing={2}>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
+                          <TextField fullWidth required label="اسم الزبون" value={x.name}
+                            onChange={(e) => setExtra(x.key, { name: e.target.value })} />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
+                          <TextField fullWidth required label="هاتف الزبون" value={x.phone}
+                            onChange={(e) => setExtra(x.key, { phone: e.target.value })} />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
+                          <TextField select fullWidth required label="منطقة التسليم" value={x.area}
+                            onChange={(e) => setExtra(x.key, { area: e.target.value })}>
+                            {zones.map((z) => (
+                              <MenuItem key={z.name} value={z.name}>{z.name}</MenuItem>
+                            ))}
+                          </TextField>
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
+                          <TextField fullWidth required label="تفاصيل عنوان التسليم" value={x.details}
+                            onChange={(e) => setExtra(x.key, { details: e.target.value })} />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12 }}>
+                          <TextField fullWidth required label="وصف الطرد" value={x.brief}
+                            onChange={(e) => setExtra(x.key, { brief: e.target.value })} />
+                        </Grid2>
+                      </Grid2>
+                    </Box>
+                  </Grid2>
+                ))}
+                <Grid2 size={{ xs: 12 }}>
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    disabled={extras.length >= 19}
+                    onClick={() =>
+                      setExtras((l) => [
+                        ...l,
+                        { key: crypto.randomUUID(), name: "", phone: "", area: "", details: "", brief: "" },
+                      ])
+                    }
+                  >
+                    + إضافة طرد لشخص آخر
+                  </Button>
+                </Grid2>
+                {total !== null && (
+                  <Grid2 size={{ xs: 12 }}>
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      المبلغ المطلوب تحويله: <strong>{total} ₪</strong>
+                      {extras.length > 0 && ` عن ${extras.length + 1} طرود — بتحويل واحد وإشعار واحد`}
+                    </Alert>
+                  </Grid2>
+                )}
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <FormControl fullWidth>
                     <InputLabel>حالة الجاهزية</InputLabel>
@@ -470,6 +590,9 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <MenuItem value="E_WALLET">محفظة إلكترونية</MenuItem>
                     </Select>
                   </FormControl>
+                </Grid2>
+                <Grid2 size={{ xs: 12 }}>
+                  <TransferDetails method={paymentMethod} />
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <Box
@@ -689,15 +812,19 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 </Box>
               ))}
             </Stack>
-            <Box component="form" onSubmit={handleSendChat} sx={{ display: "flex", gap: 1.5 }}>
+            {/* The box has its own line so the two buttons are never squeezed. */}
+            <Box component="form" onSubmit={handleSendChat} sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
               <TextField
                 fullWidth
+                multiline
+                maxRows={4}
                 size="small"
                 placeholder="اكتب رسالة للإدارة..."
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
               />
-              <Button component="label" variant="outlined" color={chatPhoto ? "success" : "primary"}>
+              <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5 }}>
+              <Button component="label" variant="outlined" color={chatPhoto ? "success" : "primary"} sx={{ flex: 1, py: 1 }}>
                 {chatPhoto ? "تم إرفاق فاتورة" : "إرفاق فاتورة"}
                 <input
                   type="file"
@@ -709,9 +836,10 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                   }}
                 />
               </Button>
-              <Button type="submit" variant="contained">
+              <Button type="submit" variant="contained" sx={{ flex: 1, py: 1 }}>
                 إرسال
               </Button>
+              </Box>
             </Box>
           </CardContent>
         </Card>

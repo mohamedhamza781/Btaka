@@ -3,8 +3,10 @@ import { catchAsyncErrors } from "../../shared/http-errors.ts";
 import { validate } from "../../shared/validation.ts";
 import { b2bSchemas } from "../../shared/schemas.ts";
 import {
+  createB2BBatch,
   createB2BOrder,
   markOrderReadyForPickup,
+  priceParcel,
 } from "../merchants/merchant-orders.ts";
 import {
   b2bOrders,
@@ -56,6 +58,123 @@ b2bRouter.get("/orders", validate(b2bSchemas.list), async (req, res) => {
     return;
   }
   res.json({ ok: true, orders: b2bOrders.map(withoutReceiptImage), chats: merchantChats.filter((c) => c.merchantId === merchantId).map(plain) });
+});
+
+/** Ports for creating merchant orders, with stored settings when a database exists. */
+async function orderDeps() {
+  const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
+  return {
+    ...sharedPorts,
+    zonePricing: prismaConfigRepo
+      ? {
+          findFixedFee: (from: string, to: string, serviceType: Parameters<typeof prismaConfigRepo.findFixedZoneFee>[2]) =>
+            prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
+        }
+      : sharedPorts.zonePricing,
+    operations: cfg
+      ? {
+          async isAcceptingOrders() {
+            return evaluateIntakeState(cfg);
+          },
+        }
+      : sharedPorts.operations,
+    agreements: {
+      async findActiveByMerchantId(id: string) {
+        if (prismaMerchant) {
+          return prismaMerchant.findActiveByMerchantId(id);
+        }
+        return id === merchantAgreement.merchantId ? merchantAgreement : null;
+      },
+    },
+    orders: b2bOrderRepo,
+    adminNotify: { async notifyOrderReadyForPickup() { } },
+  };
+}
+
+// What to transfer, shown before the merchant uploads the receipt (Story 30).
+b2bRouter.post("/quote", validate(b2bSchemas.quote), async (req, res) => {
+  const deps = await orderDeps();
+  const agreement = await deps.agreements.findActiveByMerchantId(String(res.locals.userId));
+  if (!agreement) {
+    res.status(400).json({ ok: false, messageAr: "حساب المتجر غير موجود أو غير مفعّل" });
+    return;
+  }
+  const fees: number[] = [];
+  for (const delivery of req.body.deliveries) {
+    fees.push(await priceParcel(deps, agreement, req.body.pickupAddress, delivery, req.body.serviceType));
+  }
+  res.json({ ok: true, fees, total: Math.round(fees.reduce((a, b) => a + b, 0) * 100) / 100 });
+});
+
+b2bRouter.post("/orders/batch", validate(b2bSchemas.createBatch), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  if (!isUploadedReceipt(req.body.receiptUrl)) {
+    res.status(400).json(RECEIPT_REQUIRED);
+    return;
+  }
+  if (prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), req.body.paymentMethod)) {
+    res.status(503).json(PAYMENT_NOT_CONFIGURED);
+    return;
+  }
+  const claimKey = req.body.requestId ? `b2b:${merchantId}:${req.body.requestId}` : null;
+  if (claimKey) {
+    const claim = await orderRequests.claim(claimKey);
+    if (claim.state === "pending") {
+      res.status(409).json({ ok: false, error: "RequestInProgress", messageAr: "طلبك قيد المعالجة، لحظات..." });
+      return;
+    }
+    if (claim.state === "done") {
+      const prior = await b2bOrderRepo.findById(claim.orderId);
+      if (prior) {
+        res.json({ ok: true, duplicate: true, order: withoutReceiptImage(prior), orders: [withoutReceiptImage(prior)] });
+        return;
+      }
+      await orderRequests.release(claimKey);
+      await orderRequests.claim(claimKey);
+    }
+  }
+  try {
+    const { parcels, ...shared } = req.body;
+    const result = await createB2BBatch(
+      {
+        ...(await orderDeps()),
+        async saveAll(orders) {
+          if (prismaMerchant) await prismaMerchant.saveAll(orders);
+          else b2bOrders.push(...orders);
+        },
+      },
+      {
+        ...shared,
+        merchantId,
+        // One stored image, referenced by every parcel of the batch.
+        receiptUrl: prismaMerchant ? await storeImage(shared.receiptUrl, "receipts") : shared.receiptUrl,
+        expectedReadyAt: shared.expectedReadyAt ? new Date(shared.expectedReadyAt) : null,
+      },
+      parcels,
+    );
+    if (!result.ok) {
+      if (claimKey) await orderRequests.release(claimKey);
+      res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
+      return;
+    }
+    const [first] = result.orders;
+    if (claimKey) await orderRequests.finish(claimKey, first.orderId);
+    for (const channel of ["ops", "admin"] as const) {
+      publishNotification({
+        channel,
+        eventType: "NEW_B2B_ORDER",
+        titleAr: "طلبات جديدة من متجر",
+        bodyAr: `وصلت ${result.orders.length} طرود بإشعار دفع واحد بانتظار المراجعة.`,
+        orderId: first.orderId,
+        trackingNumber: first.trackingNumber,
+      });
+    }
+    const orders = result.orders.map(withoutReceiptImage);
+    res.status(201).json({ ok: true, order: orders[0], orders });
+  } catch (error) {
+    if (claimKey) await orderRequests.release(claimKey);
+    throw error;
+  }
 });
 
 b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {

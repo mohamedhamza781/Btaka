@@ -117,6 +117,30 @@ export const b2bSchemas = {
       paymentMethod,
       receiptUrl,
       requestId: id.optional(),
+      pickupPhone: phone.optional(),
+    }),
+  },
+  createBatch: {
+    body: z.strictObject({
+      pickupAddress: address,
+      serviceType,
+      readinessStatus: z.enum(["READY_FOR_PICKUP", "NEEDS_PREPARATION"]),
+      expectedReadyAt: dateTime.nullish(),
+      paymentMethod,
+      receiptUrl,
+      requestId: id.optional(),
+      pickupPhone: phone.optional(),
+      parcels: z
+        .array(z.strictObject({ customer: contact, recipient: party, parcelBrief: text(1000) }))
+        .min(2)
+        .max(20),
+    }),
+  },
+  quote: {
+    body: z.strictObject({
+      pickupAddress: address,
+      serviceType,
+      deliveries: z.array(address).min(1).max(20),
     }),
   },
   ready: { params: idParams("orderId"), body: z.strictObject({ merchantId: legacyId }) },
@@ -358,6 +382,12 @@ export const adminSchemas = {
   courierRequestDecision: {
     params: idParams("requestId"),
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]) }),
+  },
+  courierPerformance: {
+    query: z.strictObject({
+      period: z.enum(["day", "month", "year"]),
+      date: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/),
+    }),
   },
   orderStage: {
     params: idParams("orderId"),

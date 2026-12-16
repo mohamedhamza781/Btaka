@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -22,6 +23,8 @@ export interface OrderPaymentInfo {
   /** Lists omit the image; this says one exists to load. */
   hasReceipt?: boolean;
   paidAt?: string;
+  /** Set when one transfer covers several parcels. */
+  batch?: { size: number; total: number };
   status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED";
 }
 
@@ -161,6 +164,11 @@ export function PaymentReceiptSection({
             <Chip size="small" label="غير مدفوع إلكترونياً" />
           )}
         </Stack>
+        {payment?.batch && (
+          <Alert severity="info" sx={{ mb: 1 }}>
+            هذا الإشعار يغطي {payment.batch.size} طرود بمجموع {payment.batch.total} ₪، وقرارك يُطبّق عليها كلها.
+          </Alert>
+        )}
 
         {!payment ? (
           <Typography variant="body2" color="text.secondary">

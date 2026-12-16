@@ -1,0 +1,345 @@
+import { useState, type ReactNode } from "react";
+import {
+  Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  List, ListItemButton, ListItemText, Stack, Step, StepLabel, Stepper, Tab, Tabs, TextField, Typography,
+} from "@mui/material";
+import { PaymentReceiptBadge, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
+import { OrderRatingSummary, type OrderRatingView } from "./OrderRatingSummary.tsx";
+import { useEtaPrompt } from "./EtaPrompt.tsx";
+import { useNotify } from "./NotificationProvider.tsx";
+
+export interface BoardOrder {
+  orderId: string;
+  trackingNumber: string;
+  orderType?: string;
+  merchantName?: string | null;
+  senderName?: string;
+  senderAddress?: { area?: string } | null;
+  recipient?: { name?: string; phone?: string; address?: { area?: string } | null } | null;
+  parcelBrief?: string;
+  quote?: { feeAmount: number } | null;
+  payment?: OrderPaymentInfo | null;
+  status: string;
+  opsStatus?: string;
+  courierAccept?: string;
+  courierId?: string | null;
+  assignedCourierName?: string | null;
+  failureReason?: string | null;
+  etaMinutes?: number | null;
+  rating?: OrderRatingView | null;
+}
+
+export interface BoardCourier {
+  courierId: string;
+  name: string;
+  zone: string;
+  isActive?: boolean;
+  isAvailable?: boolean;
+  activeTaskCount?: number;
+}
+
+type Stage = "approve" | "assign" | "accept" | "delivering" | "done" | "closed";
+
+const STAGES: Array<{ id: Stage; label: string }> = [
+  { id: "approve", label: "بانتظار الموافقة" },
+  { id: "assign", label: "بانتظار مندوب" },
+  { id: "accept", label: "بانتظار قبول المندوب" },
+  { id: "delivering", label: "قيد التوصيل" },
+  { id: "done", label: "تم التسليم" },
+  { id: "closed", label: "ملغاة ومتعذرة" },
+];
+const STEPS = ["الموافقة", "تعيين مندوب", "قبول المندوب", "التوصيل", "التسليم"];
+const STEP_OF: Record<Stage, number> = { approve: 0, assign: 1, accept: 2, delivering: 3, done: 5, closed: 0 };
+
+/** The single next thing an order is waiting for. */
+function stageOf(order: BoardOrder): Stage {
+  if (["CANCELLED", "DELIVERY_FAILED", "RETURNED_TO_SENDER"].includes(order.status)) return "closed";
+  if (order.opsStatus === "REJECTED") return "closed";
+  if (order.status === "DELIVERED") return "done";
+  if ((order.opsStatus ?? "PENDING") === "PENDING") return "approve";
+  if (["PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"].includes(order.status)) return "delivering";
+  if (order.status === "COURIER_ASSIGNED") return order.courierAccept === "ACCEPTED" ? "delivering" : "accept";
+  return "assign";
+}
+
+async function post(url: string, body: unknown) {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return (await res.json()) as { ok: boolean; messageAr?: string };
+  } catch {
+    return { ok: false, messageAr: "تعذر الاتصال بالخادم" };
+  }
+}
+
+/** Staff work queue: customer and merchant orders apart, one clear next step each (Story 31). */
+export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer }: {
+  orders: BoardOrder[];
+  couriers: BoardCourier[];
+  canAssign: boolean;
+  onOpen: (orderId: string) => void;
+  onChanged: () => unknown;
+  /** Records a delivery stage by hand; only where that is offered. */
+  onStage?: (orderId: string) => void;
+  footer?: ReactNode;
+}) {
+  const [type, setType] = useState<"B2C" | "B2B">("B2C");
+  const [picked, setPicked] = useState<Stage | null>(null);
+  const [search, setSearch] = useState("");
+  const [assigning, setAssigning] = useState<BoardOrder | null>(null);
+  const [courierId, setCourierId] = useState("");
+  const [fee, setFee] = useState("");
+  const [rejecting, setRejecting] = useState<BoardOrder | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const eta = useEtaPrompt();
+  const { showDialog, showToast } = useNotify();
+
+  const ofType = orders.filter((o) => (o.orderType === "B2B") === (type === "B2B"));
+  const count = (stage: Stage) => ofType.filter((o) => stageOf(o) === stage).length;
+  // Until a stage is chosen, open the first one that has work.
+  const stage = picked ?? STAGES.find((s) => count(s.id) > 0)?.id ?? "approve";
+  const term = search.trim().toLowerCase();
+  const shown = term
+    ? ofType.filter((o) => o.trackingNumber.toLowerCase().includes(term))
+    : ofType.filter((o) => stageOf(o) === stage);
+  const waiting = (b2b: boolean) =>
+    orders.filter((o) => (o.orderType === "B2B") === b2b && ["approve", "assign"].includes(stageOf(o))).length;
+
+  /** The delivery time is asked once per order; null means staff gave up. */
+  async function etaFor(order: BoardOrder) {
+    if (order.etaMinutes) return {};
+    const minutes = await eta.ask();
+    return minutes === null ? null : { etaMinutes: minutes };
+  }
+
+  async function send(url: string, body: unknown, done: string) {
+    setBusy(true);
+    const data = await post(url, body);
+    setBusy(false);
+    if (data.ok) showToast(done, "success");
+    else showDialog({ kind: "error", title: "تعذر تنفيذ الإجراء", message: data.messageAr ?? "حاول مرة أخرى" });
+    await onChanged();
+    return data.ok;
+  }
+
+  const decisionUrl = (id: string) => `/api/admin/orders/${encodeURIComponent(id)}/ops-decision`;
+
+  async function approve(order: BoardOrder) {
+    const time = await etaFor(order);
+    if (time) await send(decisionUrl(order.orderId), { decision: "APPROVED", ...time }, "تمت الموافقة على الطلب");
+  }
+
+  async function reject() {
+    if (!rejecting) return;
+    const body = { decision: "REJECTED", note: reason.trim() || undefined };
+    if (await send(decisionUrl(rejecting.orderId), body, "تم رفض الطلب")) setRejecting(null);
+  }
+
+  async function assign() {
+    if (!assigning || !courierId) return;
+    const order = assigning;
+    setAssigning(null); // the time question opens on its own
+    const time = await etaFor(order);
+    if (!time) return;
+    const amount = fee.trim() === "" ? undefined : Number(fee);
+    await send(
+      "/api/admin/dispatch",
+      { orderId: order.orderId, courierId, ...time, ...(Number.isFinite(amount) ? { driverFee: amount } : {}) },
+      "تم تعيين المندوب وإشعاره",
+    );
+  }
+
+  function openAssign(order: BoardOrder) {
+    setAssigning(order);
+    setCourierId("");
+    setFee("");
+  }
+
+  const free = (c: BoardCourier) => c.isAvailable !== false && !c.activeTaskCount;
+  const choices = couriers
+    .filter((c) => c.isActive !== false)
+    .sort((a, b) => Number(free(b)) - Number(free(a)) || (a.activeTaskCount ?? 0) - (b.activeTaskCount ?? 0));
+
+  function actions(order: BoardOrder) {
+    const current = stageOf(order);
+    const unpaid = order.payment?.status === "PENDING_REVIEW";
+    return (
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+        {canAssign && current === "approve" && (
+          <>
+            {unpaid ? (
+              <Button variant="contained" color="warning" onClick={() => onOpen(order.orderId)}>
+                راجع إشعار الدفع أولاً
+              </Button>
+            ) : (
+              <Button variant="contained" disabled={busy} onClick={() => void approve(order)}>
+                موافقة على الطلب
+              </Button>
+            )}
+            <Button color="error" onClick={() => { setRejecting(order); setReason(""); }}>
+              رفض
+            </Button>
+          </>
+        )}
+        {canAssign && current === "assign" && (
+          <Button variant="contained" disabled={busy} onClick={() => openAssign(order)}>
+            تعيين مندوب
+          </Button>
+        )}
+        {canAssign && current === "accept" && (
+          <Button variant="outlined" disabled={busy} onClick={() => openAssign(order)}>
+            تغيير المندوب
+          </Button>
+        )}
+        {canAssign && onStage && ["accept", "delivering"].includes(current) && (
+          <Button variant="outlined" onClick={() => onStage(order.orderId)}>
+            تحديث المرحلة
+          </Button>
+        )}
+        <Button onClick={() => onOpen(order.orderId)}>التفاصيل</Button>
+      </Stack>
+    );
+  }
+
+  return (
+    <Card sx={{ borderRadius: 2 }}>
+      <CardContent sx={{ p: { xs: 1.5, md: 2.5 } }}>
+        <Tabs
+          value={type}
+          onChange={(_, value: "B2C" | "B2B") => { setType(value); setPicked(null); }}
+          variant="fullWidth"
+          sx={{ mb: 2, borderBottom: "1px solid #E2E8F0" }}
+        >
+          <Tab value="B2C" sx={{ fontWeight: 800 }} label={`طلبات الزبائن${waiting(false) ? ` (${waiting(false)} تنتظرك)` : ""}`} />
+          <Tab value="B2B" sx={{ fontWeight: 800 }} label={`طلبات المتاجر${waiting(true) ? ` (${waiting(true)} تنتظرك)` : ""}`} />
+        </Tabs>
+
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} justifyContent="space-between" sx={{ mb: 2 }}>
+          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+            {STAGES.map((s) => (
+              <Chip
+                key={s.id}
+                label={`${s.label} · ${count(s.id)}`}
+                color={!term && stage === s.id ? "primary" : "default"}
+                variant={!term && stage === s.id ? "filled" : "outlined"}
+                onClick={() => { setPicked(s.id); setSearch(""); }}
+                sx={{ fontWeight: 700 }}
+              />
+            ))}
+          </Stack>
+          <TextField size="small" placeholder="بحث برقم التتبع..." value={search}
+            onChange={(e) => setSearch(e.target.value)} />
+        </Stack>
+
+        <Stack spacing={1.5}>
+          {shown.length === 0 && (
+            <Typography color="text.secondary" align="center" sx={{ py: 4 }}>
+              {term ? "لا يوجد طلب بهذا الرقم." : "لا توجد طلبات في هذه المرحلة."}
+            </Typography>
+          )}
+          {shown.map((order) => {
+            const current = stageOf(order);
+            return (
+              <Box key={order.orderId} sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}>
+                <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between">
+                  <Box sx={{ minWidth: 220 }}>
+                    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                      <Typography fontWeight={800}>{order.trackingNumber}</Typography>
+                      {order.quote && <Chip size="small" label={`${order.quote.feeAmount} ₪`} />}
+                      <PaymentReceiptBadge payment={order.payment} onInspect={() => onOpen(order.orderId)} />
+                    </Stack>
+                    <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>
+                      {type === "B2B" ? `متجر: ${order.merchantName ?? "—"}` : `المرسل: ${order.senderName ?? "—"}`}
+                      {order.recipient?.name ? ` ← إلى: ${order.recipient.name}` : ""}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {order.senderAddress?.area || "—"} ← {order.recipient?.address?.area || "—"}
+                      {order.parcelBrief ? ` · ${order.parcelBrief}` : ""}
+                    </Typography>
+                    {order.assignedCourierName && (
+                      <Typography variant="body2" color="primary">المندوب: {order.assignedCourierName}</Typography>
+                    )}
+                    {order.payment?.batch && (
+                      <Typography variant="caption" color="text.secondary">
+                        ضمن دفعة واحدة لـ{order.payment.batch.size} طرود ({order.payment.batch.total} ₪)
+                      </Typography>
+                    )}
+                  </Box>
+                  <Box sx={{ flex: 1, maxWidth: { md: 520 } }}>
+                    {current === "closed" ? (
+                      <Chip color="error" label={order.failureReason || "مرفوض / ملغي"} />
+                    ) : (
+                      <Stepper activeStep={STEP_OF[current]} alternativeLabel
+                        sx={{ "& .MuiStepLabel-label": { fontSize: "0.7rem", fontWeight: 700, mt: 0.5 } }}>
+                        {STEPS.map((label) => (
+                          <Step key={label}><StepLabel>{label}</StepLabel></Step>
+                        ))}
+                      </Stepper>
+                    )}
+                    {current === "done" && <OrderRatingSummary rating={order.rating} />}
+                  </Box>
+                </Stack>
+                <Box sx={{ mt: 1.5 }}>{actions(order)}</Box>
+              </Box>
+            );
+          })}
+        </Stack>
+        {footer}
+      </CardContent>
+
+      <Dialog open={Boolean(assigning)} onClose={() => setAssigning(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>اختر المندوب — {assigning?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {assigning?.senderAddress?.area} ← {assigning?.recipient?.address?.area}
+          </Typography>
+          <List dense>
+            {choices.map((c) => {
+              const holds = assigning?.courierId === c.courierId;
+              return (
+                <ListItemButton key={c.courierId} disabled={holds} selected={courierId === c.courierId}
+                  onClick={() => setCourierId(c.courierId)}
+                  sx={{ border: "1px solid #E2E8F0", borderRadius: 2, mb: 0.75 }}>
+                  <ListItemText
+                    primary={<Typography fontWeight={700}>{c.name}</Typography>}
+                    secondary={`${c.zone} · معه ${c.activeTaskCount ?? 0} طرد`}
+                  />
+                  <Chip size="small" label={holds ? "المندوب الحالي" : free(c) ? "متاح" : "مشغول"}
+                    color={holds ? "default" : free(c) ? "success" : "warning"} />
+                </ListItemButton>
+              );
+            })}
+          </List>
+          {choices.length === 0 && <Typography color="text.secondary">لا يوجد مناديب مفعّلون.</Typography>}
+          <TextField fullWidth size="small" type="number" label="أجرة المندوب (₪) — اختيارية" value={fee}
+            onChange={(e) => setFee(e.target.value)} helperText="إذا تركتها فارغة تُحسب من نسبة العمولة" sx={{ mt: 1 }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAssigning(null)}>إلغاء</Button>
+          <Button variant="contained" disabled={!courierId || busy} onClick={() => void assign()}>
+            تعيين
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(rejecting)} onClose={() => setRejecting(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>رفض الطلب — {rejecting?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <TextField fullWidth multiline rows={2} label="سبب الرفض (يظهر للزبون)" value={reason}
+            onChange={(e) => setReason(e.target.value)} sx={{ mt: 1 }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRejecting(null)}>إلغاء</Button>
+          <Button variant="contained" color="error" disabled={busy} onClick={() => void reject()}>
+            تأكيد الرفض
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {eta.dialog}
+    </Card>
+  );
+}
