@@ -16,17 +16,13 @@ describe("Story 32: trusted client address", () => {
     assert.equal(clientAddress({ headers, ip: "10.0.0.1" }), real);
   });
 
-  it("ac_32_2: ignores a forged address without the secret", () => {
+  it("ac_32_2: gives requests without the secret one shared bucket, whatever they claim", () => {
     process.env.EDGE_SECRET = "s3cret-value";
-    assert.equal(clientAddress({ headers: { "x-forwarded-for": forged }, ip: real }), real);
-    assert.equal(
-      clientAddress({ headers: { "x-forwarded-for": forged, "x-batka-edge": "wrong" }, ip: real }),
-      real,
-    );
-    assert.equal(
-      clientAddress({ headers: { "x-forwarded-for": forged, "x-batka-edge": ["s3cret-value"] }, ip: real }),
-      real,
-    );
+    const direct = (headers: Record<string, string | string[]>, ip: string) => clientAddress({ headers, ip });
+    assert.equal(direct({ "x-forwarded-for": forged }, real), "direct");
+    assert.equal(direct({ "x-forwarded-for": forged, "x-batka-edge": "wrong" }, "10.0.0.5"), "direct");
+    assert.equal(direct({ "x-forwarded-for": forged, "x-batka-edge": ["s3cret-value"] }, "10.0.0.6"), "direct");
+    assert.equal(direct({}, "10.0.0.7"), "direct");
   });
 
   it("ac_32_3: keeps the forwarded address when no secret is configured", () => {

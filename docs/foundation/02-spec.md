@@ -454,5 +454,5 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | ID | Given | When | Then |
 | :--- | :--- | :--- | :--- |
 | 32.1 | A request that carries the edge secret | Limits are applied | The forwarded client address is used |
-| 32.2 | A request without the edge secret, sent straight to the API | It names any address in `X-Forwarded-For` | The name is ignored and the address that connected is used |
+| 32.2 | A request without the edge secret, sent straight to the API | It names any address in `X-Forwarded-For` | The name is ignored and the request counts in one shared bucket for direct callers |
 | 32.3 | No edge secret is configured | Limits are applied | The forwarded address is used, as before, so local runs and tests work |
