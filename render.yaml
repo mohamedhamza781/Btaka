@@ -22,6 +22,9 @@ services:
         value: "*"
       - key: SESSION_SECRET
         generateValue: true
+      # Same value as the Vercel variable of the same name; it proves a request came through Vercel.
+      - key: EDGE_SECRET
+        sync: false
       - key: SEED_ADMIN_EMAIL
         sync: false
       - key: SEED_MERCHANT_EMAIL

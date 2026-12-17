@@ -446,3 +446,13 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 31.1 | Customer and merchant orders | Operations or Admin open the orders | They are in separate tabs, each showing how many wait for staff |
 | 31.2 | An order | It is shown | Its stage is visible and one primary button offers the next step: review payment, approve, assign or change courier, record stage |
 | 31.3 | Assigning a courier | Staff open the chooser | Free couriers come first, with their zone and current load, and the fee is optional |
+
+---
+
+### Story 32: Trusted Client Address
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 32.1 | A request that carries the edge secret | Limits are applied | The forwarded client address is used |
+| 32.2 | A request without the edge secret, sent straight to the API | It names any address in `X-Forwarded-For` | The name is ignored and the address that connected is used |
+| 32.3 | No edge secret is configured | Limits are applied | The forwarded address is used, as before, so local runs and tests work |
