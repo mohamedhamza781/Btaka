@@ -246,6 +246,8 @@ export const auditEntries: AuditLogEntry[] = [
 
 export const complaints = new Map<string, Complaint>();
 export const processedIdempotency = new Set<string>();
+/** Delivery photos of the in-memory mode, by order id (Story 33). */
+export const deliveryProofs = new Map<string, string>();
 export const maintenanceReports: MaintenanceReport[] = [];
 export const leaveRequests: LeaveOrShiftRequest[] = [];
 export const merchantChats: Array<{

@@ -456,3 +456,15 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 32.1 | A request that carries the edge secret | Limits are applied | The forwarded client address is used |
 | 32.2 | A request without the edge secret, sent straight to the API | It names any address in `X-Forwarded-For` | The name is ignored and the request counts in one shared bucket for direct callers |
 | 32.3 | No edge secret is configured | Limits are applied | The forwarded address is used, as before, so local runs and tests work |
+
+---
+
+### Story 33: Optional Delivery Photo
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 33.1 | A courier confirming a delivery | They choose not to take a photo | The delivery is confirmed as before |
+| 33.2 | A courier confirming a delivery | They attach a photo | It is compressed on the device, stored with the order, and the delivery is confirmed |
+| 33.3 | A delivered order | Only its own courier sends a photo, once | Any other courier, or an order not yet delivered, or a second photo, is refused |
+| 33.4 | A delivered order with a photo | Operations or Admin open it | They can view the photo; customers and merchants cannot |
+| 33.5 | The photo fails to upload | The delivery was already confirmed | The courier is told the delivery is saved but the photo is not |

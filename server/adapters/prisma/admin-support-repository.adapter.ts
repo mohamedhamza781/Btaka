@@ -229,6 +229,11 @@ export class PrismaAdminSupportRepository
     return presentImage(payment?.receiptUrl ?? null);
   }
 
+  async getDeliveryProof(orderId: string): Promise<string | null> {
+    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { deliveryProofUrl: true } });
+    return presentImage(order?.deliveryProofUrl ?? null);
+  }
+
   async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },

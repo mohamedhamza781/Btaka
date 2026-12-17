@@ -13,6 +13,7 @@ import type { OfflineMutation } from "../dispatch/types.ts";
 import {
   courierOrders,
   couriers,
+  deliveryProofs,
   leaveRequests,
   maintenanceReports,
   processedIdempotency,
@@ -20,6 +21,7 @@ import {
 } from "../../shared/store.ts";
 import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
+import { storeImage } from "../../adapters/cloudflare/media.ts";
 
 export const courierRouter = catchAsyncErrors(Router());
 
@@ -144,6 +146,25 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
     });
   }
   res.json(result);
+});
+
+// The delivery is confirmed first; the photo is a separate, optional step (Story 33).
+courierRouter.post("/proof", validate(courierSchemas.proof), async (req, res) => {
+  const courierId = String(res.locals.userId);
+  const { orderId, photo } = req.body as { orderId: string; photo: string };
+  let saved: boolean;
+  if (prismaDispatch) {
+    saved = await prismaDispatch.saveDeliveryProof(courierId, orderId, await storeImage(photo, "delivery-proofs"));
+  } else {
+    const order = courierOrders.find((o) => o.orderId === orderId);
+    saved = order?.assignedCourierId === courierId && order.status === "DELIVERED" && !deliveryProofs.has(orderId);
+    if (saved) deliveryProofs.set(orderId, photo);
+  }
+  if (!saved) {
+    res.status(409).json({ ok: false, messageAr: "تعذر حفظ الصورة: الطرد غير مسلّم أو غير تابع لك أو له صورة محفوظة" });
+    return;
+  }
+  res.status(201).json({ ok: true });
 });
 
 courierRouter.post("/maintenance", validate(courierSchemas.maintenance), async (req, res) => {

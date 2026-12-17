@@ -25,6 +25,7 @@ import {
   b2cOrders,
   complaints,
   couriers,
+  deliveryProofs,
   leaveRequests,
   maintenanceReports,
   merchantChats,
@@ -1212,6 +1213,12 @@ adminRouter.get("/orders/:orderId/receipt", validate(adminSchemas.orderOnly), as
     : ((b2cOrders.find((o) => o.orderId === orderId) ?? b2bOrders.find((o) => o.orderId === orderId))
         ?.receipt?.receiptUrl ?? null);
   res.json({ ok: true, receiptUrl });
+});
+
+adminRouter.get("/orders/:orderId/delivery-proof", validate(adminSchemas.orderOnly), async (req, res) => {
+  const { orderId } = req.params;
+  const photoUrl = prismaAdminRepo ? await prismaAdminRepo.getDeliveryProof(orderId) : (deliveryProofs.get(orderId) ?? null);
+  res.json({ ok: true, photoUrl });
 });
 
 adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paymentDecision), async (req, res) => {

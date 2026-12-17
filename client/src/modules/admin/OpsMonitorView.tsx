@@ -58,6 +58,7 @@ import {
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
+import { DeliveryProof } from "../../components/DeliveryProof.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
@@ -1254,6 +1255,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                   </Typography>
                 )}
               </Box>
+              <DeliveryProof orderId={timelineOrder.orderId} status={timelineOrder.status} />
               <PaymentReceiptSection
                 payment={timelineOrder.payment}
                 trackingNumber={timelineOrder.trackingNumber}

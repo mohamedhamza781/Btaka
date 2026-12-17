@@ -121,6 +121,15 @@ export class PrismaDispatchRepository
     });
   }
 
+  /** Stores the photo once, for the courier's own delivered order (Story 33). */
+  async saveDeliveryProof(courierId: string, orderId: string, url: string): Promise<boolean> {
+    const { count } = await prisma.order.updateMany({
+      where: { id: orderId, courierId, status: "DELIVERED", deliveryProofUrl: null },
+      data: { deliveryProofUrl: url },
+    });
+    return count === 1;
+  }
+
   async saveMaintenanceReport(report: MaintenanceReport): Promise<void> {
     await prisma.maintenanceReport.create({
       data: {

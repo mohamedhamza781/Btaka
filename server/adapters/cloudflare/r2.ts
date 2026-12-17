@@ -13,7 +13,7 @@ export interface R2Config {
   bucket: string;
 }
 
-export type ImageFolder = "receipts" | "invoices" | "ads" | "payment-qr" | "avatars";
+export type ImageFolder = "receipts" | "invoices" | "ads" | "payment-qr" | "avatars" | "delivery-proofs";
 
 const SIGNING_WINDOW_SECONDS = 60 * 60;
 const LINK_LIFETIME_SECONDS = 2 * SIGNING_WINDOW_SECONDS;

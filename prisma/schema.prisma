@@ -217,6 +217,8 @@ model Order {
   createdAt       DateTime        @default(now())
   /// Parcels a merchant paid for with one transfer (Story 30).
   batchId         String?
+  /// Optional photo the courier took at delivery (Story 33).
+  deliveryProofUrl String?
 
   @@index([customerId, createdAt])
   @@index([merchantId, createdAt])

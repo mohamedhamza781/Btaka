@@ -176,6 +176,13 @@ export const courierSchemas = {
     }),
   },
   accept: { body: z.strictObject({ courierId: legacyId, orderId: id.optional() }) },
+  proof: {
+    body: z.strictObject({
+      courierId: legacyId,
+      orderId: id,
+      photo: z.string().refine((v) => isUploadedReceipt(v)),
+    }),
+  },
   availability: { body: z.strictObject({ courierId: legacyId, isAvailable: z.boolean() }) },
   fail: {
     body: z.strictObject({ courierId: legacyId, orderId: id, reason: text(500).optional() }),

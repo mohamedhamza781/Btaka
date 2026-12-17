@@ -53,6 +53,7 @@ import {
   PaymentReceiptSection,
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
+import { DeliveryProof } from "../../components/DeliveryProof.tsx";
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
@@ -2324,6 +2325,8 @@ export function AdminView() {
                   </Typography>
                 )}
               </Box>
+
+              <DeliveryProof orderId={selectedOrder.orderId} status={selectedOrder.status} />
 
               <PaymentReceiptSection
                 payment={selectedOrder.payment}
