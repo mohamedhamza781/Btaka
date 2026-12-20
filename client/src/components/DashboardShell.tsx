@@ -4,6 +4,7 @@ import {
   Box,
   Divider,
   Drawer,
+  GlobalStyles,
   IconButton,
   List,
   ListItemButton,
@@ -161,6 +162,14 @@ export function DashboardShell({
 
   return (
     <ThemeProvider theme={dashboardTheme}>
+    {/* The wide grey page scrollbar looked heavy next to the sidebar; scrolling itself still works. */}
+    <GlobalStyles
+      styles={{
+        "html, body": { scrollbarWidth: "none", msOverflowStyle: "none" },
+        "html::-webkit-scrollbar, body::-webkit-scrollbar": { display: "none", width: 0, height: 0 },
+        "*": { scrollbarWidth: "thin", scrollbarColor: "#CBD5E1 transparent" },
+      }}
+    />
     <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#F8FAFC", overflowX: "clip", maxWidth: "100vw" }}>
       {/* Mobile Temporary Drawer */}
       <Drawer
