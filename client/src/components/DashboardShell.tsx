@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   AppBar,
   Box,
+  Button,
   Divider,
   Drawer,
   GlobalStyles,
@@ -73,6 +74,15 @@ export function DashboardShell({
         bgcolor: "#1D41A1",
         color: "#FFFFFF",
         p: 2,
+        // A short screen gets a tighter menu instead of a hidden sign-out.
+        "@media (max-height: 820px)": {
+          p: 1.25,
+          "& .MuiListItemButton-root": { py: 0.55, mb: 0.25 },
+          "& .nav-user-box": { display: "none" },
+        },
+        "@media (max-height: 640px)": {
+          "& .MuiListItemButton-root": { py: 0.3 },
+        },
       }}
     >
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 1, py: 1.5, mb: 2 }}>
@@ -130,7 +140,7 @@ export function DashboardShell({
 
       <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", my: 2 }} />
 
-      <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1.5 }}>
+      <Box className="nav-user-box" sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1.5 }}>
         <Typography variant="body2" fontWeight={700} noWrap>
           {userTitle}
         </Typography>
@@ -180,7 +190,7 @@ export function DashboardShell({
         ModalProps={{ keepMounted: true }}
         sx={{
           display: { xs: "block", md: "none" },
-          "& .MuiDrawer-paper": { width: DRAWER_WIDTH, border: "none" },
+          "& .MuiDrawer-paper": { scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" }, width: DRAWER_WIDTH, border: "none" },
         }}
       >
         {drawerContent}
@@ -195,6 +205,7 @@ export function DashboardShell({
           width: DRAWER_WIDTH,
           flexShrink: 0,
           "& .MuiDrawer-paper": {
+            scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" }, 
             width: DRAWER_WIDTH,
             border: "none",
           },
@@ -241,7 +252,19 @@ export function DashboardShell({
                 </Typography>
               </Box>
             </Stack>
-            {headerAction && <Box sx={{ minWidth: 0, maxWidth: "100%" }}>{headerAction}</Box>}
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0, maxWidth: "100%" }}>
+              {headerAction}
+              {/* Always visible, whatever the height of the screen. */}
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                startIcon={<LogoutIcon fontSize="small" />}
+                onClick={() => void logoutFromPortal(logoutHref)}
+              >
+                خروج
+              </Button>
+            </Stack>
           </Toolbar>
         </AppBar>
 
