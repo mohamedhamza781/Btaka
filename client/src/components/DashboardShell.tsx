@@ -74,15 +74,6 @@ export function DashboardShell({
         bgcolor: "#1D41A1",
         color: "#FFFFFF",
         p: 2,
-        // A short screen gets a tighter menu instead of a hidden sign-out.
-        "@media (max-height: 820px)": {
-          p: 1.25,
-          "& .MuiListItemButton-root": { py: 0.55, mb: 0.25 },
-          "& .nav-user-box": { display: "none" },
-        },
-        "@media (max-height: 640px)": {
-          "& .MuiListItemButton-root": { py: 0.3 },
-        },
       }}
     >
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 1, py: 1.5, mb: 2 }}>
@@ -140,7 +131,7 @@ export function DashboardShell({
 
       <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", my: 2 }} />
 
-      <Box className="nav-user-box" sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1.5 }}>
+      <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1.5 }}>
         <Typography variant="body2" fontWeight={700} noWrap>
           {userTitle}
         </Typography>
