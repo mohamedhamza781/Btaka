@@ -55,6 +55,10 @@ function loadStoredCustomerSession(): CustomerSession | null {
 }
 
 export function App() {
+  // The page was brand blue before the app ran; from here the app paints its own background.
+  useEffect(() => {
+    document.getElementById("boot-bg")?.remove();
+  }, []);
   const [loading, setLoading] = useState(true);
   const [customerSession, setCustomerSession] = useState<CustomerSession | null>(() =>
     loadStoredCustomerSession(),

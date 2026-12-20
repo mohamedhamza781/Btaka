@@ -468,3 +468,15 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 33.3 | A delivered order | Only its own courier sends a photo, once | Any other courier, or an order not yet delivered, or a second photo, is refused |
 | 33.4 | A delivered order with a photo | Operations or Admin open it | They can view the photo; customers and merchants cannot |
 | 33.5 | The photo fails to upload | The delivery was already confirmed | The courier is told the delivery is saved but the photo is not |
+
+---
+
+### Story 34: Branded Launch Without a Dark Flash
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 34.1 | The app is opened from the home screen of an iPhone | The system shows its start screen | It is the brand blue with the logo, for every common iPhone size, never black or blank |
+| 34.2 | The app is opened on Android | The system shows its start screen | Its colour is the brand blue, matching the loading screen that follows |
+| 34.3 | The page has not run its scripts yet | The browser paints | The page is brand blue and does not follow a dark system theme |
+| 34.4 | The app was opened once before | It is opened again, even with a weak connection | The logo and the app files come from the phone, without waiting for the server |
+| 34.5 | A logo or an app file is updated | The app is opened | The new logo is shown from the next open, and app files are never stale because their names change with their content |

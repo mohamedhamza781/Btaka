@@ -5,7 +5,7 @@
   "id": "/merchant",
   "start_url": "/merchant",
   "display": "standalone",
-  "background_color": "#F8FAFC",
+  "background_color": "#1D41A1",
   "theme_color": "#1241B0",
   "dir": "rtl",
   "lang": "ar",
