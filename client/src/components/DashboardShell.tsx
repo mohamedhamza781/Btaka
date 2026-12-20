@@ -67,27 +67,24 @@ export function DashboardShell({
   const drawerContent = (
     <Box
       sx={{
-        height: "100dvh",
+        height: "100%",
         display: "flex",
         flexDirection: "column",
         bgcolor: "#1D41A1",
         color: "#FFFFFF",
         p: 2,
-        overflow: "hidden",
-        "@media (max-height: 720px)": { p: 1.25 },
       }}
     >
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 1, py: 1, mb: 1, flexShrink: 0, flexWrap: "nowrap" }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 1, py: 1.5, mb: 2 }}>
         <BatkaLogo height={30} />
         <Typography variant="subtitle1" fontWeight={700} noWrap>
           {portalTitle}
         </Typography>
       </Stack>
 
-      <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", mb: 1, flexShrink: 0 }} />
+      <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", mb: 2 }} />
 
-      {/* Only the menu scrolls on a short screen; the account box and sign-out stay visible. */}
-      <List sx={{ p: 0, flex: 1, minHeight: 0, overflowY: "auto" }}>
+      <List sx={{ p: 0, flex: 1 }}>
         {navItems.map((item) => {
           const selected = item.id === activeNavId;
           return (
@@ -100,9 +97,8 @@ export function DashboardShell({
               }}
               sx={{
                 borderRadius: 999,
-                mb: 0.5,
-                py: 1,
-                flexShrink: 0,
+                mb: 0.75,
+                py: 1.1,
                 px: 2,
                 color: selected ? "#1D41A1" : "rgba(255,255,255,0.9)",
                 bgcolor: selected ? "#FFFFFF" : "transparent",
@@ -132,9 +128,9 @@ export function DashboardShell({
         })}
       </List>
 
-      <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", my: 1, flexShrink: 0 }} />
+      <Divider sx={{ borderColor: "rgba(255,255,255,0.14)", my: 2 }} />
 
-      <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1, flexShrink: 0 }}>
+      <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.1)", mb: 1.5 }}>
         <Typography variant="body2" fontWeight={700} noWrap>
           {userTitle}
         </Typography>
@@ -149,7 +145,6 @@ export function DashboardShell({
           borderRadius: 1.5,
           py: 1,
           px: 1.5,
-          flexShrink: 0,
           color: "rgba(255,255,255,0.9)",
           "&:hover": { bgcolor: "rgba(255,255,255,0.1)" },
         }}
