@@ -1,4 +1,5 @@
 import { disablePush } from "./push.ts";
+import { clearRemembered, type RememberableRole } from "./remembered-login.ts";
 
 /**
  * Ends the server session before leaving a portal. The admin and ops cookies
@@ -8,6 +9,7 @@ export async function logoutFromPortal(loginHref: string): Promise<void> {
   const role = loginHref.replace("/login/", "");
   const roles = role === "admin" || role === "ops" ? ["admin", "ops"] : [role];
   await disablePush();
+  for (const r of roles) clearRemembered(r as RememberableRole);
   try {
     await Promise.all(
       roles.map((r) =>

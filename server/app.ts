@@ -6,7 +6,7 @@ import { appSchemas } from "./shared/schemas.ts";
 import { validate } from "./shared/validation.ts";
 import { PrismaAdminSupportRepository } from "./adapters/prisma/admin-support-repository.adapter.ts";
 import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
-import { authenticate, currentStaff, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
+import { authenticate, currentStaff, findActiveAccount, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
 import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
 import { clientAddress } from "./shared/client-address.ts";
 import { dropRevokedSessions, revokeSession } from "./modules/iam/session-revocation.ts";
@@ -234,7 +234,26 @@ export function createApp() {
       return;
     }
     await clearLoginAttempts(attemptKey, address);
-    startSession(res, role, account.id);
+    startSession(res, role, account.id, { remember: req.body?.remember === true });
+    res.json({
+      ok: true,
+      role,
+      userId: account.id,
+      roleName: account.roleName,
+      permissions: account.permissions,
+      displayName: account.displayName,
+    });
+  });
+
+  // Lets a reopened portal confirm its cookie instead of asking for the password again (Story 36).
+  app.get("/api/auth/session", validate(appSchemas.sessionCheck), async (req, res) => {
+    const role = String(req.query.role) as PortalRole;
+    const session = readSession(req, role);
+    const account = session ? await findActiveAccount(role, session.sub) : null;
+    if (!account) {
+      res.status(401).json({ ok: false, error: "Unauthenticated", messageAr: "يرجى تسجيل الدخول للمتابعة" });
+      return;
+    }
     res.json({
       ok: true,
       role,

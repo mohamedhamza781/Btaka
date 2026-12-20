@@ -170,6 +170,7 @@ model Courier {
   orders             Order[]
   maintenanceReports MaintenanceReport[]
   leaveRequests      LeaveRequest[]
+  deductions         CourierDeduction[]
   createdAt          DateTime            @default(now())
 }
 
@@ -214,11 +215,15 @@ model Order {
   payment         PaymentTransaction?
   refunds         RefundRequest[]
   complaints      Complaint[]
+  deductions      CourierDeduction[]
   createdAt       DateTime        @default(now())
   /// Parcels a merchant paid for with one transfer (Story 30).
   batchId         String?
   /// Optional photo the courier took at delivery (Story 33).
   deliveryProofUrl String?
+  /// Discount code applied at checkout and the amount it took off the fee (Story 37).
+  discountCode    String?
+  discountAmount  Decimal         @default(0) @db.Decimal(12, 2)
 
   @@index([customerId, createdAt])
   @@index([merchantId, createdAt])
@@ -397,6 +402,58 @@ model Payout {
   createdAt  DateTime    @default(now())
 
   @@index([partyType, partyId, createdAt])
+}
+
+/// Money taken from a courier's earnings for a damaged or lost parcel (Story 35).
+/// Entries are never edited or deleted; a void keeps the row.
+model CourierDeduction {
+  id         String    @id @default(cuid())
+  courierId  String
+  courier    Courier   @relation(fields: [courierId], references: [id])
+  orderId    String
+  order      Order     @relation(fields: [orderId], references: [id])
+  amount     Decimal   @db.Decimal(12, 2)
+  reason     String
+  note       String
+  recordedBy String
+  createdAt  DateTime  @default(now())
+  voidedAt   DateTime?
+  voidedBy   String?
+
+  @@index([courierId, createdAt])
+  @@index([orderId])
+}
+
+/// A code operations hand out; the customer types it at checkout (Story 37).
+model DiscountCode {
+  id               String               @id @default(cuid())
+  code             String               @unique
+  kind             String
+  value            Decimal              @db.Decimal(12, 2)
+  maxDiscount      Decimal?             @db.Decimal(12, 2)
+  minFee           Decimal?             @db.Decimal(12, 2)
+  expiresAt        DateTime?
+  maxUses          Int?
+  perCustomerLimit Int                  @default(1)
+  usedCount        Int                  @default(0)
+  isActive         Boolean              @default(true)
+  note             String               @default("")
+  createdBy        String
+  createdAt        DateTime             @default(now())
+  redemptions      DiscountRedemption[]
+}
+
+model DiscountRedemption {
+  id          String       @id @default(cuid())
+  codeId      String
+  code        DiscountCode @relation(fields: [codeId], references: [id])
+  /// Customer id, or the sender phone for a guest.
+  customerKey String
+  orderId     String       @unique
+  amount      Decimal      @db.Decimal(12, 2)
+  createdAt   DateTime     @default(now())
+
+  @@index([codeId, customerKey])
 }
 
 model OrderRating {

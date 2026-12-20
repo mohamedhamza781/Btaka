@@ -24,6 +24,10 @@ function createClient() {
       order: {
         feeAmount: { needs: { feeAmount: true }, compute: (row) => toNumber(row.feeAmount) },
         driverFee: { needs: { driverFee: true }, compute: (row) => toOptionalNumber(row.driverFee) },
+        discountAmount: {
+          needs: { discountAmount: true },
+          compute: (row) => toNumber(row.discountAmount),
+        },
         retryFeeAmount: {
           needs: { retryFeeAmount: true },
           compute: (row) => toNumber(row.retryFeeAmount),
@@ -33,6 +37,17 @@ function createClient() {
         amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
       },
       payout: {
+        amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
+      },
+      discountCode: {
+        value: { needs: { value: true }, compute: (row) => toNumber(row.value) },
+        maxDiscount: { needs: { maxDiscount: true }, compute: (row) => toOptionalNumber(row.maxDiscount) },
+        minFee: { needs: { minFee: true }, compute: (row) => toOptionalNumber(row.minFee) },
+      },
+      discountRedemption: {
+        amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
+      },
+      courierDeduction: {
         amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
       },
       refundRequest: {

@@ -9,6 +9,11 @@ import { prisma, type Tx } from "./client.ts";
 /**
  * PostgreSQL / Prisma adapter implementing the OrderRepository Hexagonal Port.
  */
+async function courierShareOfFullFee(tx: Tx, fullFee: number): Promise<number> {
+  const config = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
+  return Math.round(fullFee * ((config?.driverCommissionPct ?? 75) / 100) * 100) / 100;
+}
+
 const ADDRESS_CHANGE_NOTE = "Order address changed by customer";
 
 export class PrismaOrderRepository implements OrderRepository {
@@ -37,6 +42,14 @@ export class PrismaOrderRepository implements OrderRepository {
           scheduleType: order.scheduleType,
           scheduledAt: order.scheduledAt,
           feeAmount: order.quote.feeAmount,
+          ...(order.quote.discountCode
+            ? {
+                discountCode: order.quote.discountCode,
+                discountAmount: order.quote.discountAmount ?? 0,
+                // The courier is paid on the full price; the discount is the platform's cost.
+                driverFee: await courierShareOfFullFee(tx, (order.quote.originalFee ?? order.quote.feeAmount)),
+              }
+            : {}),
           feePayer: "CUSTOMER",
           currency: order.quote.currency,
           status: order.status,
@@ -103,6 +116,13 @@ export class PrismaOrderRepository implements OrderRepository {
         currency: "ILS",
         serviceType: row.serviceType,
         calculatedAt: row.createdAt,
+        ...(row.discountCode
+          ? {
+              discountCode: row.discountCode,
+              discountAmount: row.discountAmount,
+              originalFee: Math.round((row.feeAmount + row.discountAmount) * 100) / 100,
+            }
+          : {}),
       },
       status: row.status,
       assignedCourierName: row.courier?.name ?? null,
@@ -176,6 +196,13 @@ export class PrismaOrderRepository implements OrderRepository {
         currency: "ILS",
         serviceType: row.serviceType,
         calculatedAt: row.createdAt,
+        ...(row.discountCode
+          ? {
+              discountCode: row.discountCode,
+              discountAmount: row.discountAmount,
+              originalFee: Math.round((row.feeAmount + row.discountAmount) * 100) / 100,
+            }
+          : {}),
       },
       status: row.status,
       assignedCourierName: row.courier?.name ?? null,

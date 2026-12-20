@@ -102,6 +102,11 @@ export async function authenticate(
   return account && valid ? account : null;
 }
 
+/** The signed-in account, or null when it was removed or disabled. */
+export async function findActiveAccount(role: PortalRole, id: string): Promise<Account | null> {
+  return findAccount(role, { id });
+}
+
 export async function isActiveAccount(role: PortalRole, id: string): Promise<boolean> {
   return Boolean(await findAccount(role, { id }));
 }

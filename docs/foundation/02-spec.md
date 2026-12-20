@@ -480,3 +480,60 @@ Changing the delivery address after submission is postponed, which defers AC 3.1
 | 34.3 | The page has not run its scripts yet | The browser paints | The page is brand blue and does not follow a dark system theme |
 | 34.4 | The app was opened once before | It is opened again, even with a weak connection | The logo and the app files come from the phone, without waiting for the server |
 | 34.5 | A logo or an app file is updated | The app is opened | The new logo is shown from the next open, and app files are never stale because their names change with their content |
+
+---
+
+### Story 35: Courier Deductions For Damaged Parcels
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 35.1 | An order that has a courier | Operations or Admin record a deduction with a reason (damaged, lost, other), an amount and a note | The entry is stored with the order, the courier and the staff member, and the courier is notified |
+| 35.2 | A deduction is recorded | Balances are computed | The courier's balance due is what was earned minus deductions minus payouts, in the wallet, the couriers list and the payout limit |
+| 35.3 | A deduction is larger than the current balance | It is recorded | It is accepted and carries forward, so later earnings repay it; the balance due never shows below zero |
+| 35.4 | An order without a courier, an amount of zero or less, or a missing note | A deduction is attempted | It is refused |
+| 35.5 | A courier opens the wallet | They have deductions | They see each one with the parcel, reason, note, amount and date, and their earnings net of deductions |
+| 35.6 | A deduction was entered by mistake | Staff void it with the same permission | It stops counting, stays visible as voided, and cannot be voided twice |
+| 35.7 | A courier or any other role | They call the staff routes | They are refused |
+
+---
+
+### Story 36: Remember Login For Merchants, Couriers, Operations And Admin
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 36.1 | The login form of a merchant, courier, operations or admin portal | It is shown | It has a "stay signed in" switch that is on by default for merchants and couriers and off for staff |
+| 36.2 | The switch is on | They sign in | The session lasts 30 days for merchants and couriers and 7 days for operations and admin; without it, 12 hours as before |
+| 36.3 | A signed-in portal is reopened or reloaded within the session | The app starts | The server confirms the session and the user lands in the portal without typing credentials |
+| 36.4 | The session is expired, revoked, or the account is disabled | The app starts | The user sees the login form and nothing remembered stays |
+| 36.5 | A user signs out, or a password change signs out all devices | The session is revoked | The remembered state is removed and revocation lasts as long as the longest session |
+| 36.6 | The remembered state in the phone | It is read | It holds no password or token, only the display data of the signed-in account |
+
+---
+
+### Story 37: Discount Codes At Checkout
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 37.1 | Operations or Admin | They create a code with a percentage or a fixed amount, and optionally a cap, a minimum fee, an expiry, a total use limit and a per-customer limit | The code is stored in upper case, unique, and listed with how many times it was used |
+| 37.2 | A customer at checkout | They enter a valid code | The price shows the original fee, the discount and the amount to pay, and the transfer amount is the discounted fee |
+| 37.3 | A code is unknown, switched off, expired, used up, already used by the customer, or the fee is below its minimum | It is entered | It is refused with a reason in Arabic and the price is unchanged |
+| 37.4 | A customer sends a price with the order | The order is created | The server recalculates the fee and the discount itself, so a client cannot lower the price |
+| 37.5 | Two orders race for the last use of a code | Both are created | Only one gets the discount; the other is refused |
+| 37.6 | An order is created with a code | It is stored | The code and the amount taken off are kept with the order |
+| 37.7 | An order with a discount is dispatched | The courier's share is set | It is based on the full price, so the discount is paid by the platform, not the courier |
+| 37.8 | Staff switch a code off | A customer enters it | It is refused; orders that already used it are unchanged |
+| 37.9 | A customer or courier | They call the staff routes | They are refused |
+| 37.10 | An order fails after a use was counted | The failure happens | The use is given back |
+
+---
+
+### Story 38: Dashboards Fit Every Screen
+
+| ID | Given | When | Then |
+| :--- | :--- | :--- | :--- |
+| 38.1 | The merchant, operations or admin dashboard on a phone, tablet or desktop | It is opened | Nothing overflows the screen sideways except tables, which scroll inside their own frame |
+| 38.2 | Any button in these dashboards | It is shown | Buttons of the same size have the same height and padding, and are never squeezed narrower than their text |
+| 38.3 | A row of buttons or fields that does not fit | The screen is narrow | It continues on the next line |
+| 38.4 | The header of a dashboard on a small screen | It is shown | The title shrinks, the subtitle is hidden and the header actions wrap |
+| 38.5 | A dialog on a small phone | It is opened | It fits inside the screen with a margin, and its buttons wrap |
+| 38.6 | The customer and courier apps | They are used | They are unchanged |

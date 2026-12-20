@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express";
 import { pushSubscriptions } from "../push/push.ts";
 import { keyValue } from "../../shared/key-value.ts";
-import { SESSION_TTL_MS, decodeSessionPayload, type SessionRole } from "./session.ts";
+import { MAX_SESSION_TTL_MS, decodeSessionPayload, type SessionRole } from "./session.ts";
 
 /**
  * Server-side revocation for the stateless signed cookies. Two kinds of marker
@@ -17,11 +17,11 @@ const sessionKey = (jti: string) => `session-revoked:${jti}`;
 const accountKey = (role: SessionRole, sub: string) => `session-revoked-before:${role}:${sub}`;
 
 export async function revokeSession(jti: string | undefined): Promise<void> {
-  if (jti) await keyValue.set(sessionKey(jti), "1", SESSION_TTL_MS);
+  if (jti) await keyValue.set(sessionKey(jti), "1", MAX_SESSION_TTL_MS);
 }
 
 export async function revokeAccountSessions(role: SessionRole, sub: string): Promise<void> {
-  await keyValue.set(accountKey(role, sub), String(Date.now()), SESSION_TTL_MS);
+  await keyValue.set(accountKey(role, sub), String(Date.now()), MAX_SESSION_TTL_MS);
   if (role !== "admin" && role !== "ops") await pushSubscriptions().removeAccount(role, sub);
 }
 

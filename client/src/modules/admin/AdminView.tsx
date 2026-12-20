@@ -45,6 +45,7 @@ import {
   SupportAgentOutlined as SupportIcon,
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
+import { DiscountCodesSection } from "../../components/DiscountCodesSection.tsx";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
 import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
 import { useNotify } from "../../components/NotificationProvider.tsx";
@@ -54,6 +55,7 @@ import {
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { DeliveryProof } from "../../components/DeliveryProof.tsx";
+import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.tsx";
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
@@ -145,6 +147,7 @@ interface AdminOverview {
     isActive?: boolean;
     deliveredCount?: number;
     earningsBalance?: number;
+    deductedTotal?: number;
     codCustody?: number;
     paidTotal?: number;
     balanceDue?: number;
@@ -251,7 +254,7 @@ export function AdminView() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "audit"
+    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -579,6 +582,7 @@ export function AdminView() {
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
         { id: "couriers", label: "المناديب", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "discounts", label: "أكواد الخصم", icon: <PriceChangeIcon fontSize="small" /> },
         { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
@@ -589,6 +593,7 @@ export function AdminView() {
           | "entities"
           | "finance"
           | "couriers"
+          | "discounts"
           | "pricing"
           | "ads"
           | "staff"
@@ -1139,6 +1144,11 @@ export function AdminView() {
                           <Typography variant="caption" display="block" color="text.secondary">
                             المدفوع: {c.paidTotal ?? 0} ₪ من {c.earningsBalance ?? 0} ₪
                           </Typography>
+                          {(c.deductedTotal ?? 0) > 0 && (
+                            <Typography variant="caption" display="block" color="error">
+                              بعد خصم {c.deductedTotal} ₪ (كسر/فقدان)
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableActionsCell align="left">
                           <Button
@@ -2205,6 +2215,7 @@ export function AdminView() {
       )}
       {tab === "merchants" && <MerchantInbox />}
       {tab === "couriers" && <CouriersSection balances={overview?.couriers} />}
+      {tab === "discounts" && <DiscountCodesSection />}
 
       {overview && tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
@@ -2327,6 +2338,7 @@ export function AdminView() {
               </Box>
 
               <DeliveryProof orderId={selectedOrder.orderId} status={selectedOrder.status} />
+              <CourierDeductionPanel orderId={selectedOrder.orderId} courierName={selectedOrder.assignedCourierName} />
 
               <PaymentReceiptSection
                 payment={selectedOrder.payment}

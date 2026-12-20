@@ -10,6 +10,7 @@ import {
   ListItemIcon,
   ListItemText,
   Stack,
+  ThemeProvider,
   Toolbar,
   Typography,
 } from "@mui/material";
@@ -19,6 +20,7 @@ import {
 } from "@mui/icons-material";
 import { logoutFromPortal } from "../utils/logout.ts";
 import { BatkaLogo } from "./BatkaLogo.tsx";
+import { dashboardTheme } from "../theme/dashboardTheme.ts";
 
 export interface DashboardNavItem {
   id: string;
@@ -158,7 +160,8 @@ export function DashboardShell({
   );
 
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#F8FAFC" }}>
+    <ThemeProvider theme={dashboardTheme}>
+    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#F8FAFC", overflowX: "clip", maxWidth: "100vw" }}>
       {/* Mobile Temporary Drawer */}
       <Drawer
         variant="temporary"
@@ -205,12 +208,14 @@ export function DashboardShell({
           <Toolbar
             sx={{
               minHeight: 68,
-              px: { xs: 2, md: 4 },
+              py: 1,
+              px: { xs: 1.5, sm: 2, md: 4 },
               justifyContent: "space-between",
-              gap: 2,
+              flexWrap: "wrap",
+              gap: 1.5,
             }}
           >
-            <Stack direction="row" alignItems="center" spacing={1.5}>
+            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0, flex: "1 1 220px", flexWrap: "nowrap" }}>
               <IconButton
                 onClick={() => setMobileOpen(true)}
                 sx={{ display: { md: "none" } }}
@@ -218,23 +223,24 @@ export function DashboardShell({
               >
                 <MenuIcon />
               </IconButton>
-              <Box>
-                <Typography variant="h6" fontWeight={700} lineHeight={1.25}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="h6" fontWeight={700} lineHeight={1.25} sx={{ fontSize: { xs: "1rem", sm: "1.25rem" } }}>
                   {pageTitle}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", sm: "block" } }}>
                   {pageSubtitle}
                 </Typography>
               </Box>
             </Stack>
-            {headerAction && <Box>{headerAction}</Box>}
+            {headerAction && <Box sx={{ minWidth: 0, maxWidth: "100%" }}>{headerAction}</Box>}
           </Toolbar>
         </AppBar>
 
-        <Box component="main" sx={{ flex: 1, p: { xs: 2, md: 4 } }}>
+        <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 1.5, sm: 2, md: 4 } }}>
           {children}
         </Box>
       </Box>
     </Box>
+    </ThemeProvider>
   );
 }

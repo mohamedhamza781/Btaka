@@ -13,7 +13,8 @@ import type {
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
-import { driverDue } from "../../modules/finance/ledger.ts";
+import { activeDeductionTotal, driverDue, netEarnings } from "../../modules/finance/ledger.ts";
+import { PrismaLedger } from "./ledger.adapter.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { prisma } from "./client.ts";
 
@@ -317,7 +318,10 @@ export class PrismaDispatchRepository
     todayStart.setHours(0, 0, 0, 0);
     const todayDelivered = delivered.filter((o) => new Date(o.createdAt) >= todayStart);
 
-    const earningsBalance = delivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const deductions = await new PrismaLedger().deductions(courierId);
+    const deductedTotal = activeDeductionTotal(deductions);
+    const earned = delivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const earningsBalance = netEarnings(earned, deductedTotal);
     const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
     const todayEarnings = todayDelivered.reduce((sum, o) => sum + o.driverFee, 0);
 
@@ -339,6 +343,18 @@ export class PrismaDispatchRepository
       historyOrders,
       wallet: {
         earningsBalance,
+        deductedTotal,
+        deductions: deductions.map((d) => ({
+          id: d.id,
+          orderId: d.orderId,
+          trackingNumber: d.trackingNumber,
+          parcelBrief: d.parcelBrief,
+          amount: d.amount,
+          reason: d.reason,
+          note: d.note,
+          createdAt: d.createdAt,
+          voidedAt: d.voidedAt,
+        })),
         codCustody,
         todayEarnings,
         todayDeliveredCount: todayDelivered.length,

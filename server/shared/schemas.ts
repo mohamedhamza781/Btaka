@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isUploadedReceipt } from "../modules/payments/review.ts";
+import { DEDUCTION_REASONS, MAX_DEDUCTION } from "../modules/finance/ledger.ts";
 import {
   address,
   amount,
@@ -38,6 +39,7 @@ export const appSchemas = {
       role: text(20).optional(),
       identifier: text(120).optional(),
       password: password.nullish(),
+      remember: z.boolean().optional(),
     }),
   },
   pushSubscribe: {
@@ -49,6 +51,7 @@ export const appSchemas = {
     }),
   },
   pushUnsubscribe: { body: z.strictObject({ endpoint: z.string().max(1000) }) },
+  sessionCheck: { query: z.strictObject({ role: z.enum(["merchant", "courier", "admin", "ops"]) }) },
   logout: { body: z.strictObject({ role: role.optional() }) },
   complaint: {
     body: z.strictObject({
@@ -66,6 +69,7 @@ const quoteFields = {
   serviceType,
   scheduleType: z.literal("IMMEDIATE"), // scheduling was removed (AC 14.8)
   scheduledAt: z.coerce.date().nullish(),
+  discountCode: text(40).optional(),
 };
 
 export const b2cSchemas = {
@@ -386,6 +390,35 @@ export const adminSchemas = {
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
+  courierDeduction: {
+    params: idParams("orderId"),
+    body: z.strictObject({
+      reason: z.enum(DEDUCTION_REASONS),
+      amount: amount.pipe(z.number().gt(0).max(MAX_DEDUCTION)),
+      note: text(300).min(3),
+    }),
+  },
+  voidDeduction: { params: z.strictObject({ orderId: id, deductionId: id }) },
+  courierDeductions: { params: idParams("courierId") },
+  createDiscount: {
+    body: z
+      .strictObject({
+        code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/),
+        kind: z.enum(["PERCENT", "FIXED"]),
+        value: amount.pipe(z.number().gt(0)),
+        maxDiscount: amount.nullish(),
+        minFee: amount.nullish(),
+        expiresAt: dateTime.nullish(),
+        maxUses: z.number().int().min(1).max(1_000_000).nullish(),
+        perCustomerLimit: z.number().int().min(1).max(1000).optional(),
+        note: text(200).optional(),
+      })
+      .refine((v) => v.kind === "FIXED" || v.value <= 100),
+  },
+  discountActive: {
+    params: idParams("discountId"),
+    body: z.strictObject({ isActive: z.boolean() }),
+  },
   courierRequestDecision: {
     params: idParams("requestId"),
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]) }),

@@ -1,6 +1,6 @@
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
-import { balanceDue, driverDue } from "../../modules/finance/ledger.ts";
+import { balanceDue, driverDue, netEarnings } from "../../modules/finance/ledger.ts";
 import { summarizeOrders } from "../../modules/admin/order-totals.ts";
 import { groupOrders } from "./order-groups.ts";
 import type { Prisma } from "@prisma/client";
@@ -232,6 +232,14 @@ export class PrismaAdminSupportRepository
   async getDeliveryProof(orderId: string): Promise<string | null> {
     const order = await prisma.order.findUnique({ where: { id: orderId }, select: { deliveryProofUrl: true } });
     return presentImage(order?.deliveryProofUrl ?? null);
+  }
+
+  /** The courier and the parcel a deduction is charged against. */
+  async orderForDeduction(orderId: string) {
+    return prisma.order.findUnique({
+      where: { id: orderId },
+      select: { courierId: true, trackingNumber: true, parcelBrief: true },
+    });
   }
 
   async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
@@ -1059,9 +1067,10 @@ export class PrismaAdminSupportRepository
     const totals = summarizeOrders(groups, defaultDriverRatio);
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
-    const [paidCouriers, paidMerchants] = await Promise.all([
+    const [paidCouriers, paidMerchants, deductedCouriers] = await Promise.all([
       ledger.paidByParty("COURIER"),
       ledger.paidByParty("MERCHANT"),
+      ledger.deductedByCourier(),
     ]);
 
     return {
@@ -1106,11 +1115,15 @@ export class PrismaAdminSupportRepository
         shiftEnd: c.shiftEnd,
         activeTaskCount: totals.couriers.get(c.id)?.active ?? 0,
         deliveredCount: totals.couriers.get(c.id)?.delivered ?? 0,
-        earningsBalance: totals.couriers.get(c.id)?.earned ?? 0,
+        earningsBalance: netEarnings(totals.couriers.get(c.id)?.earned ?? 0, deductedCouriers.get(c.id) ?? 0),
+        deductedTotal: deductedCouriers.get(c.id) ?? 0,
         // Every order is prepaid, so a courier never holds cash.
         codCustody: 0,
         paidTotal: paidCouriers.get(c.id) ?? 0,
-        balanceDue: balanceDue(totals.couriers.get(c.id)?.earned ?? 0, paidCouriers.get(c.id) ?? 0),
+        balanceDue: balanceDue(
+          netEarnings(totals.couriers.get(c.id)?.earned ?? 0, deductedCouriers.get(c.id) ?? 0),
+          paidCouriers.get(c.id) ?? 0,
+        ),
       })),
       merchants: merchants.map((m) => ({
         merchantId: m.id,

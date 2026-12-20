@@ -6,6 +6,7 @@ import { LoginView, type LoginRole, type StaffAuthPayload } from "./modules/auth
 import { CustomerLoginView, type CustomerSession } from "./modules/auth/CustomerLoginView.tsx";
 import { SplashLoader } from "./components/SplashLoader.tsx";
 import { NotificationProvider } from "./components/NotificationProvider.tsx";
+import { confirmRemembered, loadRemembered, type RememberableRole } from "./utils/remembered-login.ts";
 
 // Each portal is downloaded only when it is opened.
 const CustomerView = lazy(() => import("./modules/customer/CustomerView.tsx").then((m) => ({ default: m.CustomerView })));
@@ -43,6 +44,14 @@ function normalizePath(pathname: string): RoutePath {
 
 const CUSTOMER_SESSION_KEY = "batka_customer_session";
 
+const REMEMBERABLE: readonly RememberableRole[] = ["merchant", "courier", "admin", "ops"];
+const PORTAL_PATH: Record<RememberableRole, "/merchant" | "/courier" | "/admin" | "/ops"> = {
+  merchant: "/merchant",
+  courier: "/courier",
+  admin: "/admin",
+  ops: "/ops",
+};
+
 function loadStoredCustomerSession(): CustomerSession | null {
   try {
     const raw = window.localStorage.getItem(CUSTOMER_SESSION_KEY);
@@ -71,16 +80,38 @@ export function App() {
     }
     return initial;
   });
+  // A remembered portal opens straight away; the server confirms the session right after.
   const [authedRoles, setAuthedRoles] = useState<Record<LoginRole, boolean>>(() => ({
     customer: Boolean(loadStoredCustomerSession()),
-    merchant: false,
-    courier: false,
-    admin: false,
-    ops: false,
+    merchant: Boolean(loadRemembered("merchant")),
+    courier: Boolean(loadRemembered("courier")),
+    admin: Boolean(loadRemembered("admin")),
+    ops: Boolean(loadRemembered("ops")),
   }));
-  const [staffAuth, setStaffAuth] = useState<StaffAuthPayload | null>(null);
-  const [merchantAuth, setMerchantAuth] = useState<StaffAuthPayload | null>(null);
-  const [courierAuth, setCourierAuth] = useState<StaffAuthPayload | null>(null);
+  const [staffAuth, setStaffAuth] = useState<StaffAuthPayload | null>(
+    () => loadRemembered("ops") ?? loadRemembered("admin"),
+  );
+  const [merchantAuth, setMerchantAuth] = useState<StaffAuthPayload | null>(() => loadRemembered("merchant"));
+  const [courierAuth, setCourierAuth] = useState<StaffAuthPayload | null>(() => loadRemembered("courier"));
+
+  // Confirm remembered sessions with the server; an expired one falls back to the login form.
+  useEffect(() => {
+    for (const role of REMEMBERABLE) {
+      if (!loadRemembered(role)) continue;
+      void confirmRemembered(role).then((auth) => {
+        setAuthedRoles((prev) => ({ ...prev, [role]: Boolean(auth) }));
+        if (!auth) return;
+        if (role === "merchant") setMerchantAuth(auth);
+        else if (role === "courier") setCourierAuth(auth);
+        else setStaffAuth(auth);
+        // Someone who opens the login page of a remembered portal lands in the portal.
+        if (normalizePath(window.location.pathname) === `/login/${role}`) {
+          window.history.replaceState({}, "", PORTAL_PATH[role]);
+          setRoute(PORTAL_PATH[role]);
+        }
+      });
+    }
+  }, []);
 
   // Drop a remembered customer whose server session has expired.
   useEffect(() => {

@@ -98,11 +98,31 @@ interface DriverDashboardData {
   historyOrders: DriverOrder[];
   wallet: {
     earningsBalance: number;
+    deductedTotal?: number;
+    deductions?: WalletDeduction[];
     codCustody: number;
     todayEarnings: number;
     todayDeliveredCount: number;
   };
 }
+
+/** Money taken for a damaged or lost parcel (Story 35). */
+interface WalletDeduction {
+  id: string;
+  trackingNumber: string;
+  parcelBrief: string;
+  amount: number;
+  reason: "DAMAGED" | "LOST" | "OTHER";
+  note: string;
+  createdAt: string;
+  voidedAt: string | null;
+}
+
+const DEDUCTION_REASON_LABEL: Record<WalletDeduction["reason"], string> = {
+  DAMAGED: "كسر أو ضرر في الطرد",
+  LOST: "فقدان الطرد",
+  OTHER: "سبب آخر",
+};
 
 interface StageUpdate {
   idempotencyKey: string;
@@ -361,6 +381,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const historyOrders = dashboard?.historyOrders ?? [];
   const wallet = dashboard?.wallet ?? {
     earningsBalance: 0,
+    deductedTotal: 0,
+    deductions: [] as WalletDeduction[],
     codCustody: 0,
     todayEarnings: 0,
     todayDeliveredCount: 0,
@@ -682,9 +704,15 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 <Typography variant="h4" fontWeight={800} sx={{ my: 0.75 }}>
                   {wallet.earningsBalance} ₪
                 </Typography>
+                {(wallet.deductedTotal ?? 0) > 0 && (
+                  <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.9 }}>
+                    بعد خصم {wallet.deductedTotal} ₪ (تفاصيل الخصومات في الأسفل)
+                  </Typography>
+                )}
                 <Button
                   fullWidth
                   variant="contained"
+                  disabled={wallet.earningsBalance <= 0}
                   onClick={() => {
                     void (async () => {
                       const res = await fetch("/api/courier/payout", {
@@ -713,6 +741,45 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               </CardContent>
             </Card>
 
+            {(wallet.deductions?.length ?? 0) > 0 && (
+              <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#FCA5A5" }}>
+                <CardContent sx={{ p: 2 }}>
+                  <Typography fontWeight={800} sx={{ mb: 1 }}>
+                    الخصومات من محفظتك
+                  </Typography>
+                  <Stack spacing={1.25} divider={<Box sx={{ borderTop: "1px solid #E2E8F0" }} />}>
+                    {wallet.deductions?.map((d) => (
+                      <Box key={d.id} sx={{ opacity: d.voidedAt ? 0.55 : 1 }}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="center">
+                          <Typography variant="body2" fontWeight={800}>
+                            {d.trackingNumber}
+                          </Typography>
+                          <Typography
+                            fontWeight={800}
+                            color={d.voidedAt ? "text.secondary" : "error"}
+                            sx={{ textDecoration: d.voidedAt ? "line-through" : "none" }}
+                          >
+                            -{d.amount} ₪
+                          </Typography>
+                        </Stack>
+                        {d.parcelBrief && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                            الطرد: {d.parcelBrief}
+                          </Typography>
+                        )}
+                        <Typography variant="body2">
+                          {DEDUCTION_REASON_LABEL[d.reason]} — {d.note}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {new Date(d.createdAt).toLocaleDateString("ar-PS")}
+                          {d.voidedAt ? " · تم إلغاء الخصم وأُعيد المبلغ" : ""}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
 
             <Stack direction="row" spacing={1}>
               {[

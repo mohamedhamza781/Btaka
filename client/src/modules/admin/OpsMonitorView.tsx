@@ -47,6 +47,7 @@ import {
   TimelineOutlined as TimelineIcon,
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
+import { DiscountCodesSection } from "../../components/DiscountCodesSection.tsx";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
 import { CurrencyText } from "../../components/TablePrimitives.tsx";
 import { AdBannerManager } from "../../components/AdBannerManager.tsx";
@@ -59,6 +60,7 @@ import {
   type OrderPaymentInfo,
 } from "../../components/PaymentReceiptPreview.tsx";
 import { DeliveryProof } from "../../components/DeliveryProof.tsx";
+import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.tsx";
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
@@ -246,7 +248,7 @@ function getDriverStatus(c: MonitorCourier): {
 
 export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
-    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers"
+    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers" | "discounts"
   >("pipeline");
   const [recentOrders, setOrders] = useState<MonitorOrder[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -479,10 +481,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
         { id: "couriers", label: "المناديب", icon: <CourierIcon fontSize="small" /> },
+        { id: "discounts", label: "أكواد الخصم", icon: <ZoneIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
-        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers")
+        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers" | "discounts")
       }
       userTitle={staff?.displayName || "موظف العمليات والمتابعة"}
       userSubtitle={staff?.roleName || "OperationsMonitor"}
@@ -1126,6 +1129,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
 
       {tab === "merchants" && <MerchantInbox />}
       {tab === "couriers" && <CouriersSection balances={couriers} />}
+      {tab === "discounts" && <DiscountCodesSection />}
 
       {tab === "complaints" && (
         <Card sx={{ borderRadius: 2 }}>
@@ -1256,6 +1260,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                 )}
               </Box>
               <DeliveryProof orderId={timelineOrder.orderId} status={timelineOrder.status} />
+              <CourierDeductionPanel orderId={timelineOrder.orderId} courierName={timelineOrder.assignedCourierName} />
               <PaymentReceiptSection
                 payment={timelineOrder.payment}
                 trackingNumber={timelineOrder.trackingNumber}

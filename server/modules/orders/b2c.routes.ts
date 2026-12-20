@@ -21,6 +21,7 @@ import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-sto
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { presentImage, storeImage } from "../../adapters/cloudflare/media.ts";
+import { discountRepository } from "../pricing/discount-store.ts";
 
 const requireOwner: RequestHandler<Record<string, string>> = async (req, res, next) => {
   const session = readSession(req, "customer");
@@ -48,12 +49,13 @@ const orderRequests = useDb ? new PrismaOrderRequestStore() : new MemoryOrderReq
 
 async function getLiveB2CPorts() {
   if (!prismaConfigRepo) {
-    return { ...sharedPorts, orders: orderRepo };
+    return { ...sharedPorts, orders: orderRepo, discounts: discountRepository };
   }
   const cfg = await prismaConfigRepo.getOperationsConfig();
   return {
     ...sharedPorts,
     orders: orderRepo,
+    discounts: discountRepository,
     zonePricing: {
       findFixedFee: (from: string, to: string, serviceType: "STANDARD" | "EXPRESS") =>
         prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
@@ -121,9 +123,10 @@ b2cRouter.get("/orders", validate(b2cSchemas.list), async (req, res) => {
   res.json({ ok: true, orders: filtered.slice(0, 10).map((o) => withRating(withoutReceiptImage(o), ratings)) });
 });
 
-b2cRouter.post("/quote", validate(b2cSchemas.quote), async (req, res) => {
+b2cRouter.post("/quote", rateLimit(60, 60_000), validate(b2cSchemas.quote), async (req, res) => {
   const ports = await getLiveB2CPorts();
-  const result = await quoteB2COrder(ports, req.body);
+  const customerId = readSession(req, "customer")?.sub ?? null;
+  const result = await quoteB2COrder(ports, { ...req.body, customerId });
   if (!result.ok) {
     res.status(result.error === "OrdersPaused" ? 503 : 400).json(result);
     return;

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { clearRemembered, saveRemembered, type RememberableRole } from "../../utils/remembered-login.ts";
 import {
   Box,
   Button,
@@ -6,9 +7,11 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  FormControlLabel,
   IconButton,
   InputAdornment,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -103,6 +106,8 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
   const [identifier, setIdentifier] = useState(isDev ? meta.defaultIdentifier : "");
   const [password, setPassword] = useState(isDev ? "123456" : "");
   const [showPassword, setShowPassword] = useState(false);
+  // Merchants and couriers use their own phone, so they stay signed in unless they opt out.
+  const [remember, setRemember] = useState(role === "merchant" || role === "courier");
   const [submitting, setSubmitting] = useState(false);
   const [identifierError, setIdentifierError] = useState("");
   const [passwordError, setPasswordError] = useState("");
@@ -130,6 +135,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
           role,
           identifier,
           password: meta.usesPassword ? password : null,
+          remember: role === "customer" ? undefined : remember,
         }),
       });
       const data = await res.json();
@@ -137,12 +143,17 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
         setPasswordError(data.messageAr ?? "بيانات الدخول غير صحيحة");
         return;
       }
-      onSuccess(meta.target, {
+      const auth = {
         userId: data.userId,
         displayName: data.displayName,
         roleName: data.roleName,
         permissions: data.permissions,
-      });
+      };
+      if (role !== "customer") {
+        if (remember) saveRemembered(role as RememberableRole, auth);
+        else clearRemembered(role as RememberableRole);
+      }
+      onSuccess(meta.target, auth);
     } catch {
       setPasswordError("تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى");
     } finally {
@@ -253,6 +264,29 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
                       </InputAdornment>
                     ),
                   }}
+                />
+              )}
+
+              {role !== "customer" && (
+                <FormControlLabel
+                  sx={{ mx: 0, justifyContent: "space-between", flexDirection: "row-reverse" }}
+                  control={
+                    <Switch checked={remember} onChange={(e) => setRemember(e.target.checked)} color="primary" />
+                  }
+                  label={
+                    <Box>
+                      <Typography variant="body2" fontWeight={700}>
+                        حفظ تسجيل الدخول
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {remember
+                          ? role === "admin" || role === "ops"
+                            ? "تبقى مسجلاً لمدة 7 أيام على هذا الجهاز"
+                            : "تبقى مسجلاً لمدة 30 يوماً على هذا الجهاز"
+                          : "ينتهي الدخول بعد 12 ساعة"}
+                      </Typography>
+                    </Box>
+                  }
                 />
               )}
 

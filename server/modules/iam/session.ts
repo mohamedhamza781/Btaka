@@ -19,6 +19,17 @@ export interface Session {
 
 const TTL_SECONDS = 60 * 60 * 12;
 export const SESSION_TTL_MS = TTL_SECONDS * 1000;
+
+const DAY_SECONDS = 60 * 60 * 24;
+/** "Stay signed in" lifetimes (Story 36): staff keep a shorter one than merchants and couriers. */
+const REMEMBER_TTL_SECONDS: Partial<Record<SessionRole, number>> = {
+  merchant: 30 * DAY_SECONDS,
+  courier: 30 * DAY_SECONDS,
+  admin: 7 * DAY_SECONDS,
+  ops: 7 * DAY_SECONDS,
+};
+/** Revocation markers must outlive the longest session that can exist. */
+export const MAX_SESSION_TTL_MS = 30 * DAY_SECONDS * 1000;
 let ephemeralSecret = "";
 
 export function isProduction(): boolean {
@@ -52,19 +63,25 @@ function cookieOptions() {
   return { httpOnly: true, sameSite: "lax" as const, secure: isProduction(), path: "/api" };
 }
 
-export function startSession(res: Response, role: SessionRole, sub: string): void {
+export function startSession(
+  res: Response,
+  role: SessionRole,
+  sub: string,
+  options: { remember?: boolean } = {},
+): void {
+  const ttlSeconds = (options.remember && REMEMBER_TTL_SECONDS[role]) || TTL_SECONDS;
   const now = Date.now();
   const session: Session = {
     sub,
     role,
-    exp: Math.floor(now / 1000) + TTL_SECONDS,
+    exp: Math.floor(now / 1000) + ttlSeconds,
     iat: now,
     jti: randomBytes(12).toString("base64url"),
   };
   const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
   res.cookie(cookieName(role), `${payload}.${sign(payload)}`, {
     ...cookieOptions(),
-    maxAge: TTL_SECONDS * 1000,
+    maxAge: ttlSeconds * 1000,
   });
 }
 

@@ -231,6 +231,11 @@ export function CustomerView({
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string>("");
 
   const [quoteFee, setQuoteFee] = useState<number>(20);
+  // A discount code the server accepted; the price already includes it (Story 37).
+  const [discount, setDiscount] = useState<{ code: string; amount: number; originalFee: number } | null>(null);
+  const [discountInput, setDiscountInput] = useState("");
+  const [discountError, setDiscountError] = useState("");
+  const [discountBusy, setDiscountBusy] = useState(false);
 
   const [orderFilter, setOrderFilter] = useState("الكل");
   const [trackNumber, setTrackNumber] = useState("");
@@ -305,6 +310,9 @@ export function CustomerView({
 
   function resetOrderForm() {
     clearDraft();
+    setDiscount(null);
+    setDiscountInput("");
+    setDiscountError("");
     requestIdRef.current = null;
     setPickupArea(null);
     setDeliveryArea(null);
@@ -483,7 +491,8 @@ export function CustomerView({
     setDetailsSheetFor(null);
   }
 
-  async function fetchQuote() {
+  /** Asks for the price; with a code, the server also decides whether the code applies. */
+  async function fetchQuote(code: string | null = discount?.code ?? null, keepError = false) {
     const from = pickupArea ?? GAZA_AREAS[7];
     const to = deliveryArea ?? GAZA_AREAS[8];
     try {
@@ -516,10 +525,23 @@ export function CustomerView({
         parcelBrief: parcelBrief || "طرد عادي",
         serviceType,
         scheduleType: "IMMEDIATE",
+        ...(code ? { discountCode: code } : {}),
       }),
     });
     const data = await res.json();
-    if (data.ok) setQuoteFee(data.quote.feeAmount);
+    if (data.ok) {
+      setQuoteFee(data.quote.feeAmount);
+      if (!keepError) setDiscountError("");
+      setDiscount(
+        data.quote.discountCode
+          ? { code: data.quote.discountCode, amount: data.quote.discountAmount, originalFee: data.quote.originalFee }
+          : null,
+      );
+    } else if (data.error === "InvalidDiscount") {
+      setDiscount(null);
+      setDiscountError(data.messageAr ?? "كود الخصم غير صحيح");
+      if (discount) void fetchQuote(null, true); // an applied code stopped working: show the normal price
+    }
     } catch {
       // Offline: the price is requested again when the order is confirmed.
     }
@@ -553,6 +575,7 @@ export function CustomerView({
             details: deliveryDetails || "تفاصيل العنوان",
           },
         },
+        ...(discount ? { discountCode: discount.code } : {}),
         parcelBrief: `[${orderDirection === "PICKUP" ? `من محل: ${storeName.trim() || "متجر"}` : "من شخص لشخص"}] ${parcelBrief || "طرد عادي"}${isFragile ? " (قابل للكسر)" : ""}${courierNotes ? ` — ${courierNotes}` : ""}`,
         serviceType,
         scheduleType: "IMMEDIATE",
@@ -1346,9 +1369,66 @@ export function CustomerView({
                         {quoteFee} ₪
                       </Typography>
                     </Stack>
+                    {discount && (
+                      <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.75 }}>
+                        <Typography variant="body2" color="success.main" fontWeight={700}>
+                          خصم ({discount.code}): -{discount.amount} ₪
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ textDecoration: "line-through" }}>
+                          {discount.originalFee} ₪
+                        </Typography>
+                      </Stack>
+                    )}
                     <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
                       تحدد العمليات وقت التوصيل عند قبول الطلب وتعيين السائق.
                     </Typography>
+                  </Box>
+
+                  <Box sx={{ mb: 2 }}>
+                    {discount ? (
+                      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 1.5, borderRadius: 2, bgcolor: "#ECFDF5", border: "1px solid #A7F3D0" }}>
+                        <Typography variant="body2" fontWeight={700} color="success.main">
+                          تم تطبيق كود الخصم {discount.code}
+                        </Typography>
+                        <Button
+                          size="small"
+                          color="inherit"
+                          onClick={() => {
+                            setDiscountInput("");
+                            void fetchQuote(null);
+                          }}
+                        >
+                          إزالة
+                        </Button>
+                      </Stack>
+                    ) : (
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <TextField
+                          size="small"
+                          fullWidth
+                          label="كود الخصم (إن وجد)"
+                          value={discountInput}
+                          error={Boolean(discountError)}
+                          helperText={discountError}
+                          onChange={(e) => {
+                            setDiscountInput(e.target.value.toUpperCase());
+                            if (discountError) setDiscountError("");
+                          }}
+                          slotProps={{ htmlInput: { maxLength: 40, autoCapitalize: "characters", dir: "ltr" } }}
+                        />
+                        <Button
+                          variant="outlined"
+                          disabled={discountBusy || discountInput.trim().length < 3}
+                          sx={{ minHeight: 40, whiteSpace: "nowrap", px: 2.5 }}
+                          onClick={() => {
+                            setDiscountBusy(true);
+                            void fetchQuote(discountInput.trim()).finally(() => setDiscountBusy(false));
+                          }}
+                        >
+                          تطبيق
+                        </Button>
+                      </Stack>
+                    )}
                   </Box>
 
                   <Stack direction="row" spacing={1} sx={{ mb: 2 }}>

@@ -22,6 +22,8 @@ import {
 import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { storeImage } from "../../adapters/cloudflare/media.ts";
+import { activeDeductionTotal, netEarnings } from "../finance/ledger.ts";
+import { ledger } from "../admin/admin.routes.ts";
 
 export const courierRouter = catchAsyncErrors(Router());
 
@@ -211,6 +213,30 @@ courierRouter.post("/leave", validate(courierSchemas.leave), async (req, res) =>
   res.status(201).json(result);
 });
 
+/** In-memory mode: nothing is earned, but recorded deductions are still shown. */
+async function memoryWallet(courierId: string) {
+  const deductions = await ledger.deductions(courierId);
+  const deductedTotal = activeDeductionTotal(deductions);
+  return {
+    earningsBalance: netEarnings(0, deductedTotal),
+    deductedTotal,
+    deductions: deductions.map((d) => ({
+      id: d.id,
+      orderId: d.orderId,
+      trackingNumber: d.trackingNumber,
+      parcelBrief: d.parcelBrief,
+      amount: d.amount,
+      reason: d.reason,
+      note: d.note,
+      createdAt: d.createdAt,
+      voidedAt: d.voidedAt,
+    })),
+    codCustody: 0,
+    todayEarnings: 0,
+    todayDeliveredCount: 0,
+  };
+}
+
 courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) => {
   const courierId = String(res.locals.userId);
 
@@ -249,7 +275,7 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
     })),
     availableOrders: [],
     historyOrders: [],
-    wallet: { earningsBalance: 0, codCustody: 0, todayEarnings: 0, todayDeliveredCount: 0 },
+    wallet: await memoryWallet(courier.courierId),
   });
 });
 

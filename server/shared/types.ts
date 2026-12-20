@@ -52,6 +52,10 @@ export interface PricingQuote {
   calculatedAt: Date;
   /** Set when an admin flat zone fee replaced the distance price. */
   fixedZonePricing?: boolean;
+  /** Set when a discount code lowered the fee; feeAmount is then the amount to pay (Story 37). */
+  discountCode?: string;
+  discountAmount?: number;
+  originalFee?: number;
 }
 
 export interface OrderTimelineEvent {

@@ -42,11 +42,14 @@ import {
   courierOwed,
   driverDue,
   MemoryLedger,
+  netEarnings,
   merchantOwed,
   type LedgerRepository,
   type PartyType,
 } from "../finance/ledger.ts";
 import { periodRange, summarizeCouriers, type Period } from "../dispatch/performance.ts";
+import { discountRepository } from "../pricing/discount-store.ts";
+import { normalizeCode } from "../pricing/discounts.ts";
 import { paymentBlocksDispatch } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
@@ -67,6 +70,8 @@ function rejectUnpaid(res: Response): void {
     messageAr: "يجب تأكيد استلام الدفع من إشعار التحويل أولاً",
   });
 }
+
+const DEDUCTION_LABELS = { DAMAGED: "كسر أو ضرر في الطرد", LOST: "فقدان الطرد", OTHER: "سبب آخر" } as const;
 
 const PASSWORD_MESSAGE = `كلمة المرور يجب أن تكون ${MIN_STAFF_PASSWORD_LENGTH} أحرف على الأقل`;
 
@@ -104,7 +109,7 @@ function memoryEarningOrders(partyType: PartyType, partyId: string) {
     }));
 }
 
-const ledger: LedgerRepository = useDb
+export const ledger: LedgerRepository = useDb
   ? new PrismaLedger()
   : new MemoryLedger((partyType, partyId) =>
       partyType === "COURIER"
@@ -178,7 +183,7 @@ async function currentConfig(): Promise<typeof operationsState> {
 const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
-  [/^\/(dispatch|orders|intake|courier-requests)(\/|$)/, "dispatch:assign"],
+  [/^\/(dispatch|orders|intake|courier-requests|discounts)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
   [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
@@ -362,6 +367,7 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
   const intake = evaluateIntakeState(operationsState);
   const list = memoryDashboardOrders();
   const paidCouriers = await ledger.paidByParty("COURIER");
+  const deductedCouriers = await ledger.deductedByCourier();
   res.json({
     ok: true,
     acceptingOrders: operationsState.acceptingOrders,
@@ -380,11 +386,13 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
     olderOrdersCursor: list.nextCursor,
     couriers: couriers.map((c) => {
       const paidTotal = paidCouriers.get(c.courierId) ?? 0;
-      const owed = courierOwed(
+      const deductedTotal = deductedCouriers.get(c.courierId) ?? 0;
+      const earned = courierOwed(
         memoryEarningOrders("COURIER", c.courierId),
         operationsState.driverCommissionPct / 100,
       );
-      return { ...c, paidTotal, balanceDue: balanceDue(owed, paidTotal) };
+      const owed = netEarnings(earned, deductedTotal);
+      return { ...c, earningsBalance: owed, deductedTotal, paidTotal, balanceDue: balanceDue(owed, paidTotal) };
     }),
     complaints: Array.from(complaints.values()),
     auditEntries,
@@ -1214,6 +1222,161 @@ adminRouter.get("/orders/:orderId/receipt", validate(adminSchemas.orderOnly), as
         ?.receipt?.receiptUrl ?? null);
   res.json({ ok: true, receiptUrl });
 });
+
+adminRouter.get("/discounts", validate(), async (_req, res) => {
+  res.json({ ok: true, discounts: await discountRepository.list() });
+});
+
+adminRouter.post("/discounts", validate(adminSchemas.createDiscount), async (req, res) => {
+  const b = req.body as {
+    code: string;
+    kind: "PERCENT" | "FIXED";
+    value: number;
+    maxDiscount?: number | null;
+    minFee?: number | null;
+    expiresAt?: string | null;
+    maxUses?: number | null;
+    perCustomerLimit?: number;
+    note?: string;
+  };
+  const created = await discountRepository.create({
+    code: normalizeCode(b.code),
+    kind: b.kind,
+    value: b.value,
+    maxDiscount: b.maxDiscount || null,
+    minFee: b.minFee || null,
+    expiresAt: b.expiresAt ? new Date(b.expiresAt) : null,
+    maxUses: b.maxUses ?? null,
+    perCustomerLimit: b.perCustomerLimit ?? 1,
+    note: b.note ?? "",
+    createdBy: String(res.locals.staff.email),
+  });
+  if (!created) {
+    res.status(409).json({ ok: false, error: "CodeExists", messageAr: "هذا الكود موجود مسبقاً" });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "DISCOUNT_CODE_CREATED",
+    targetEntityId: created.id,
+    beforeState: null,
+    afterState: { code: created.code, kind: created.kind, value: created.value },
+    occurredAt: new Date(),
+  });
+  res.status(201).json({ ok: true, discount: created, messageAr: "تم إنشاء كود الخصم" });
+});
+
+adminRouter.patch("/discounts/:discountId/active", validate(adminSchemas.discountActive), async (req, res) => {
+  const updated = await discountRepository.setActive(req.params.discountId, req.body.isActive === true);
+  if (!updated) {
+    res.status(404).json({ ok: false, messageAr: "الكود غير موجود" });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: updated.isActive ? "DISCOUNT_CODE_ENABLED" : "DISCOUNT_CODE_DISABLED",
+    targetEntityId: updated.id,
+    beforeState: null,
+    afterState: { code: updated.code, isActive: updated.isActive },
+    occurredAt: new Date(),
+  });
+  res.json({ ok: true, discount: updated });
+});
+
+/** The courier and parcel a deduction is charged against, in either storage mode. */
+async function orderForDeduction(orderId: string) {
+  if (prismaAdminRepo) return prismaAdminRepo.orderForDeduction(orderId);
+  const order = [...b2cOrders, ...b2bOrders].find((o) => o.orderId === orderId) as
+    | { assignedCourierId?: string | null; assignedCourierName?: string | null; trackingNumber: string; parcelBrief?: string }
+    | undefined;
+  // Seed orders name their courier instead of holding an id.
+  const courierId =
+    order?.assignedCourierId ?? couriers.find((c) => c.name === order?.assignedCourierName)?.courierId ?? null;
+  return order
+    ? { courierId, trackingNumber: order.trackingNumber, parcelBrief: order.parcelBrief ?? "" }
+    : null;
+}
+
+adminRouter.get("/orders/:orderId/courier-deductions", validate(adminSchemas.orderOnly), async (req, res) => {
+  const order = await orderForDeduction(req.params.orderId);
+  const all = order?.courierId ? await ledger.deductions(order.courierId) : [];
+  res.json({ ok: true, deductions: all.filter((d) => d.orderId === req.params.orderId) });
+});
+
+adminRouter.get("/couriers/:courierId/deductions", validate(adminSchemas.courierDeductions), async (req, res) => {
+  res.json({ ok: true, deductions: await ledger.deductions(req.params.courierId) });
+});
+
+adminRouter.post("/orders/:orderId/courier-deduction", validate(adminSchemas.courierDeduction), async (req, res) => {
+  const { orderId } = req.params;
+  const order = await orderForDeduction(orderId);
+  if (!order?.courierId) {
+    res.status(409).json({ ok: false, error: "NoCourier", messageAr: "لا يوجد مندوب على هذا الطلب للخصم منه" });
+    return;
+  }
+  const { reason, amount, note } = req.body as { reason: "DAMAGED" | "LOST" | "OTHER"; amount: number; note: string };
+  const deduction = await ledger.deduct({
+    courierId: order.courierId,
+    orderId,
+    trackingNumber: order.trackingNumber,
+    parcelBrief: order.parcelBrief,
+    amount,
+    reason,
+    note,
+    recordedBy: String(res.locals.staff.email),
+  });
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "COURIER_DEDUCTION_RECORDED",
+    targetEntityId: orderId,
+    beforeState: null,
+    afterState: { deductionId: deduction.id, courierId: order.courierId, amount, reason },
+    occurredAt: new Date(),
+  });
+  publishNotification({
+    channel: "courier",
+    targetId: order.courierId,
+    eventType: "COURIER_DEDUCTION",
+    titleAr: "خصم من محفظتك",
+    bodyAr: `تم خصم ${amount} ₪ بسبب ${DEDUCTION_LABELS[reason]} (الطرد ${order.trackingNumber}). التفاصيل في محفظتك.`,
+    orderId,
+  });
+  res.status(201).json({ ok: true, deduction, messageAr: "تم تسجيل الخصم وإشعار المندوب" });
+});
+
+adminRouter.post(
+  "/orders/:orderId/courier-deduction/:deductionId/void",
+  validate(adminSchemas.voidDeduction),
+  async (req, res) => {
+    const { orderId, deductionId } = req.params;
+    const voided = await ledger.voidDeduction(deductionId, String(res.locals.staff.email));
+    if (!voided || voided.orderId !== orderId) {
+      res.status(409).json({ ok: false, error: "NotVoidable", messageAr: "الخصم غير موجود أو تم إلغاؤه سابقاً" });
+      return;
+    }
+    await auditPort.append({
+      entryId: nextId("aud"),
+      actorId: res.locals.staff.staffId,
+      actionType: "COURIER_DEDUCTION_VOIDED",
+      targetEntityId: orderId,
+      beforeState: { deductionId, amount: voided.amount },
+      afterState: { voided: true },
+      occurredAt: new Date(),
+    });
+    publishNotification({
+      channel: "courier",
+      targetId: voided.courierId,
+      eventType: "COURIER_DEDUCTION_VOIDED",
+      titleAr: "إلغاء خصم",
+      bodyAr: `تم إلغاء خصم ${voided.amount} ₪ (الطرد ${voided.trackingNumber}) وإعادته لمحفظتك.`,
+      orderId,
+    });
+    res.json({ ok: true, deduction: voided, messageAr: "تم إلغاء الخصم" });
+  },
+);
 
 adminRouter.get("/orders/:orderId/delivery-proof", validate(adminSchemas.orderOnly), async (req, res) => {
   const { orderId } = req.params;

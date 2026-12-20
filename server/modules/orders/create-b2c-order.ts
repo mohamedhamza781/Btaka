@@ -12,6 +12,7 @@ import {
   type DistanceMatrixPort,
   type PricingRulePort,
 } from "../pricing/calculator.ts";
+import { DISCOUNT_MESSAGES, evaluateDiscount, normalizeCode, type DiscountRepository } from "../pricing/discounts.ts";
 import type { PaymentGatewayPort } from "../payments/ports.ts";
 import { sanitizeReceiptUrl } from "../operations/intake-window.ts";
 import type {
@@ -31,6 +32,8 @@ export interface B2COrderDeps {
   zonePricing?: {
     findFixedFee(fromArea: string, toArea: string, serviceType: ServiceType): Promise<number | null>;
   };
+  /** Discount codes; absent when none are offered. */
+  discounts?: DiscountRepository;
   clock: ClockPort;
   ids: IdGeneratorPort;
 }
@@ -42,6 +45,9 @@ export interface QuoteB2COrderInput {
   serviceType: ServiceType;
   scheduleType: ScheduleType;
   scheduledAt?: Date | null;
+  discountCode?: string;
+  /** The signed-in customer, used to count how often a code was used. */
+  customerId?: string | null;
 }
 
 export interface ConfirmB2COrderInput extends QuoteB2COrderInput {
@@ -59,7 +65,8 @@ export type QuoteB2COrderResult =
         | "InvalidParty"
         | "InvalidAddress"
         | "InvalidDistance"
-        | "InvalidSchedule";
+        | "InvalidSchedule"
+        | "InvalidDiscount";
       messageAr: string;
       messageEn: string;
     };
@@ -74,6 +81,7 @@ export type ConfirmB2COrderResult =
         | "InvalidAddress"
         | "InvalidDistance"
         | "InvalidSchedule"
+        | "InvalidDiscount"
         | "PaymentFailed";
       messageAr: string;
       messageEn: string;
@@ -91,6 +99,39 @@ export type GuestTrackingResult =
 
 function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, "");
+}
+
+/** Who a discount use is counted against: the account, or the sender's phone for a guest. */
+function discountCustomerKey(input: QuoteB2COrderInput): string {
+  return input.customerId ?? `phone:${normalizePhone(input.sender.phone)}`;
+}
+
+/** The quote with a discount code applied, or a refusal. Nothing is counted yet. */
+async function withDiscount(
+  deps: B2COrderDeps,
+  input: QuoteB2COrderInput,
+  quote: PricingQuote,
+): Promise<{ ok: true; quote: PricingQuote } | { ok: false; messageAr: string }> {
+  const code = input.discountCode ? normalizeCode(input.discountCode) : "";
+  if (!code) return { ok: true, quote };
+  const found = deps.discounts ? await deps.discounts.findByCode(code) : null;
+  const used = found && deps.discounts ? await deps.discounts.usesBy(found.id, discountCustomerKey(input)) : 0;
+  const result = evaluateDiscount(found, quote.feeAmount, deps.clock.now(), used);
+  if (!result.ok) return { ok: false, messageAr: DISCOUNT_MESSAGES[result.reason] };
+  return {
+    ok: true,
+    quote: {
+      ...quote,
+      feeAmount: result.finalFee,
+      originalFee: quote.feeAmount,
+      discountAmount: result.amount,
+      discountCode: code,
+    },
+  };
+}
+
+function invalidDiscount(messageAr: string) {
+  return { ok: false as const, error: "InvalidDiscount" as const, messageAr, messageEn: "Discount code rejected" };
 }
 
 function isValidParty(party: ContactParty): boolean {
@@ -175,11 +216,12 @@ export async function quoteB2COrder(
     input.recipient.address.area,
     input.serviceType,
   );
-  if (fixed !== undefined && fixed !== null) {
-    return { ok: true, quote: { ...quoteRes.quote, feeAmount: fixed, fixedZonePricing: true } };
-  }
-
-  return { ok: true, quote: quoteRes.quote };
+  const priced: PricingQuote =
+    fixed !== undefined && fixed !== null
+      ? { ...quoteRes.quote, feeAmount: fixed, fixedZonePricing: true }
+      : quoteRes.quote;
+  const discounted = await withDiscount(deps, input, priced);
+  return discounted.ok ? discounted : invalidDiscount(discounted.messageAr);
 }
 
 /**
@@ -218,6 +260,19 @@ export async function confirmAndPayB2COrder(
     createdAt: now,
   };
 
+  const discount = quoteResult.quote.discountCode;
+  if (discount && deps.discounts) {
+    // Count the use now so two orders cannot both take the last one.
+    const taken = await deps.discounts.reserve({
+      code: discount,
+      customerKey: discountCustomerKey(input),
+      orderId,
+      fee: quoteResult.quote.originalFee ?? quoteResult.quote.feeAmount,
+      now,
+    });
+    if (!taken.ok) return invalidDiscount(DISCOUNT_MESSAGES[taken.reason]);
+  }
+
   const charge = await deps.paymentGateway.charge({
     orderId,
     amount: quoteResult.quote.feeAmount,
@@ -226,6 +281,7 @@ export async function confirmAndPayB2COrder(
   });
 
   if (!charge.ok) {
+    if (discount) await deps.discounts?.release(orderId);
     await deps.orders.save(draftOrder);
     return {
       ok: false,
@@ -256,7 +312,12 @@ export async function confirmAndPayB2COrder(
     ],
   };
 
-  await deps.orders.save(confirmedOrder);
+  try {
+    await deps.orders.save(confirmedOrder);
+  } catch (error) {
+    if (discount) await deps.discounts?.release(orderId);
+    throw error;
+  }
   return { ok: true, order: confirmedOrder, receipt };
 }
 
