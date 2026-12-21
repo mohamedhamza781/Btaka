@@ -29,4 +29,17 @@ describe("Story 38: dashboards fit every screen", () => {
     assert.match(shell, /display: \{ xs: "none", sm: "block" \}/);
     assert.equal(read("client/src/App.tsx").includes("dashboardTheme"), false);
   });
+
+  it("keeps the sidebar fixed at 100dvh with internal list scrolling and visible footer", () => {
+    const tokens = read("client/src/styles/tokens.css");
+    assert.match(shell, /height: "100vh"/);
+    assert.match(shell, /"@supports \(height: 100dvh\)"/);
+    assert.match(shell, /height: "100dvh"/);
+    assert.match(shell, /overflowY: "auto"/);
+    assert.match(shell, /overscrollBehavior: "contain"/);
+    assert.match(shell, /flexShrink: 0/);
+    assert.match(tokens, /min-height: 100dvh/);
+    assert.match(tokens, /height: 100dvh/);
+    assert.match(tokens, /overscroll-behavior: contain/);
+  });
 });
