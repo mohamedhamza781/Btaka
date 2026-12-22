@@ -465,13 +465,18 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
     });
     return;
   }
+  const ordSummary = b2cOrders.find((o) => o.orderId === orderId);
+  const detailsText = ordSummary
+    ? ` (${ordSummary.trackingNumber}): ${ordSummary.sender.address.area} ← ${ordSummary.recipient.address.area} · ${ordSummary.parcelBrief}`
+    : ` (${orderId})`;
   publishNotification({
     channel: "courier",
     targetId: courierId,
     eventType: "PARCEL_ASSIGNED",
     titleAr: "طرد جديد مسند إليك",
-    bodyAr: `تم إسناد الطرد (${orderId}) إليك — يرجى القبول لبدء التوصيل.`,
+    bodyAr: `تم إسناد الطرد${detailsText} إليك — يرجى القبول لبدء التوصيل.`,
     orderId,
+    trackingNumber: ordSummary?.trackingNumber,
   });
   await notifyOrderCustomer({
     eventType: "COURIER_ASSIGNED",
@@ -480,6 +485,84 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
     orderId,
   });
   res.json(result);
+});
+
+adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast), async (req, res) => {
+  const { orderId, driverFee, etaMinutes } = req.body as {
+    orderId: string;
+    driverFee?: number;
+    etaMinutes?: number;
+  };
+  const parsedDriverFee =
+    driverFee !== undefined && driverFee !== null && Number.isFinite(Number(driverFee))
+      ? Number(driverFee)
+      : undefined;
+  const unpaid = prismaAdminRepo
+    ? await prismaAdminRepo.hasUnconfirmedPayment(orderId)
+    : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === orderId)?.receipt);
+  if (unpaid) {
+    rejectUnpaid(res);
+    return;
+  }
+
+  let summary: {
+    trackingNumber: string;
+    fromArea: string;
+    toArea: string;
+    parcelBrief: string;
+    serviceType: string;
+    feeAmount: number;
+    driverFee: number;
+  } | null = null;
+
+  if (prismaAdminRepo) {
+    summary = await prismaAdminRepo.broadcastOrder(orderId, parsedDriverFee, etaMinutes);
+    if (!summary) {
+      rejectState(res);
+      return;
+    }
+  } else {
+    const ord = b2cOrders.find((o) => o.orderId === orderId);
+    if (!ord || !canAct("assign", ord.status)) {
+      rejectState(res);
+      return;
+    }
+    ord.status = "AWAITING_COURIER_ASSIGNMENT";
+    ord.assignedCourierName = null;
+    ord.timeline.push({ status: "AWAITING_COURIER_ASSIGNMENT", occurredAt: new Date() });
+    summary = {
+      trackingNumber: ord.trackingNumber,
+      fromArea: ord.sender.address.area,
+      toArea: ord.recipient.address.area,
+      parcelBrief: ord.parcelBrief,
+      serviceType: ord.serviceType,
+      feeAmount: ord.quote.feeAmount,
+      driverFee: parsedDriverFee ?? Math.round(ord.quote.feeAmount * 0.75 * 100) / 100,
+    };
+  }
+
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "DISPATCH_BROADCAST_OFFER",
+    targetEntityId: orderId,
+    beforeState: { status: "AWAITING_COURIER_ASSIGNMENT" },
+    afterState: { broadcast: true, trackingNumber: summary.trackingNumber },
+    occurredAt: new Date(),
+  });
+
+  const serviceLabel = summary.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي";
+  publishNotification({
+    channel: "courier",
+    targetId: null,
+    eventType: "BROADCAST_ORDER_OFFER",
+    titleAr: `طلب متاح للجميع (${summary.trackingNumber})`,
+    bodyAr: `${summary.fromArea} ← ${summary.toArea} | ${summary.parcelBrief} | ${serviceLabel} | أجرتك: ${summary.driverFee} ₪ — أول من يوافق يأخذه!`,
+    orderId,
+    trackingNumber: summary.trackingNumber,
+  });
+
+  res.json({ ok: true, orderId, summary, messageAr: "تم إرسال الطلب لجميع الكباتن المتاحين" });
 });
 
 adminRouter.get("/staff", validate(), async (_req, res) => {

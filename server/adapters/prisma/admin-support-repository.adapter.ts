@@ -479,6 +479,63 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async broadcastOrder(
+    orderId: string,
+    driverFee?: number,
+    etaMinutes?: number,
+  ): Promise<{
+    trackingNumber: string;
+    fromArea: string;
+    toArea: string;
+    parcelBrief: string;
+    serviceType: string;
+    feeAmount: number;
+    driverFee: number;
+  } | null> {
+    if (await this.hasUnconfirmedPayment(orderId)) return null;
+    return prisma.$transaction(async (tx: Tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: { in: ALLOWED_FROM.assign },
+          opsStatus: { not: "REJECTED" },
+        },
+        data: {
+          courierId: null,
+          status: "AWAITING_COURIER_ASSIGNMENT",
+          opsStatus: "APPROVED",
+          courierAccept: "NONE",
+          ...(etaMinutes ? { etaMinutes, etaSetAt: new Date() } : {}),
+          ...(typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0
+            ? { driverFee }
+            : {}),
+        },
+      });
+      if (count === 0) return null;
+      const updated = await tx.order.findUnique({ where: { id: orderId } });
+      if (!updated) return null;
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: "AWAITING_COURIER_ASSIGNMENT",
+          note: "Broadcasted to all active couriers (first to accept wins)",
+        },
+      });
+      const sender = (updated.senderAddress as Record<string, unknown>) ?? {};
+      const recipient = (updated.recipientAddress as Record<string, unknown>) ?? {};
+      const resolvedDriverFee = updated.driverFee ?? Math.round(updated.feeAmount * 0.75 * 100) / 100;
+      return {
+        trackingNumber: updated.trackingNumber,
+        fromArea: String(sender.area ?? "—"),
+        toArea: String(recipient.area ?? "—"),
+        parcelBrief: updated.parcelBrief,
+        serviceType: updated.serviceType,
+        feeAmount: updated.feeAmount,
+        driverFee: resolvedDriverFee,
+      };
+    });
+  }
+
   async setOpsDecision(
     orderId: string,
     decision: "APPROVED" | "REJECTED",

@@ -49,6 +49,7 @@ import { useNotify } from "../../components/NotificationProvider.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
+import { triggerOrderAlert } from "../../utils/alertFeedback.ts";
 
 type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
 type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
@@ -185,6 +186,16 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
 
   const [failOpen, setFailOpen] = useState(false);
   const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
+  const [claimedOrderDialog, setClaimedOrderDialog] = useState<{
+    orderId: string;
+    trackingNumber: string;
+    parcelBrief: string;
+    serviceType: string;
+    feeAmount: number;
+    driverFee: number;
+    sender: { name: string; phone: string; address: AddressInfo };
+    recipient: { name: string; phone: string; address: AddressInfo };
+  } | null>(null);
 
   const { showDialog, showToast } = useNotify();
   const [maintText, setMaintText] = useState("");
@@ -230,7 +241,12 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     "courier",
     courierId,
     (ev) => {
-      showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
+      if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER") {
+        triggerOrderAlert();
+      }
+      if (ev.eventType !== "ORDER_CLAIMED") {
+        showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
+      }
       void loadDashboard();
     },
   );
@@ -278,15 +294,21 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       showDialog({
         kind: "error",
         title: "تعذر قبول الطلب",
-        message: data.messageAr ?? "حدث خطأ أثناء قبول الطرد.",
+        message: data.messageAr ?? "سبقك مندوب آخر لاستلام هذا الطلب أو لم يعد متاحاً.",
       });
+      await loadDashboard();
       return;
     }
-    showDialog({
-      kind: "success",
-      title: "تم قبول الطرد بنجاح",
-      message: "تمت إضافة الطرد إلى قائمة مهامك النشطة.",
-    });
+    triggerOrderAlert();
+    if (data.order) {
+      setClaimedOrderDialog(data.order);
+    } else {
+      showDialog({
+        kind: "success",
+        title: "تم قبول الطرد بنجاح",
+        message: "تمت إضافة الطرد إلى قائمة مهامك النشطة.",
+      });
+    }
     await loadDashboard();
     setTab("home");
   }
@@ -1436,6 +1458,50 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           <Button onClick={() => setFailOpen(false)}>رجوع</Button>
           <Button variant="contained" color="error" onClick={() => void handleConfirmFail()}>
             تحويل لمرتجع
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Claimed / Accepted Order Full Details Dialog */}
+      <Dialog
+        open={Boolean(claimedOrderDialog)}
+        onClose={() => setClaimedOrderDialog(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle fontWeight={800}>
+          تم استلام الطلب بنجاح — {claimedOrderDialog?.trackingNumber}
+        </DialogTitle>
+        <DialogContent>
+          {claimedOrderDialog && (
+            <Stack spacing={1.25} sx={{ mt: 1 }}>
+              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#EBF1FC", border: "1px solid #DBEAFE" }}>
+                <Typography variant="body2" fontWeight={800} color="primary">
+                  أجرتك: {claimedOrderDialog.driverFee} ₪ · إجمالي الرسوم: {claimedOrderDialog.feeAmount} ₪
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  نوع الخدمة: {claimedOrderDialog.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي"}
+                </Typography>
+              </Box>
+              <Typography variant="body2">
+                <strong>وصف الطرد:</strong> {claimedOrderDialog.parcelBrief}
+              </Typography>
+              <Typography variant="body2">
+                <strong>الاستلام من:</strong> {claimedOrderDialog.sender.name} ({claimedOrderDialog.sender.phone}) —{" "}
+                {claimedOrderDialog.sender.address?.area || "—"}
+                {claimedOrderDialog.sender.address?.details ? ` · ${claimedOrderDialog.sender.address.details}` : ""}
+              </Typography>
+              <Typography variant="body2">
+                <strong>التسليم إلى:</strong> {claimedOrderDialog.recipient.name} ({claimedOrderDialog.recipient.phone}) —{" "}
+                {claimedOrderDialog.recipient.address?.area || "—"}
+                {claimedOrderDialog.recipient.address?.details ? ` · ${claimedOrderDialog.recipient.address.details}` : ""}
+              </Typography>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="contained" onClick={() => setClaimedOrderDialog(null)}>
+            حسناً، ابدأ التوصيل
           </Button>
         </DialogActions>
       </Dialog>

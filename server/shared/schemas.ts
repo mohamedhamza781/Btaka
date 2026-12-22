@@ -269,6 +269,13 @@ export const adminSchemas = {
       etaMinutes: eta.optional(),
     }),
   },
+  dispatchBroadcast: {
+    body: z.strictObject({
+      orderId: id,
+      driverFee: amount.optional(),
+      etaMinutes: eta.optional(),
+    }),
+  },
   createStaff: {
     body: z.strictObject({
       email: text(120).optional(),

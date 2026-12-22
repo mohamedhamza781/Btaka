@@ -153,6 +153,18 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     );
   }
 
+  async function broadcast() {
+    if (!assigning) return;
+    const order = assigning;
+    setAssigning(null);
+    const amount = fee.trim() === "" ? undefined : Number(fee);
+    await send(
+      "/api/admin/dispatch/broadcast",
+      { orderId: order.orderId, ...(Number.isFinite(amount) ? { driverFee: amount } : {}) },
+      "تم إرسال إشعار الطلب لجميع الكباتن المتاحين (أول من يوافق يأخذه)",
+    );
+  }
+
   function openAssign(order: BoardOrder) {
     setAssigning(order);
     setCourierId("");
@@ -317,11 +329,21 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           {choices.length === 0 && <Typography color="text.secondary">لا يوجد مناديب مفعّلون.</Typography>}
           <TextField fullWidth size="small" type="number" label="أجرة المندوب (₪) — اختيارية" value={fee}
             onChange={(e) => setFee(e.target.value)} helperText="إذا تركتها فارغة تُحسب من نسبة العمولة" sx={{ mt: 1 }} />
+          <Button
+            fullWidth
+            variant="outlined"
+            color="primary"
+            disabled={busy}
+            onClick={() => void broadcast()}
+            sx={{ mt: 1.5, fontWeight: 700 }}
+          >
+            إرسال لجميع الكباتن (أول من يوافق يأخذه)
+          </Button>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setAssigning(null)}>إلغاء</Button>
           <Button variant="contained" disabled={!courierId || busy} onClick={() => void assign()}>
-            تعيين
+            تعيين للمندوب
           </Button>
         </DialogActions>
       </Dialog>

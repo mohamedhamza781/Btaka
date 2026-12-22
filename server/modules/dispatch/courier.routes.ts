@@ -11,6 +11,7 @@ import {
 } from "../dispatch/courier-ops.ts";
 import type { OfflineMutation } from "../dispatch/types.ts";
 import {
+  b2cOrders,
   courierOrders,
   couriers,
   deliveryProofs,
@@ -252,6 +253,22 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
 
   const courier = couriers.find((c) => c.courierId === courierId) ?? couriers[0];
   const assigned = courierOrders.filter((o) => o.assignedCourierId === courier.courierId);
+  const availableOrders = b2cOrders
+    .filter((o) => o.status === "AWAITING_COURIER_ASSIGNMENT" && !o.assignedCourierName)
+    .map((o) => ({
+      orderId: o.orderId,
+      trackingNumber: o.trackingNumber,
+      status: o.status,
+      parcelBrief: o.parcelBrief,
+      serviceType: o.serviceType,
+      feeAmount: o.quote.feeAmount,
+      driverFee: Math.round(o.quote.feeAmount * 0.75 * 100) / 100,
+      feePayer: "CUSTOMER",
+      codAmount: 0,
+      createdAt: o.createdAt,
+      sender: o.sender,
+      recipient: o.recipient,
+    }));
   res.json({
     ok: true,
     courier: {
@@ -273,7 +290,7 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
       sender: { name: "مرسل", phone: "0599111222", address: o.pickupAddress },
       recipient: { name: o.recipientName, phone: o.recipientPhone, address: o.deliveryAddress },
     })),
-    availableOrders: [],
+    availableOrders,
     historyOrders: [],
     wallet: await memoryWallet(courier.courierId),
   });
@@ -289,13 +306,100 @@ courierRouter.post("/accept", validate(courierSchemas.accept), async (req, res) 
   if (prismaDispatch) {
     const out = await prismaDispatch.acceptOrder(courierId, orderId);
     if (!out.ok) {
-      res.status(400).json(out);
+      res.status(out.conflict ? 409 : 400).json(out);
       return;
     }
-    res.json({ ok: true });
+    publishNotification({
+      channel: "courier",
+      targetId: null,
+      eventType: "ORDER_CLAIMED",
+      titleAr: "تم استلام الطلب من أحد الكباتن",
+      bodyAr: `تم قبول الطلب (${out.order?.trackingNumber ?? orderId}) وإغلاقه.`,
+      orderId,
+      trackingNumber: out.order?.trackingNumber,
+    });
+    for (const channel of ["ops", "admin"] as const) {
+      publishNotification({
+        channel,
+        eventType: "DRIVER_ACCEPTED",
+        titleAr: "قبل المندوب الطلب",
+        bodyAr: `تم قبول الطلب (${out.order?.trackingNumber ?? orderId}) بنجاح.`,
+        orderId,
+      });
+    }
+    await notifyOrderCustomer({
+      eventType: "COURIER_ASSIGNED",
+      titleAr: "تم تأكيد السائق لطلبك",
+      bodyAr: "وافق السائق على توصيل طردك وسيتوجه للاستلام قريباً.",
+      orderId,
+    });
+    res.json({ ok: true, order: out.order });
     return;
   }
-  res.json({ ok: true });
+
+  // Atomic in-memory claim: checked & mutated synchronously before any await.
+  const courier = couriers.find((c) => c.courierId === courierId);
+  if (!courier || !courier.isActive) {
+    res.status(403).json({ ok: false, messageAr: "حساب المندوب غير مفعّل" });
+    return;
+  }
+  const memOrder = b2cOrders.find((o) => o.orderId === orderId);
+  if (!memOrder) {
+    res.status(404).json({ ok: false, messageAr: "الطلب غير موجود" });
+    return;
+  }
+  if (
+    (memOrder.status !== "AWAITING_COURIER_ASSIGNMENT" && memOrder.status !== "CREATED") ||
+    (memOrder.assignedCourierName && memOrder.assignedCourierName !== courier.name)
+  ) {
+    res.status(409).json({
+      ok: false,
+      conflict: true,
+      messageAr: "سبقك مندوب آخر لاستلام هذا الطلب أو لم يعد متاحاً",
+    });
+    return;
+  }
+  memOrder.assignedCourierName = courier.name;
+  memOrder.status = "COURIER_ASSIGNED";
+  memOrder.timeline.push({ status: "COURIER_ASSIGNED", occurredAt: new Date() });
+  if (!courierOrders.some((co) => co.orderId === orderId)) {
+    courierOrders.push({
+      orderId: memOrder.orderId,
+      trackingNumber: memOrder.trackingNumber,
+      assignedCourierId: courier.courierId,
+      status: "COURIER_ASSIGNED",
+      pickupAddress: memOrder.sender.address,
+      deliveryAddress: memOrder.recipient.address,
+      recipientName: memOrder.recipient.name,
+      recipientPhone: memOrder.recipient.phone,
+      parcelBrief: memOrder.parcelBrief,
+      feeAmount: memOrder.quote.feeAmount,
+      paymentMethod: memOrder.receipt?.method ?? "E_WALLET",
+      courierRating: null,
+    });
+  }
+  publishNotification({
+    channel: "courier",
+    targetId: null,
+    eventType: "ORDER_CLAIMED",
+    titleAr: "تم استلام الطلب من أحد الكباتن",
+    bodyAr: `تم قبول الطلب (${memOrder.trackingNumber}) وإغلاقه.`,
+    orderId,
+    trackingNumber: memOrder.trackingNumber,
+  });
+  res.json({
+    ok: true,
+    order: {
+      orderId: memOrder.orderId,
+      trackingNumber: memOrder.trackingNumber,
+      parcelBrief: memOrder.parcelBrief,
+      serviceType: memOrder.serviceType,
+      feeAmount: memOrder.quote.feeAmount,
+      driverFee: Math.round(memOrder.quote.feeAmount * 0.75 * 100) / 100,
+      sender: memOrder.sender,
+      recipient: memOrder.recipient,
+    },
+  });
 });
 
 courierRouter.post("/availability", validate(courierSchemas.availability), async (req, res) => {

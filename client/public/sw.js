@@ -73,6 +73,8 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       dir: "rtl",
       lang: "ar",
+      vibrate: [250, 100, 250, 100, 350],
+      requireInteraction: true,
       // The open app shows the same notice under this tag, so it appears once.
       tag: payload.id,
       data: { url: payload.url || "/" },

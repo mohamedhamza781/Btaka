@@ -380,12 +380,33 @@ export class PrismaDispatchRepository
       data: { courierId, status: "COURIER_ASSIGNED", courierAccept: "ACCEPTED" },
     });
     if (count === 0) {
-      return { ok: false as const, messageAr: "الطلب غير متاح أو تم قبوله من مندوب آخر" };
+      return {
+        ok: false as const,
+        conflict: true as const,
+        messageAr: "سبقك مندوب آخر لاستلام هذا الطلب أو لم يعد متاحاً",
+      };
     }
     await prisma.orderTimelineEvent.create({
       data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted by courier" },
     });
-    return { ok: true as const };
+    const updated = await prisma.order.findUnique({ where: { id: orderId } });
+    const sender = (updated?.senderAddress as Record<string, unknown>) ?? {};
+    const recipient = (updated?.recipientAddress as Record<string, unknown>) ?? {};
+    return {
+      ok: true as const,
+      order: updated
+        ? {
+            orderId: updated.id,
+            trackingNumber: updated.trackingNumber,
+            parcelBrief: updated.parcelBrief,
+            serviceType: updated.serviceType,
+            feeAmount: updated.feeAmount,
+            driverFee: updated.driverFee ?? Math.round(updated.feeAmount * 0.75 * 100) / 100,
+            sender: { name: updated.senderName, phone: updated.senderPhone, address: sender },
+            recipient: { name: updated.recipientName, phone: updated.recipientPhone, address: recipient },
+          }
+        : null,
+    };
   }
 
   async respondToAssignment(

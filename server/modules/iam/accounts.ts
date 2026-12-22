@@ -53,6 +53,14 @@ const demoAccounts: Array<Account & { kind: AccountKind; login: string }> = [
     permissions: [],
     passwordHash: demoHash,
   },
+  {
+    kind: "courier",
+    login: "0599777666",
+    id: "drv_2",
+    displayName: "خالد يوسف",
+    permissions: [],
+    passwordHash: demoHash,
+  },
 ];
 
 async function findAccount(
