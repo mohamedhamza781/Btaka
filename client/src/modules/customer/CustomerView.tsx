@@ -125,11 +125,11 @@ const ORDER_STATUS_AR: Record<
 > = {
   CREATED: { label: "طلب جديد", color: "warning" },
   AWAITING_COURIER_ASSIGNMENT: { label: "بانتظار تعيين مندوب", color: "warning" },
-  COURIER_ASSIGNED: { label: "تم تعيين المندوب", color: "primary" },
+  COURIER_ASSIGNED: { label: "في الطريق إليك", color: "primary" },
   PARCEL_PICKED_UP: { label: "تم الاستلام", color: "primary" },
   PICKED_UP: { label: "تم الاستلام", color: "primary" },
   OUT_FOR_DELIVERY: { label: "في الطريق للتسليم", color: "primary" },
-  DELIVERED: { label: "تم التسليم", color: "success" },
+  DELIVERED: { label: "تم التوصيل والتسليم", color: "success" },
   DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
   CANCELLED: { label: "ملغي", color: "error" },
 };
@@ -1719,20 +1719,23 @@ export function CustomerView({
               const renderOrderDetailsBody = (ordData: TrackedOrder) => {
                 const stageIndex =
                   ordData.status === "DELIVERED"
-                    ? 5
-                    : ordData.status === "OUT_FOR_DELIVERY" || ordData.status === "PARCEL_PICKED_UP"
-                      ? 4
-                      : ordData.courierAccept === "ACCEPTED"
-                        ? 3
-                        : ordData.opsStatus === "APPROVED"
-                          ? 2
-                          : 1;
+                    ? 6
+                    : ordData.status === "OUT_FOR_DELIVERY"
+                      ? 5
+                      : ordData.status === "PARCEL_PICKED_UP"
+                        ? 4
+                        : ordData.courierAccept === "ACCEPTED"
+                          ? 3
+                          : ordData.opsStatus === "APPROVED"
+                            ? 2
+                            : 1;
                 const stages = [
                   { step: 1, label: "إرسال" },
-                  { step: 2, label: "موافقة" },
-                  { step: 3, label: "قبول السائق" },
-                  { step: 4, label: "في الطريق" },
-                  { step: 5, label: "تم التسليم" },
+                  { step: 2, label: "تم قبول الطلب" },
+                  { step: 3, label: "في الطريق إليك" },
+                  { step: 4, label: "تم الاستلام" },
+                  { step: 5, label: "في الطريق للتسليم" },
+                  { step: 6, label: "تم التوصيل والتسليم" },
                 ];
                 return (
                   <Box
@@ -2019,12 +2022,18 @@ export function CustomerView({
                                   size="small"
                                   label={
                                     ord.status === "DELIVERED"
-                                      ? "مكتمل"
+                                      ? "تم التوصيل والتسليم"
                                       : ord.opsStatus === "REJECTED" || ord.status === "CANCELLED"
                                         ? "ملغي / مرفوض"
-                                        : ord.opsStatus === "APPROVED"
-                                          ? "قيد التوصيل"
-                                          : "بانتظار الموافقة"
+                                        : ord.status === "OUT_FOR_DELIVERY"
+                                          ? "في الطريق للتسليم"
+                                          : ord.status === "PARCEL_PICKED_UP"
+                                            ? "تم الاستلام"
+                                            : ord.courierAccept === "ACCEPTED"
+                                              ? "في الطريق إليك"
+                                              : ord.opsStatus === "APPROVED"
+                                                ? "تم قبول الطلب"
+                                                : "بانتظار الموافقة"
                                   }
                                   color={
                                     ord.status === "DELIVERED"

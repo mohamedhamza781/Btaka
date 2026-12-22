@@ -1,5 +1,4 @@
 import { logoutFromPortal } from "../../utils/logout.ts";
-import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -28,7 +27,6 @@ import {
   ArrowBack as ArrowBackIcon,
   BuildOutlined as MaintIcon,
   CallOutlined as CallIcon,
-  CameraAltOutlined as CameraIcon,
   CheckCircleOutline as CheckIcon,
   DirectionsCarOutlined as CarIcon,
   ErrorOutline as FailIcon,
@@ -180,10 +178,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [walletPeriod, setWalletPeriod] = useState<"TODAY" | "WEEK" | "MONTH">("TODAY");
   const [historyFilter, setHistoryFilter] = useState<"ALL" | "DELIVERED" | "FAILED">("ALL");
 
-  const [podOpen, setPodOpen] = useState(false);
-  const [podPhoto, setPodPhoto] = useState("");
-  const [podFileName, setPodFileName] = useState("");
-
   const [failOpen, setFailOpen] = useState(false);
   const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
   const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
@@ -325,7 +319,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   async function handleLifecycleStep(
     orderId: string,
     targetStatus: StageUpdate["targetStatus"],
-    photo = "",
   ) {
     const item: StageUpdate = {
       idempotencyKey: `idem_${orderId}_${targetStatus}_${Date.now()}`,
@@ -336,35 +329,22 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     const data = await postCourier("sync", { mutations: [item] });
     if (!data?.ok) return;
     if (data.outcomes?.[0]?.status === "CONFLICT") {
-      setPodOpen(false);
       showDialog({
         kind: "warning",
         title: "تغيرت حالة الطرد",
         message: "مرحلة هذا الطرد تحدّثت من قبل، ربما من العمليات. تم تحديث الشاشة.",
       });
     } else if (targetStatus === "DELIVERED") {
-      setPodOpen(false);
       setActiveParcel(null);
-      // The delivery is saved first; the optional photo is a separate request.
-      const photoSaved = !photo || (await postCourier("proof", { orderId, photo }))?.ok === true;
       showDialog({
-        kind: photoSaved ? "success" : "warning",
-        title: "تم تسليم الطرد بنجاح",
-        message: photoSaved
-          ? "تم توثيق التسليم وإضافته إلى سجل التوصيلات المكتملة."
-          : "تم حفظ التسليم، لكن صورة التسليم لم تُرفع.",
+        kind: "success",
+        title: "تم التوصيل والتسليم بنجاح",
+        message: "تم تأكيد تسليم الطرد وإضافته إلى سجل التوصيلات المكتملة.",
       });
     } else {
       showToast(`تم تحديث حالة الطرد: ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}`, "success");
     }
     await loadDashboard();
-  }
-
-  async function handleConfirmPod() {
-    if (!activeParcel) return;
-    await handleLifecycleStep(activeParcel.orderId, "DELIVERED", podPhoto);
-    setPodPhoto("");
-    setPodFileName("");
   }
 
   async function handleConfirmFail() {
@@ -1403,10 +1383,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       variant="contained"
                       color="success"
                       startIcon={<CheckIcon />}
-                      onClick={() => setPodOpen(true)}
+                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "DELIVERED")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      3. تم التسليم (إثبات التسليم POD)
+                      3. تم التوصيل والتسليم
                     </Button>
                   )}
 
@@ -1426,46 +1406,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           </Stack>
         )}
       </Drawer>
-
-      {/* Proof of Delivery (POD) Dialog */}
-      <Dialog open={podOpen} onClose={() => setPodOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle fontWeight={800}>تأكيد التسليم</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            يمكنك تصوير الطرد عند المستلم كإثبات. الصورة اختيارية وتظهر للعمليات والإدارة فقط.
-          </Typography>
-          <Button component="label" fullWidth variant="outlined" startIcon={<CameraIcon />}>
-            {podFileName ? `تم إرفاق: ${podFileName}` : "التقاط / اختيار صورة (اختياري)"}
-            <input
-              type="file"
-              hidden
-              accept="image/*"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                try {
-                  setPodPhoto(await readReceiptFileAsDataUrl(file));
-                  setPodFileName(file.name);
-                } catch {
-                  showDialog({ kind: "error", title: "ملف غير صالح", message: "يرجى اختيار صورة صالحة." });
-                }
-              }}
-            />
-          </Button>
-          {podPhoto && (
-            <Button size="small" color="inherit" sx={{ mt: 1 }} onClick={() => { setPodPhoto(""); setPodFileName(""); }}>
-              إزالة الصورة
-            </Button>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setPodOpen(false)}>إلغاء</Button>
-          <Button variant="contained" onClick={() => void handleConfirmPod()}>
-            تأكيد التسليم
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       {/* Delivery Failed Reasons Dialog */}
       <Dialog open={failOpen} onClose={() => setFailOpen(false)} fullWidth maxWidth="xs">

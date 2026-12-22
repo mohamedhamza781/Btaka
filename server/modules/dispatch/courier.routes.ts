@@ -141,10 +141,10 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
       titleAr: "تحديث حالة طردك",
       bodyAr:
         last.targetStatus === "DELIVERED"
-          ? "تم تسليم طردك بنجاح!"
+          ? "تم التوصيل والتسليم بنجاح!"
           : last.targetStatus === "OUT_FOR_DELIVERY"
             ? "طردك الآن في الطريق للتسليم."
-            : "تم استلام طردك من المُرسِل.",
+            : "تم الاستلام من المُرسِل.",
       orderId: last.orderId,
     });
   }
@@ -329,8 +329,8 @@ courierRouter.post("/accept", validate(courierSchemas.accept), async (req, res) 
     }
     await notifyOrderCustomer({
       eventType: "COURIER_ASSIGNED",
-      titleAr: "تم تأكيد السائق لطلبك",
-      bodyAr: "وافق السائق على توصيل طردك وسيتوجه للاستلام قريباً.",
+      titleAr: "تم قبول طلبك — السائق في الطريق إليك",
+      bodyAr: "وافق السائق على طلبك وهو الآن في الطريق إليك لاستلام الطرد.",
       orderId,
     });
     res.json({ ok: true, order: out.order });
@@ -499,8 +499,8 @@ courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res
   if (decision === "ACCEPTED") {
     await notifyOrderCustomer({
       eventType: "DRIVER_ACCEPTED",
-      titleAr: "السائق في طريقه لاستلام طردك",
-      bodyAr: "قبل السائق طلبك وبدأت مراحل التوصيل.",
+      titleAr: "تم قبول طلبك — السائق في الطريق إليك",
+      bodyAr: "قبل السائق طلبك وهو الآن في الطريق إليك لاستلام الطرد.",
       orderId,
     });
   }
