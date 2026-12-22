@@ -25,6 +25,7 @@ import {
   b2bOrders,
   b2cOrders,
   complaints,
+  courierOrders,
   couriers,
   deliveryProofs,
   leaveRequests,
@@ -1389,6 +1390,99 @@ adminRouter.patch("/orders/:orderId/address", validate(adminSchemas.updateOrderA
   });
   res.json({ ok: true, orderId, previous, updated, messageAr: "تم تحديث العنوان وإعادة احتساب السعر بنجاح" });
 });
+
+adminRouter.post(
+  "/orders/:orderId/courier-reject-decision",
+  validate(adminSchemas.courierRejectDecision),
+  async (req, res) => {
+    const { orderId } = req.params;
+    const decision = req.body.decision === "REJECTED" ? "REJECTED" : "APPROVED";
+    const note = typeof req.body.note === "string" ? req.body.note.trim() : undefined;
+
+    let courierId: string | null = null;
+    let trackingNumber = orderId;
+
+    if (prismaAdminRepo) {
+      const out = await prismaAdminRepo.decideCourierReject(orderId, decision, note);
+      if (!out.ok) {
+        res.status(409).json({ ok: false, messageAr: "لا يوجد طلب رفض معلق لهذا الطلب" });
+        return;
+      }
+      courierId = out.courierId;
+      trackingNumber = out.trackingNumber;
+    } else {
+      const memOrder = b2cOrders.find((o) => o.orderId === orderId) as
+        | ((typeof b2cOrders)[number] & { courierAccept?: string; failureReason?: string | null })
+        | undefined;
+      if (!memOrder || memOrder.courierAccept !== "REJECT_PENDING") {
+        res.status(409).json({ ok: false, messageAr: "لا يوجد طلب رفض معلق لهذا الطلب" });
+        return;
+      }
+      trackingNumber = memOrder.trackingNumber;
+      const prevCourier = memOrder.assignedCourierName
+        ? couriers.find((c) => c.name === memOrder.assignedCourierName)
+        : undefined;
+      courierId = prevCourier?.courierId ?? null;
+      if (decision === "APPROVED") {
+        memOrder.assignedCourierName = null;
+        memOrder.status = "AWAITING_COURIER_ASSIGNMENT";
+        memOrder.courierAccept = "NONE";
+        memOrder.failureReason = null;
+        const idx = courierOrders.findIndex((co) => co.orderId === orderId);
+        if (idx >= 0) courierOrders.splice(idx, 1);
+      } else {
+        memOrder.courierAccept = "PENDING";
+        memOrder.failureReason = null;
+      }
+    }
+
+    await auditPort.append({
+      entryId: nextId("aud"),
+      actorId: res.locals.staff.staffId,
+      actionType: decision === "APPROVED" ? "COURIER_REJECT_APPROVED" : "COURIER_REJECT_DENIED",
+      targetEntityId: orderId,
+      beforeState: { courierAccept: "REJECT_PENDING" },
+      afterState: { decision, note },
+      occurredAt: new Date(),
+    });
+
+    if (courierId) {
+      publishNotification({
+        channel: "courier",
+        targetId: courierId,
+        eventType: decision === "APPROVED" ? "COURIER_REJECT_APPROVED" : "COURIER_REJECT_DENIED",
+        titleAr:
+          decision === "APPROVED"
+            ? `تم إلغاء إسناد الطلب (${trackingNumber})`
+            : `تم رفض اعتذارك عن الطلب (${trackingNumber})`,
+        bodyAr:
+          decision === "APPROVED"
+            ? "وافقت الإدارة على طلب الرفض، وتم إلغاء الطلب من قائمتك لإعادة إسناده."
+            : "رفضت الإدارة طلب الاعتذار — يرجى متابعة تنفيذ الطلب.",
+        orderId,
+        trackingNumber,
+      });
+    }
+
+    if (decision === "APPROVED") {
+      await notifyOrderCustomer({
+        eventType: "DRIVER_REJECTED",
+        titleAr: "جاري تعيين سائق بديل",
+        bodyAr: "جاري إعادة إسناد طلبك لسائق متاح.",
+        orderId,
+      });
+    }
+
+    res.json({
+      ok: true,
+      decision,
+      messageAr:
+        decision === "APPROVED"
+          ? "تمت الموافقة على رفض المندوب — يمكنك الآن إسناده لمندوب جديد أو إرساله للجميع"
+          : "تم رفض اعتذار المندوب وإبقاء الطلب مسنداً إليه",
+    });
+  },
+);
 
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "APPROVED";

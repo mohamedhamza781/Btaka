@@ -495,4 +495,11 @@ export const adminSchemas = {
       feeOverride: amount.nullish(),
     }),
   },
+  courierRejectDecision: {
+    params: idParams("orderId"),
+    body: z.strictObject({
+      decision: z.enum(["APPROVED", "REJECTED"]),
+      note: text(500).optional(),
+    }),
+  },
 };

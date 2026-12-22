@@ -66,7 +66,7 @@ interface DriverOrder {
   orderId: string;
   trackingNumber: string;
   status: string;
-  courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
+  courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED" | "REJECT_PENDING";
   parcelBrief: string;
   serviceType: string;
   feeAmount: number;
@@ -186,6 +186,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
 
   const [failOpen, setFailOpen] = useState(false);
   const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
+  const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [claimedOrderDialog, setClaimedOrderDialog] = useState<{
     orderId: string;
     trackingNumber: string;
@@ -244,7 +246,14 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER") {
         triggerOrderAlert();
       }
-      if (ev.eventType !== "ORDER_CLAIMED") {
+      if (ev.eventType === "COURIER_REJECT_APPROVED") {
+        setActiveParcel(null);
+        showDialog({
+          kind: "info",
+          title: ev.titleAr,
+          message: ev.bodyAr,
+        });
+      } else if (ev.eventType !== "ORDER_CLAIMED") {
         showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
       }
       void loadDashboard();
@@ -379,25 +388,42 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   async function handleRespondAssignment(
     orderId: string,
     decision: "ACCEPTED" | "REJECTED",
+    reason?: string,
   ) {
-    const data = await postCourier("respond", { orderId, decision });
+    if (decision === "REJECTED" && !reason?.trim()) {
+      setRejectTargetOrderId(orderId);
+      setRejectReason("");
+      return;
+    }
+    const data = await postCourier("respond", {
+      orderId,
+      decision,
+      ...(reason ? { reason: reason.trim() } : {}),
+    });
     if (data?.ok) {
       showDialog({
         kind: decision === "ACCEPTED" ? "success" : "info",
-        title: decision === "ACCEPTED" ? "تم قبول المهمة" : "تم رفض المهمة",
+        title: decision === "ACCEPTED" ? "تم قبول المهمة" : "تم إرسال طلب الرفض للإدارة",
         message: data.messageAr,
       });
-      if (decision === "REJECTED") {
-        setActiveParcel(null);
-      }
+      setRejectTargetOrderId(null);
+      setRejectReason("");
       await loadDashboard();
+    } else if (data && !data.ok) {
+      showDialog({
+        kind: "error",
+        title: "تعذر تنفيذ الطلب",
+        message: data.messageAr ?? "حدث خطأ أثناء إرسال الرد.",
+      });
     }
   }
 
   const profile = dashboard?.courier;
   const activeOrders = dashboard?.activeOrders ?? [];
-  // An unanswered assignment is shown only in the approval list, never twice (Story 25).
-  const pendingOrders = activeOrders.filter((o) => o.courierAccept === "PENDING");
+  // An unanswered or pending-rejection assignment is shown only in the approval list, never twice (Story 25).
+  const pendingOrders = activeOrders.filter(
+    (o) => o.courierAccept === "PENDING" || o.courierAccept === "REJECT_PENDING",
+  );
   const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING") ?? null;
   const availableOrders = dashboard?.availableOrders ?? [];
   const historyOrders = dashboard?.historyOrders ?? [];
@@ -566,25 +592,31 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                           </Box>
                         </Stack>
 
-                        <Stack direction="row" spacing={1}>
-                          <Button
-                            fullWidth
-                            variant="contained"
-                            color="primary"
-                            onClick={() => void handleRespondAssignment(ord.orderId, "ACCEPTED")}
-                            sx={{ fontWeight: 800 }}
-                          >
-                            قبول الطلب وبدء التوصيل
-                          </Button>
-                          <Button
-                            variant="outlined"
-                            color="error"
-                            onClick={() => void handleRespondAssignment(ord.orderId, "REJECTED")}
-                            sx={{ fontWeight: 700 }}
-                          >
-                            رفض
-                          </Button>
-                        </Stack>
+                        {ord.courierAccept === "REJECT_PENDING" ? (
+                          <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                            تم إرسال طلب الرفض ({ord.failureReason || "—"}) — بانتظار موافقة الإدارة/العمليات.
+                          </Alert>
+                        ) : (
+                          <Stack direction="row" spacing={1}>
+                            <Button
+                              fullWidth
+                              variant="contained"
+                              color="primary"
+                              onClick={() => void handleRespondAssignment(ord.orderId, "ACCEPTED")}
+                              sx={{ fontWeight: 800 }}
+                            >
+                              قبول الطلب وبدء التوصيل
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              color="error"
+                              onClick={() => void handleRespondAssignment(ord.orderId, "REJECTED")}
+                              sx={{ fontWeight: 700 }}
+                            >
+                              رفض
+                            </Button>
+                          </Stack>
+                        )}
                       </CardContent>
                     </Card>
                   ))}
@@ -1458,6 +1490,43 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           <Button onClick={() => setFailOpen(false)}>رجوع</Button>
           <Button variant="contained" color="error" onClick={() => void handleConfirmFail()}>
             تحويل لمرتجع
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Courier Rejection Reason Dialog (Pending Admin/Ops Approval) */}
+      <Dialog
+        open={Boolean(rejectTargetOrderId)}
+        onClose={() => setRejectTargetOrderId(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle fontWeight={800}>سبب رفض الطلب</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            لن يتم إلغاء الطلب تلقائياً — سيصل سبب الرفض إلى الإدارة/العمليات للموافقة عليه أولاً.
+          </Typography>
+          <TextField
+            fullWidth
+            multiline
+            rows={3}
+            label="اكتب سبب الاعتذار عن الطلب"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setRejectTargetOrderId(null)}>إلغاء</Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={rejectReason.trim().length < 2}
+            onClick={() => {
+              if (!rejectTargetOrderId) return;
+              void handleRespondAssignment(rejectTargetOrderId, "REJECTED", rejectReason);
+            }}
+          >
+            إرسال طلب الرفض للإدارة
           </Button>
         </DialogActions>
       </Dialog>

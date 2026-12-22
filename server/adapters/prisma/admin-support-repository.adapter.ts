@@ -536,6 +536,53 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async decideCourierReject(
+    orderId: string,
+    decision: "APPROVED" | "REJECTED",
+    note?: string,
+  ): Promise<{ ok: true; courierId: string | null; trackingNumber: string } | { ok: false }> {
+    return prisma.$transaction(async (tx: Tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order || order.courierAccept !== "REJECT_PENDING") {
+        return { ok: false as const };
+      }
+      if (decision === "APPROVED") {
+        await tx.order.update({
+          where: { id: orderId },
+          data: {
+            courierId: null,
+            courierAccept: "NONE",
+            status: "AWAITING_COURIER_ASSIGNMENT",
+            failureReason: null,
+          },
+        });
+        await tx.orderTimelineEvent.create({
+          data: {
+            orderId,
+            status: "AWAITING_COURIER_ASSIGNMENT",
+            note: note?.trim() || "وافقت الإدارة على اعتذار المندوب — بانتظار إعادة الإسناد",
+          },
+        });
+      } else {
+        await tx.order.update({
+          where: { id: orderId },
+          data: {
+            courierAccept: "PENDING",
+            failureReason: null,
+          },
+        });
+        await tx.orderTimelineEvent.create({
+          data: {
+            orderId,
+            status: order.status,
+            note: note?.trim() || "رفضت الإدارة اعتذار المندوب — يرجى متابعة تنفيذ الطلب",
+          },
+        });
+      }
+      return { ok: true as const, courierId: order.courierId, trackingNumber: order.trackingNumber };
+    });
+  }
+
   async setOpsDecision(
     orderId: string,
     decision: "APPROVED" | "REJECTED",

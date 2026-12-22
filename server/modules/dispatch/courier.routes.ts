@@ -456,10 +456,14 @@ courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res
   const courierId = String(res.locals.userId);
   const orderId = String(req.body?.orderId ?? "");
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "ACCEPTED";
-  const reason = typeof req.body?.reason === "string" ? req.body.reason : undefined;
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
 
   if (!orderId) {
     res.status(400).json({ ok: false, messageAr: "معرف الطلب مطلوب" });
+    return;
+  }
+  if (decision === "REJECTED" && reason.length < 2) {
+    res.status(400).json({ ok: false, messageAr: "يرجى كتابة سبب رفض الطلب" });
     return;
   }
 
@@ -469,34 +473,44 @@ courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res
       res.status(400).json(out);
       return;
     }
+  } else {
+    const memOrder = b2cOrders.find((o) => o.orderId === orderId);
+    if (memOrder && decision === "REJECTED") {
+      (memOrder as { courierAccept?: string; failureReason?: string }).courierAccept = "REJECT_PENDING";
+      (memOrder as { failureReason?: string }).failureReason = reason;
+      memOrder.timeline.push({ status: memOrder.status, occurredAt: new Date(), note: `طلب رفض من المندوب: ${reason}` });
+    } else if (memOrder && decision === "ACCEPTED") {
+      (memOrder as { courierAccept?: string }).courierAccept = "ACCEPTED";
+    }
   }
+
   for (const channel of ["ops", "admin"] as const) {
     publishNotification({
       channel,
-      eventType: decision === "ACCEPTED" ? "DRIVER_ACCEPTED" : "DRIVER_REJECTED",
-      titleAr: decision === "ACCEPTED" ? "قبل السائق الطلب" : "رفض السائق الطلب",
+      eventType: decision === "ACCEPTED" ? "DRIVER_ACCEPTED" : "DRIVER_REJECT_REQUESTED",
+      titleAr: decision === "ACCEPTED" ? "قبل السائق الطلب" : "طلب رفض مهمة من مندوب",
       bodyAr:
         decision === "ACCEPTED"
           ? `قبل السائق الطلب (${orderId}) وبدأ مراحل التوصيل.`
-          : `اعتذر السائق عن الطلب (${orderId}) — يرجى اختيار سائق بديل.`,
+          : `طلب السائق الاعتذار عن الطلب (${orderId}) — السبب: ${reason}. يرجى الموافقة أو الرفض.`,
       orderId,
     });
   }
-  await notifyOrderCustomer({
-    eventType: decision === "ACCEPTED" ? "DRIVER_ACCEPTED" : "DRIVER_REJECTED",
-    titleAr: decision === "ACCEPTED" ? "السائق في طريقه لاستلام طردك" : "جاري تعيين سائق بديل",
-    bodyAr:
-      decision === "ACCEPTED"
-        ? "قبل السائق طلبك وبدأت مراحل التوصيل."
-        : "جاري إعادة إسناد طلبك لسائق متاح.",
-    orderId,
-  });
+  if (decision === "ACCEPTED") {
+    await notifyOrderCustomer({
+      eventType: "DRIVER_ACCEPTED",
+      titleAr: "السائق في طريقه لاستلام طردك",
+      bodyAr: "قبل السائق طلبك وبدأت مراحل التوصيل.",
+      orderId,
+    });
+  }
   res.json({
     ok: true,
     decision,
+    pendingApproval: decision === "REJECTED",
     messageAr:
       decision === "ACCEPTED"
-        ? "تم قبول الطلب، يمكنك الآن بدء مراحل التوصيل"
-        : "تم رفض الطلب وإعادته للعمليات لاختيار سائق آخر",
+        ? "تم قبول الطلب، يمكنك البدء بمراحل التوصيل"
+        : "تم إرسال طلب الرفض مع السبب للإدارة للمراجعة والموافقة",
   });
 });

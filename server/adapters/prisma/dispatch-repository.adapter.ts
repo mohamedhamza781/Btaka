@@ -423,20 +423,24 @@ export class PrismaDispatchRepository
       return { ok: false as const, messageAr: "لا يمكن الرد على الطلب في حالته الحالية" };
     }
     const accepted = decision === "ACCEPTED";
+    const trimmedReason = reason?.trim() ?? "";
+    if (!accepted && trimmedReason.length < 2) {
+      return { ok: false as const, messageAr: "يرجى كتابة سبب رفض الطلب" };
+    }
     const note = accepted
       ? "تم قبول الطلب من السائق وبدأت مراحل التوصيل"
-      : reason?.trim() || "اعتذر السائق عن الطلب — بانتظار اختيار سائق بديل";
+      : `طلب رفض من المندوب: ${trimmedReason}`;
     const applied = await this.changeOwnOrder(
       {
         id: orderId,
         courierId,
         status: { in: ALLOWED_FROM.courierRespond },
-        ...(accepted ? { courierAccept: { not: "ACCEPTED" } } : {}),
+        ...(accepted ? { courierAccept: { not: "ACCEPTED" } } : { courierAccept: { not: "REJECT_PENDING" } }),
       },
       accepted
         ? { courierAccept: "ACCEPTED" }
-        : { courierId: null, courierAccept: "REJECTED", status: "AWAITING_COURIER_ASSIGNMENT" },
-      { orderId, status: accepted ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT", note },
+        : { courierAccept: "REJECT_PENDING", failureReason: trimmedReason },
+      { orderId, status: "COURIER_ASSIGNED", note },
     );
     return applied
       ? { ok: true as const }

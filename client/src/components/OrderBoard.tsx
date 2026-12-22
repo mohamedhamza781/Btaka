@@ -171,6 +171,19 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     setFee("");
   }
 
+  async function decideCourierReject(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
+    const ok = await send(
+      `/api/admin/orders/${encodeURIComponent(order.orderId)}/courier-reject-decision`,
+      { decision },
+      decision === "APPROVED"
+        ? "تمت الموافقة على رفض المندوب — يمكنك الآن إسناد الطلب لمندوب جديد أو إرساله للجميع"
+        : "تم رفض اعتذار المندوب وإبقاء الطلب مسنداً إليه",
+    );
+    if (ok && decision === "APPROVED") {
+      openAssign(order);
+    }
+  }
+
   const free = (c: BoardCourier) => c.isAvailable !== false && !c.activeTaskCount;
   const choices = couriers
     .filter((c) => c.isActive !== false)
@@ -202,7 +215,27 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
             تعيين مندوب
           </Button>
         )}
-        {canAssign && current === "accept" && (
+        {canAssign && order.courierAccept === "REJECT_PENDING" && (
+          <>
+            <Button
+              variant="contained"
+              color="warning"
+              disabled={busy}
+              onClick={() => void decideCourierReject(order, "APPROVED")}
+            >
+              موافقة على الرفض وإعادة الإسناد
+            </Button>
+            <Button
+              variant="outlined"
+              color="inherit"
+              disabled={busy}
+              onClick={() => void decideCourierReject(order, "REJECTED")}
+            >
+              رفض الاعتذار
+            </Button>
+          </>
+        )}
+        {canAssign && current === "accept" && order.courierAccept !== "REJECT_PENDING" && (
           <Button variant="outlined" disabled={busy} onClick={() => openAssign(order)}>
             تغيير المندوب
           </Button>
@@ -274,6 +307,14 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                     </Typography>
                     {order.assignedCourierName && (
                       <Typography variant="body2" color="primary">المندوب: {order.assignedCourierName}</Typography>
+                    )}
+                    {order.courierAccept === "REJECT_PENDING" && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        label={`طلب رفض من المندوب: ${order.failureReason || "—"}`}
+                        sx={{ mt: 0.75, fontWeight: 700 }}
+                      />
                     )}
                     {order.payment?.batch && (
                       <Typography variant="caption" color="text.secondary">
