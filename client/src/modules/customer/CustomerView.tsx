@@ -10,11 +10,13 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Collapse,
   Container,
   Drawer,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputAdornment,
   InputLabel,
@@ -62,7 +64,6 @@ import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.t
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
-import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
 import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
 import { PendingOrders } from "../../components/PendingOrders.tsx";
@@ -220,12 +221,8 @@ export function CustomerView({
   const [senderPhone, setSenderPhone] = useState(draft.senderPhone ?? (customer?.phone || ""));
   const [recipientName, setRecipientName] = useState(draft.recipientName ?? "");
   const [recipientPhone, setRecipientPhone] = useState(draft.recipientPhone ?? "");
-  const serviceType = "STANDARD" as const;
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const [isExpress, setIsExpress] = useState(false);
+  const serviceType: "STANDARD" | "EXPRESS" = isExpress ? "EXPRESS" : "STANDARD";
   const [paymentMethod, setPaymentMethod] = useState<"BANK_CARD" | "E_WALLET">("BANK_CARD");
   const [receiptFileName, setReceiptFileName] = useState<string>("");
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string>("");
@@ -326,6 +323,7 @@ export function CustomerView({
     setParcelBrief("");
     setCourierNotes("");
     setIsFragile(false);
+    setIsExpress(false);
     setStoreName("");
     setRecipientName("");
     setRecipientPhone("");
@@ -570,7 +568,7 @@ export function CustomerView({
       return;
     }
     void fetchQuote();
-  }, [pickupArea?.label, deliveryArea?.label]);
+  }, [pickupArea?.label, deliveryArea?.label, serviceType]);
 
   async function handleConfirmAndPay() {
     if (!pickupArea || !deliveryArea) {
@@ -1252,6 +1250,37 @@ export function CustomerView({
                   />
                 </Box>
 
+                {/* Express Delivery Option */}
+                <Box
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 3,
+                    border: isExpress ? "1.5px solid #1241B0" : "1px solid #E2E8F0",
+                    bgcolor: isExpress ? "#EBF1FC" : "#FFFFFF",
+                  }}
+                >
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={isExpress}
+                        onChange={(e) => setIsExpress(e.target.checked)}
+                        color="primary"
+                      />
+                    }
+                    label={
+                      <Box>
+                        <Typography variant="subtitle2" fontWeight={800}>
+                          طلب توصيل سريع فوري
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          يتم احتساب سعر التوصيل السريع حسب المناطق المحددة
+                        </Typography>
+                      </Box>
+                    }
+                    sx={{ m: 0, width: "100%", alignItems: "flex-start" }}
+                  />
+                </Box>
+
                 {/* Fragile Toggle */}
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Stack direction="row" spacing={1.25} alignItems="center">
@@ -1427,9 +1456,22 @@ export function CustomerView({
                         </Typography>
                       </Stack>
                     )}
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
-                      تحدد العمليات وقت التوصيل عند قبول الطلب وتعيين السائق.
-                    </Typography>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={isExpress}
+                          onChange={(e) => setIsExpress(e.target.checked)}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Typography variant="body2" fontWeight={700}>
+                          طلب توصيل سريع فوري {isExpress ? "(مفعّل)" : ""}
+                        </Typography>
+                      }
+                      sx={{ mt: 0.75, mx: 0 }}
+                    />
                   </Box>
 
                   <Box sx={{ mb: 2 }}>
@@ -1702,76 +1744,6 @@ export function CustomerView({
                         تم رفض الطلب: {ordData.opsNote || ordData.failureReason || "يرجى التواصل مع الدعم"}
                       </Alert>
                     )}
-
-                    {(() => {
-                      const isFinished =
-                        ordData.status === "DELIVERED" ||
-                        ordData.status === "CANCELLED" ||
-                        ordData.status === "DELIVERY_FAILED" ||
-                        ordData.opsStatus === "REJECTED";
-                      if (isFinished) return null;
-                      const estMinutes = ordData.etaMinutes ?? null;
-                      if (ordData.opsStatus !== "APPROVED" || estMinutes === null) {
-                        return (
-                          <Box
-                            sx={{
-                              bgcolor: "#F8FAFC",
-                              border: "1px solid #E2E8F0",
-                              borderRadius: "10px",
-                              p: 1.5,
-                              mb: 1.5,
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                            }}
-                          >
-                            <Box>
-                              <Typography variant="body2" fontWeight={700}>
-                                المدة المقدرة للتوصيل
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary">
-                                تحدده العمليات عند قبول الطلب، ثم يبدأ العدّ التنازلي
-                              </Typography>
-                            </Box>
-                            <Typography variant="subtitle2" fontWeight={800} color="text.secondary">
-                              بانتظار العمليات
-                            </Typography>
-                          </Box>
-                        );
-                      }
-                      const remainingMs = etaRemainingMs(estMinutes, ordData.etaSetAt, nowMs) ?? 0;
-                      return (
-                        <Box
-                          sx={{
-                            bgcolor: "#EEF3FB",
-                            border: "1px solid #DBEAFE",
-                            borderRadius: "10px",
-                            p: 1.5,
-                            mb: 1.5,
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <Box>
-                            <Typography variant="body2" fontWeight={700} color="primary.dark">
-                              الوقت المتبقي للتوصيل
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              وقت التوصيل الذي حددته العمليات: {estMinutes} دقيقة
-                            </Typography>
-                          </Box>
-                          <Typography
-                            variant="h6"
-                            fontWeight={800}
-                            color="primary"
-                            sx={{ fontVariantNumeric: "tabular-nums", direction: "ltr" }}
-                          >
-                            {remainingMs > 0 ? formatCountdown(remainingMs) : "قيد الوصول"}
-                          </Typography>
-                        </Box>
-                      );
-                    })()}
 
                     {ordData.opsStatus === "APPROVED" && (
                       <Box
@@ -2073,22 +2045,6 @@ export function CustomerView({
                                   <Typography variant="caption" color="primary" fontWeight={700}>
                                     {ord.quote?.feeAmount ?? 20} ₪
                                   </Typography>
-                                  {ord.opsStatus === "APPROVED" &&
-                                    ord.status !== "DELIVERED" &&
-                                    ord.status !== "CANCELLED" &&
-                                    ord.status !== "DELIVERY_FAILED" && (() => {
-                                      const remMs = etaRemainingMs(ord.etaMinutes, ord.etaSetAt, nowMs);
-                                      if (remMs === null) return null;
-                                      return (
-                                        <Chip
-                                          size="small"
-                                          label={remMs > 0 ? `متبقي ${formatCountdown(remMs)}` : "قيد الوصول"}
-                                          color="primary"
-                                          variant="outlined"
-                                          sx={{ height: 22, fontSize: "0.7rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
-                                        />
-                                      );
-                                    })()}
                                 </Stack>
                                 <Typography variant="caption" color="text.secondary">
                                   {isExpanded ? "اضغط للإغلاق ▲" : "اضغط لمتابعة مراحل التوصيل ▼"}
