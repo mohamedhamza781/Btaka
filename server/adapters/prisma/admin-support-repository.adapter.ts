@@ -913,6 +913,111 @@ export class PrismaAdminSupportRepository
     return Number.isFinite(km) && km > 0 ? km : null;
   }
 
+  async updateOrderAddressAndFee(
+    orderId: string,
+    input: {
+      pickupArea?: string;
+      pickupDetails?: string;
+      deliveryArea?: string;
+      deliveryDetails?: string;
+      feeOverride?: number | null;
+    },
+  ) {
+    return prisma.$transaction(async (tx: Tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order) return { ok: false as const, error: "NotFound" as const };
+      if (["DELIVERED", "RETURNED_TO_SENDER", "CANCELLED"].includes(order.status)) {
+        return { ok: false as const, error: "TerminalStatus" as const };
+      }
+
+      const prevSender = (order.senderAddress as Record<string, unknown>) ?? {};
+      const prevRecipient = (order.recipientAddress as Record<string, unknown>) ?? {};
+      const prevFromArea = String(prevSender.area ?? "");
+      const prevToArea = String(prevRecipient.area ?? "");
+      const newFromArea = input.pickupArea?.trim() || prevFromArea;
+      const newToArea = input.deliveryArea?.trim() || prevToArea;
+
+      const [zones, rules] = await Promise.all([
+        tx.serviceZone.findMany({ where: { name: { in: [newFromArea, newToArea] } } }),
+        tx.zonePricingRule.findMany({
+          where: {
+            isActive: true,
+            OR: [
+              { fromZone: newFromArea, toZone: newToArea },
+              { fromZone: newToArea, toZone: newFromArea },
+            ],
+          },
+        }),
+      ]);
+
+      const normalizedRules = rules.map((r) => ({
+        ...r,
+        distanceKm: r.distanceKm != null ? Number(r.distanceKm) : null,
+      }));
+      const zoneFee = resolveZoneFee(
+        zones,
+        normalizedRules,
+        newFromArea,
+        newToArea,
+        order.serviceType === "EXPRESS" ? "EXPRESS" : "STANDARD",
+      );
+      const fromZoneRow = zones.find((z) => z.name === newFromArea);
+      const toZoneRow = zones.find((z) => z.name === newToArea);
+
+      const newFee =
+        typeof input.feeOverride === "number" && input.feeOverride > 0
+          ? input.feeOverride
+          : zoneFee !== null
+            ? zoneFee
+            : order.feeAmount;
+
+      const nextSender = {
+        ...prevSender,
+        area: newFromArea,
+        neighborhood: newFromArea,
+        ...(fromZoneRow ? { governorate: fromZoneRow.governorate } : {}),
+        ...(input.pickupDetails !== undefined ? { details: input.pickupDetails.trim() } : {}),
+      };
+      const nextRecipient = {
+        ...prevRecipient,
+        area: newToArea,
+        neighborhood: newToArea,
+        ...(toZoneRow ? { governorate: toZoneRow.governorate } : {}),
+        ...(input.deliveryDetails !== undefined ? { details: input.deliveryDetails.trim() } : {}),
+      };
+
+      const matchedRule = normalizedRules.find(
+        (r) =>
+          (r.fromZone === newFromArea && r.toZone === newToArea) ||
+          (r.fromZone === newToArea && r.toZone === newFromArea),
+      );
+      const nextDistanceKm = matchedRule?.distanceKm && matchedRule.distanceKm > 0 ? matchedRule.distanceKm : 0;
+
+      await tx.order.update({
+        where: { id: orderId },
+        data: {
+          senderAddress: nextSender,
+          recipientAddress: nextRecipient,
+          feeAmount: newFee,
+        },
+      });
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: order.status,
+          note: `تم تعديل مسار الطلب (${newFromArea} ← ${newToArea}) وتحديث الرسوم إلى ${newFee} ₪`,
+        },
+      });
+
+      return {
+        ok: true as const,
+        courierId: order.courierId,
+        previous: { fromArea: prevFromArea, toArea: prevToArea, feeAmount: order.feeAmount },
+        updated: { fromArea: newFromArea, toArea: newToArea, feeAmount: newFee, distanceKm: nextDistanceKm },
+      };
+    });
+  }
+
   async deleteZonePricingRule(ruleId: string) {
     await prisma.zonePricingRule.deleteMany({ where: { id: ruleId } });
   }

@@ -67,6 +67,7 @@ import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
+import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -305,6 +306,7 @@ export function AdminView() {
   const [zoneExpressFee, setZoneExpressFee] = useState("");
   const [zoneDistanceKm, setZoneDistanceKm] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<AdminOverview["orders"][number] | null>(null);
+  const [addressEditOpen, setAddressEditOpen] = useState(false);
   const { showDialog, showConfirm, showToast } = useNotify();
   const [payoutTarget, setPayoutTarget] = useState<PayoutTarget | null>(null);
   const older = useOlderOrders(overview?.orders, overview?.olderOrdersCursor);
@@ -2369,6 +2371,16 @@ export function AdminView() {
                     سعر التوصيل: {selectedOrder.quote.feeAmount} ₪
                   </Typography>
                 )}
+                {canEditOrderAddress(selectedOrder.status) && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setAddressEditOpen(true)}
+                    sx={{ mt: 1.25 }}
+                  >
+                    تعديل المنطقة / إعادة التسعير
+                  </Button>
+                )}
               </Box>
 
               <DeliveryProof orderId={selectedOrder.orderId} status={selectedOrder.status} />
@@ -2433,6 +2445,18 @@ export function AdminView() {
           <Button onClick={() => setSelectedOrder(null)}>إغلاق</Button>
         </DialogActions>
       </Dialog>
+      <OrderAddressEditDialog
+        open={addressEditOpen}
+        order={selectedOrder}
+        zones={overview?.serviceZones ?? []}
+        onClose={() => setAddressEditOpen(false)}
+        onSaved={(message) => {
+          setSelectedOrder(null);
+          showToast(message, "success");
+          void loadOverview();
+        }}
+        onError={(message) => showToast(message, "error")}
+      />
       <PayoutDialog
         target={payoutTarget}
         onClose={() => setPayoutTarget(null)}

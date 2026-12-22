@@ -111,4 +111,35 @@ describe("Story 11: zone delivery pricing", () => {
     assert.equal(qData.quote.distanceKm, 4.2);
     assert.equal(qData.quote.fixedZonePricing, true);
   });
+
+  it("ac_11_6: admin/ops can update an active order area and automatically reprice it", async () => {
+    const at = (area: string) => ({ governorate: "GAZA", city: "غزة", area, neighborhood: area, details: "d" });
+    const created = await send("POST", "/api/b2c/orders", {
+      sender: { name: "سالم", phone: "0599111222", address: at("السرايا") },
+      recipient: { name: "أحمد", phone: "0599333444", address: at("الجندي") },
+      parcelBrief: "طرد",
+      serviceType: "STANDARD",
+      scheduleType: "IMMEDIATE",
+      paymentMethod: "E_WALLET",
+      receiptUrl: "data:image/png;base64,iVBORw0KGgo=",
+    });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    const orderId = createdBody.order.orderId as string;
+    assert.equal(createdBody.order.quote.feeAmount, 10);
+
+    const unauth = await send("PATCH", `/api/admin/orders/${orderId}/address`, { deliveryArea: "تل الهوا - مخبز اليازجي" }, "");
+    assert.equal(unauth.status, 401);
+
+    const patched = await send("PATCH", `/api/admin/orders/${orderId}/address`, {
+      deliveryArea: "تل الهوا - مخبز اليازجي",
+      deliveryDetails: "بجانب المخبز",
+    });
+    assert.equal(patched.status, 200);
+    const patchedBody = await patched.json();
+    assert.equal(patchedBody.ok, true);
+    assert.equal(patchedBody.updated.toArea, "تل الهوا - مخبز اليازجي");
+    assert.equal(patchedBody.updated.feeAmount, 12);
+    assert.equal(patchedBody.updated.distanceKm, 4.2);
+  });
 });

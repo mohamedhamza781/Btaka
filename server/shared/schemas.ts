@@ -478,4 +478,14 @@ export const adminSchemas = {
   },
   messageAttachment: { params: idParams("messageId") },
   deleteZonePricing: { params: idParams("ruleId") },
+  updateOrderAddress: {
+    params: idParams("orderId"),
+    body: z.strictObject({
+      pickupArea: text(120).min(1).optional(),
+      pickupDetails: text(300).optional(),
+      deliveryArea: text(120).min(1).optional(),
+      deliveryDetails: text(300).optional(),
+      feeOverride: amount.nullish(),
+    }),
+  },
 };

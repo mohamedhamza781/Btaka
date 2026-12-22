@@ -19,6 +19,7 @@ import {
   assignCourierWithAudit,
 } from "../iam/rbac-audit.ts";
 import { adminUpdateComplaint, type ComplaintStatus } from "../support/complaints-and-notify.ts";
+import { resolveZoneDistance, resolveZoneFee } from "../pricing/zone-fee.ts";
 import {
   auditEntries,
   b2bOrders,
@@ -1177,6 +1178,133 @@ adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), as
     orderId,
   });
   res.json({ ok: true, status: stage, messageAr: "تم تحديث مرحلة الطرد وإشعار الزبون" });
+});
+
+adminRouter.patch("/orders/:orderId/address", validate(adminSchemas.updateOrderAddress), async (req, res) => {
+  const { orderId } = req.params;
+  const body = req.body as {
+    pickupArea?: string;
+    pickupDetails?: string;
+    deliveryArea?: string;
+    deliveryDetails?: string;
+    feeOverride?: number | null;
+  };
+  if (
+    body.pickupArea === undefined &&
+    body.pickupDetails === undefined &&
+    body.deliveryArea === undefined &&
+    body.deliveryDetails === undefined &&
+    body.feeOverride === undefined
+  ) {
+    res.status(400).json({ ok: false, messageAr: "يرجى تحديد حقل واحد على الأقل للتعديل" });
+    return;
+  }
+
+  let courierId: string | null = null;
+  let previous: { fromArea: string; toArea: string; feeAmount: number };
+  let updated: { fromArea: string; toArea: string; feeAmount: number; distanceKm: number };
+
+  if (prismaAdminRepo) {
+    const result = await prismaAdminRepo.updateOrderAddressAndFee(orderId, body);
+    if (!result.ok) {
+      res.status(result.error === "NotFound" ? 404 : 409).json({
+        ok: false,
+        messageAr:
+          result.error === "NotFound"
+            ? "الطلب غير موجود"
+            : "لا يمكن تعديل عنوان أو تسعير طلب منتهٍ",
+      });
+      return;
+    }
+    courierId = result.courierId;
+    previous = result.previous;
+    updated = result.updated;
+  } else {
+    const b2c = b2cOrders.find((o) => o.orderId === orderId);
+    const b2b = b2c ? undefined : b2bOrders.find((o) => o.orderId === orderId);
+    const order = b2c ?? b2b;
+    if (!order) {
+      res.status(404).json({ ok: false, messageAr: "الطلب غير موجود" });
+      return;
+    }
+    if (["DELIVERED", "RETURNED_TO_SENDER", "CANCELLED"].includes(order.status)) {
+      res.status(409).json({ ok: false, messageAr: "لا يمكن تعديل عنوان أو تسعير طلب منتهٍ" });
+      return;
+    }
+
+    const senderAddr = b2c ? b2c.sender.address : b2b!.pickupAddress;
+    const recipientAddr = order.recipient.address;
+    const prevFromArea = senderAddr.area;
+    const prevToArea = recipientAddr.area;
+    const prevFee = b2c ? b2c.quote.feeAmount : b2b!.feeAmount;
+
+    const newFromArea = body.pickupArea?.trim() || prevFromArea;
+    const newToArea = body.deliveryArea?.trim() || prevToArea;
+    const fromZoneRow = serviceZones.find((z) => z.name === newFromArea);
+    const toZoneRow = serviceZones.find((z) => z.name === newToArea);
+
+    senderAddr.area = newFromArea;
+    senderAddr.neighborhood = newFromArea;
+    if (fromZoneRow) senderAddr.governorate = fromZoneRow.governorate;
+    if (body.pickupDetails !== undefined) senderAddr.details = body.pickupDetails.trim();
+
+    recipientAddr.area = newToArea;
+    recipientAddr.neighborhood = newToArea;
+    if (toZoneRow) recipientAddr.governorate = toZoneRow.governorate;
+    if (body.deliveryDetails !== undefined) recipientAddr.details = body.deliveryDetails.trim();
+
+    const serviceType = b2c ? b2c.serviceType : b2b!.serviceType;
+    const zoneFee = resolveZoneFee(serviceZones, zonePairRules, newFromArea, newToArea, serviceType);
+    const newFee =
+      typeof body.feeOverride === "number" && body.feeOverride > 0
+        ? body.feeOverride
+        : zoneFee !== null
+          ? zoneFee
+          : prevFee;
+    const pairDistanceKm = resolveZoneDistance(zonePairRules, newFromArea, newToArea);
+    const nextDistanceKm = pairDistanceKm ?? (b2c ? b2c.quote.distanceKm : 0);
+
+    if (b2c) {
+      b2c.quote.feeAmount = newFee;
+      b2c.quote.distanceKm = nextDistanceKm;
+      if (zoneFee !== null && (body.feeOverride === undefined || body.feeOverride === null)) {
+        b2c.quote.fixedZonePricing = true;
+      }
+    } else if (b2b) {
+      b2b.feeAmount = newFee;
+    }
+    const courierName = b2c ? b2c.assignedCourierName : (b2b!.assignedCourier?.name ?? null);
+    courierId = courierName ? (couriers.find((c) => c.name === courierName)?.courierId ?? null) : null;
+    previous = { fromArea: prevFromArea, toArea: prevToArea, feeAmount: prevFee };
+    updated = { fromArea: newFromArea, toArea: newToArea, feeAmount: newFee, distanceKm: nextDistanceKm };
+  }
+
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "ORDER_ADDRESS_REPRICED",
+    targetEntityId: orderId,
+    beforeState: previous,
+    afterState: updated,
+    occurredAt: new Date(),
+  });
+  if (courierId) {
+    publishNotification({
+      channel: "courier",
+      targetId: courierId,
+      eventType: "DELIVERY_STAGE_UPDATED",
+      titleAr: "تم تعديل عنوان أو تسعير طلب",
+      bodyAr: `المسار الجديد (${updated.fromArea} ← ${updated.toArea}) — الرسوم: ${updated.feeAmount} ₪`,
+      orderId,
+    });
+  }
+  await notifyOrderCustomer({
+    eventType: "DELIVERY_STAGE_UPDATED",
+    titleAr: "تم تحديث عنوان وتسعير طلبك",
+    bodyAr: `تم تعديل مسار التوصيل إلى (${updated.fromArea} ← ${updated.toArea}) وتحديث الرسوم إلى ${updated.feeAmount} ₪.`,
+    orderId,
+  });
+  res.json({ ok: true, orderId, previous, updated, messageAr: "تم تحديث العنوان وإعادة احتساب السعر بنجاح" });
 });
 
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {

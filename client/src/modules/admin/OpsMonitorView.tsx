@@ -68,6 +68,7 @@ import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 
@@ -272,6 +273,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [selectedMapDriver, setSelectedMapDriver] = useState<MonitorCourier | null>(null);
 
   const [timelineOrder, setTimelineOrder] = useState<MonitorOrder | null>(null);
+  const [addressEditOpen, setAddressEditOpen] = useState(false);
   const [issueOrder, setIssueOrder] = useState<MonitorOrder | null>(null);
   const [issueDetails, setIssueDetails] = useState("");
   const [stageOrder, setStageOrder] = useState<MonitorOrder | null>(null);
@@ -1258,6 +1260,16 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                     سعر التوصيل: {timelineOrder.quote.feeAmount} ₪
                   </Typography>
                 )}
+                {canEditOrderAddress(timelineOrder.status) && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setAddressEditOpen(true)}
+                    sx={{ mt: 1 }}
+                  >
+                    تعديل المنطقة / إعادة التسعير
+                  </Button>
+                )}
               </Box>
               <DeliveryProof orderId={timelineOrder.orderId} status={timelineOrder.status} />
               <CourierDeductionPanel orderId={timelineOrder.orderId} courierName={timelineOrder.assignedCourierName} />
@@ -1331,6 +1343,20 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
           <Button onClick={() => setTimelineOrder(null)}>إغلاق</Button>
         </DialogActions>
       </Dialog>
+
+      {/* Edit order pickup/delivery area and reprice */}
+      <OrderAddressEditDialog
+        open={addressEditOpen}
+        order={timelineOrder}
+        zones={serviceZones}
+        onClose={() => setAddressEditOpen(false)}
+        onSaved={(message) => {
+          setTimelineOrder(null);
+          showToast(message, "success");
+          void loadData();
+        }}
+        onError={(message) => showToast(message, "error")}
+      />
 
       {/* Manual stage update when the courier has no connection */}
       <Dialog open={Boolean(stageOrder)} onClose={() => setStageOrder(null)} fullWidth maxWidth="xs">
