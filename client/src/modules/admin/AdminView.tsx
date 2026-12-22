@@ -67,6 +67,7 @@ import { CouriersSection } from "../../components/CouriersSection.tsx";
 import { CustomersSection } from "../../components/CustomersSection.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { mergeCourierLive, useCourierLive } from "../../hooks/useCourierLive.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
@@ -89,6 +90,7 @@ interface AdminOverview {
     bankAccountNumber: string;
     walletName: string;
     walletNumber: string;
+    supportPhone?: string;
     paymentNoteAr: string;
     paymentQr?: string;
     bankTransferEnabled: boolean;
@@ -315,6 +317,7 @@ export function AdminView() {
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [walletName, setWalletName] = useState("");
   const [walletNumber, setWalletNumber] = useState("");
+  const [supportPhone, setSupportPhone] = useState("");
   const [paymentNoteAr, setPaymentNoteAr] = useState(
     "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
   );
@@ -375,6 +378,7 @@ export function AdminView() {
           setBankAccountNumber(data.paymentSettings.bankAccountNumber);
           setWalletName(data.paymentSettings.walletName);
           setWalletNumber(data.paymentSettings.walletNumber);
+          setSupportPhone(data.paymentSettings.supportPhone ?? "");
           setPaymentNoteAr(data.paymentSettings.paymentNoteAr);
           setBankTransferEnabled(data.paymentSettings.bankTransferEnabled);
           setEWalletEnabled(data.paymentSettings.eWalletEnabled);
@@ -396,6 +400,9 @@ export function AdminView() {
   }, []);
 
   useLiveRefresh(() => void loadOverview(true));
+  useCourierLive((live) =>
+    setOverview((prev) => (prev ? { ...prev, couriers: mergeCourierLive(prev.couriers, live) } : prev)),
+  );
 
   useRealtimeNotifications("admin", "admin", (ev) => {
     showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
@@ -518,6 +525,7 @@ export function AdminView() {
         bankAccountNumber,
         walletName,
         walletNumber,
+        supportPhone,
         paymentNoteAr,
         bankTransferEnabled,
         eWalletEnabled,
@@ -1514,6 +1522,15 @@ export function AdminView() {
                       onChange={(e) => setWalletNumber(e.target.value)}
                     />
                   </Stack>
+                </Grid2>
+                <Grid2 size={{ xs: 12, md: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="رقم الدعم الفني لبتكه (يظهر للزبون والمندوب عند الإلغاء)"
+                    value={supportPhone}
+                    onChange={(e) => setSupportPhone(e.target.value)}
+                    inputProps={{ dir: "ltr" }}
+                  />
                 </Grid2>
                 <Grid2 size={{ xs: 12 }}>
                   <TextField

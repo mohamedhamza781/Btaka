@@ -61,6 +61,12 @@ import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
 export const adminRouter = catchAsyncErrors(Router());
 
+/** What a courier reads when an assigned order is cancelled, with the support number set in the system. */
+async function courierCancelBody(orderId: string): Promise<string> {
+  const phone = (await currentConfig()).paymentSettings.supportPhone;
+  return `تم إلغاء العملية (${orderId}).${phone ? ` للاستفسار تواصل مع الدعم الفني لبتكه: ${phone}` : ""}`;
+}
+
 function rejectState(res: Response): void {
   res.status(409).json({
     ok: false,
@@ -178,6 +184,7 @@ async function currentConfig(): Promise<typeof operationsState> {
       bankAccountNumber: c.bankAccountNumber,
       walletName: c.walletName,
       walletNumber: c.walletNumber,
+      supportPhone: c.supportPhone,
       paymentNoteAr: c.paymentNoteAr,
       paymentQr: c.paymentQr ?? "",
       bankTransferEnabled: c.bankTransferEnabled,
@@ -773,8 +780,8 @@ adminRouter.post("/orders/:orderId/cancel-decision", validate(adminSchemas.cance
       channel: "courier",
       targetId: result.courierId,
       eventType: "ORDER_CANCELLED",
-      titleAr: "تم إلغاء طرد",
-      bodyAr: `ألغي الطرد (${orderId}) بطلب من الزبون.`,
+      titleAr: "تم إلغاء العملية",
+      bodyAr: await courierCancelBody(orderId),
       orderId,
     });
   }
@@ -900,6 +907,7 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
     bankAccountNumber: typeof req.body?.bankAccountNumber === "string" ? req.body.bankAccountNumber.trim() : saved.bankAccountNumber,
     walletName: typeof req.body?.walletName === "string" ? req.body.walletName.trim() : saved.walletName,
     walletNumber: typeof req.body?.walletNumber === "string" ? req.body.walletNumber.trim() : saved.walletNumber,
+    supportPhone: typeof req.body?.supportPhone === "string" ? req.body.supportPhone.trim() : saved.supportPhone,
     paymentNoteAr: typeof req.body?.paymentNoteAr === "string" ? req.body.paymentNoteAr.trim() : saved.paymentNoteAr,
     bankTransferEnabled:
       typeof req.body?.bankTransferEnabled === "boolean" ? req.body.bankTransferEnabled : saved.bankTransferEnabled,
@@ -922,6 +930,7 @@ adminRouter.post("/payment-settings", validate(adminSchemas.paymentSettings), as
         bankAccountNumber: config.bankAccountNumber,
         walletName: config.walletName,
         walletNumber: config.walletNumber,
+        supportPhone: config.supportPhone,
         paymentNoteAr: config.paymentNoteAr,
         paymentQr: presentImage(config.paymentQr) ?? "",
         bankTransferEnabled: config.bankTransferEnabled,
@@ -1075,6 +1084,14 @@ adminRouter.patch("/couriers/:courierId/vehicle-name", validate(adminSchemas.cou
     bodyAr: vehicleName ? `تم تحديد مركبتك: ${vehicleName}` : "تم مسح اسم المركبة المسجلة لك",
   });
   res.json({ ok: true, vehicleName });
+});
+
+adminRouter.get("/couriers-live", validate(), async (_req, res) => {
+  if (!prismaAdminRepo) {
+    res.json({ ok: true, couriers: [] });
+    return;
+  }
+  res.json({ ok: true, couriers: await prismaAdminRepo.courierLiveStatus() });
 });
 
 adminRouter.get("/customers", validate(), async (_req, res) => {
@@ -1835,9 +1852,21 @@ adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecis
       return;
     }
   }
+  const assignedCourier =
+    decision === "REJECTED" && prismaAdminRepo ? await prismaAdminRepo.orderCourierId(req.params.orderId) : null;
   if (prismaAdminRepo && !(await prismaAdminRepo.setOpsDecision(req.params.orderId, decision, note, req.body?.etaMinutes))) {
     rejectState(res);
     return;
+  }
+  if (assignedCourier) {
+    publishNotification({
+      channel: "courier",
+      targetId: assignedCourier,
+      eventType: "ORDER_CANCELLED",
+      titleAr: "تم إلغاء العملية",
+      bodyAr: await courierCancelBody(req.params.orderId),
+      orderId: req.params.orderId,
+    });
   }
   await notifyOrderCustomer({
     eventType: decision === "APPROVED" ? "OPS_APPROVED" : "OPS_REJECTED",

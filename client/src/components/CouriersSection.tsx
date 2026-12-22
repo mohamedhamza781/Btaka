@@ -5,6 +5,7 @@ import {
   ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
+import { mergeCourierLive, useCourierLive } from "../hooks/useCourierLive.ts";
 import { CourierRequestsPanel } from "./CourierRequestsPanel.tsx";
 import { CourierReportPanel } from "./CourierReportPanel.tsx";
 
@@ -77,6 +78,7 @@ export function CouriersSection({ balances = [] }: {
     void load();
   }, [load]);
   useLiveRefresh(() => void load());
+  useCourierLive((live) => setRows((prev) => mergeCourierLive(prev, live)));
 
   const topRated = rows.find((r) => r.rating !== null);
   const busiest = [...rows].sort((a, b) => b.delivered - a.delivered).find((r) => r.delivered > 0);

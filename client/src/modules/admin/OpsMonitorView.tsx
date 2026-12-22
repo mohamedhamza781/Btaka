@@ -70,6 +70,7 @@ import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { mergeCourierLive, useCourierLive } from "../../hooks/useCourierLive.ts";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
 import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
@@ -376,6 +377,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   }, []);
 
   useLiveRefresh(() => void loadData(true));
+  useCourierLive((live) => setCouriers((prev) => mergeCourierLive(prev, live)));
 
   const { permission: pushPermission, requestPushPermission } = useRealtimeNotifications(
     "ops",

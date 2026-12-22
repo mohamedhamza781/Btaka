@@ -84,6 +84,8 @@ model OperationsConfig {
   walletName          String   @default("")
   walletNumber        String   @default("")
   paymentQr            String? // data URL uploaded by an admin
+  /// Batka technical support number shown to customers and couriers.
+  supportPhone        String   @default("")
   paymentNoteAr       String   @default("يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع")
   bankTransferEnabled Boolean  @default(true)
   eWalletEnabled      Boolean  @default(true)

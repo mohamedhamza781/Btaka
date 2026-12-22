@@ -175,6 +175,19 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     );
   }
 
+  /** The customer phoned support after a courier was assigned: staff cancel the order. */
+  function cancelAssigned(order: BoardOrder) {
+    showDialog({
+      kind: "warning",
+      title: "إلغاء الطلب بطلب الزبون",
+      message: `سيتم إلغاء الطلب ${order.trackingNumber} وإشعار المندوب والزبون. هل تريد المتابعة؟`,
+      primaryActionLabel: "نعم، إلغاء الطلب",
+      onPrimaryAction: () =>
+        void send(decisionUrl(order.orderId), { decision: "REJECTED", note: "أُلغي بطلب الزبون عبر الدعم الفني" }, "تم إلغاء الطلب"),
+      closeLabel: "تراجع",
+    });
+  }
+
   async function decideCourierReject(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
     const ok = await send(
       `/api/admin/orders/${encodeURIComponent(order.orderId)}/courier-reject-decision`,
@@ -248,6 +261,11 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
               رفض الاعتذار
             </Button>
           </>
+        )}
+        {canAssign && order.status === "COURIER_ASSIGNED" && order.courierAccept !== "REJECT_PENDING" && (
+          <Button color="error" disabled={busy} onClick={() => cancelAssigned(order)}>
+            إلغاء الطلب (بطلب الزبون)
+          </Button>
         )}
         {canAssign && current === "accept" && order.courierAccept !== "REJECT_PENDING" && (
           <Button variant="outlined" disabled={busy} onClick={() => openAssign(order)}>

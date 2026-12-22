@@ -328,7 +328,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER" || ev.eventType === "PAYOUT_SETTLED") {
         triggerOrderAlert();
       }
-      if (ev.eventType === "COURIER_REJECT_APPROVED" || ev.eventType === "PAYOUT_SETTLED") {
+      if (ev.eventType === "ORDER_CANCELLED") {
+        setActiveParcel(null);
+        showDialog({ kind: "warning", title: ev.titleAr, message: ev.bodyAr });
+      } else if (ev.eventType === "COURIER_REJECT_APPROVED" || ev.eventType === "PAYOUT_SETTLED") {
         if (ev.eventType === "COURIER_REJECT_APPROVED") setActiveParcel(null);
         showDialog({
           kind: ev.eventType === "PAYOUT_SETTLED" ? "success" : "info",
@@ -579,8 +582,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       py: 0.75,
                       px: 1.5,
                       borderRadius: 2,
-                      bgcolor: "#F59E0B",
-                      color: "#1F2937",
+                      bgcolor: "#D97706",
+                      color: "#FFFFFF",
                       textAlign: "center",
                       fontWeight: 800,
                       fontSize: "0.85rem",

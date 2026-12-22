@@ -210,6 +210,7 @@ export class PrismaAdminSupportRepository
     bankAccountNumber: string;
     walletName: string;
     walletNumber: string;
+    supportPhone: string;
     paymentNoteAr: string;
     bankTransferEnabled: boolean;
     eWalletEnabled: boolean;
@@ -320,7 +321,9 @@ export class PrismaAdminSupportRepository
       prisma.courier.findUnique({ where: { id: courierId } }),
     ]);
     if (!order || !courier) return "الطلب أو السائق غير موجود";
-    if (order.opsStatus === "REJECTED" || !canAct("assign", order.status)) {
+    // A courier only ever sees an order after Operations approved it.
+    if (order.opsStatus !== "APPROVED") return "يجب موافقة العمليات على الطلب قبل إسناده لسائق";
+    if (!canAct("assign", order.status)) {
       return "لا يمكن تعيين سائق لهذا الطلب في حالته الحالية";
     }
     if (order.courierId === courierId && order.status === "COURIER_ASSIGNED") {
@@ -448,7 +451,7 @@ export class PrismaAdminSupportRepository
         where: {
           id: orderId,
           status: { in: ALLOWED_FROM.assign },
-          opsStatus: { not: "REJECTED" },
+          opsStatus: "APPROVED",
           // Never the same courier twice, even for two requests at once (Story 25).
           // `courierId: null` is listed because `not` skips empty values in SQL.
           OR: [
@@ -499,7 +502,7 @@ export class PrismaAdminSupportRepository
         where: {
           id: orderId,
           status: { in: ALLOWED_FROM.assign },
-          opsStatus: { not: "REJECTED" },
+          opsStatus: "APPROVED",
         },
         data: {
           courierId: null,
@@ -796,6 +799,30 @@ export class PrismaAdminSupportRepository
 
   async deleteAd(adId: string) {
     await prisma.adBanner.deleteMany({ where: { id: adId } });
+  }
+
+  async orderCourierId(orderId: string): Promise<string | null> {
+    const row = await prisma.order.findUnique({ where: { id: orderId }, select: { courierId: true } });
+    return row?.courierId ?? null;
+  }
+
+  /** Light status of every courier, polled by the dashboards so availability and busy state stay current. */
+  async courierLiveStatus() {
+    const [couriers, active] = await Promise.all([
+      prisma.courier.findMany({ select: { id: true, isActive: true, isAvailable: true } }),
+      prisma.order.groupBy({
+        by: ["courierId"],
+        where: { courierId: { not: null }, status: { in: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"] } },
+        _count: { _all: true },
+      }),
+    ]);
+    const busy = new Map(active.map((a) => [a.courierId, a._count._all]));
+    return couriers.map((c) => ({
+      courierId: c.id,
+      isActive: c.isActive,
+      isAvailable: c.isAvailable,
+      activeTaskCount: busy.get(c.id) ?? 0,
+    }));
   }
 
   /** Every registered customer with contact data, saved addresses and order history totals. */

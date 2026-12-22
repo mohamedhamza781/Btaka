@@ -251,9 +251,12 @@ b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.canc
       return;
     }
     if (out.mode === "NOT_CANCELLABLE") {
+      const phone = prismaConfigRepo ? (await prismaConfigRepo.getOperationsConfig()).supportPhone : "";
       res.status(400).json({
         ok: false,
-        messageAr: "لا يمكن إلغاء الطلب، أو يوجد طلب إلغاء سابق عليه",
+        messageAr: `لا يمكن إلغاء الطلب من التطبيق بعد تعيين مندوب، أو يوجد طلب إلغاء سابق عليه${
+          phone ? `. للإلغاء اتصل بالدعم الفني: ${phone}` : ""
+        }`,
       });
       return;
     }
@@ -451,6 +454,7 @@ b2cRouter.get("/payment-settings", validate(), async (_req, res) => {
         bankAccountNumber: cfg.bankAccountNumber,
         walletName: cfg.walletName,
         walletNumber: cfg.walletNumber,
+        supportPhone: cfg.supportPhone,
         paymentNoteAr: cfg.paymentNoteAr,
         paymentQr: presentImage(cfg.paymentQr) ?? "",
         bankTransferEnabled: cfg.bankTransferEnabled,

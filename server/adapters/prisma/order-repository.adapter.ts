@@ -315,7 +315,8 @@ export class PrismaOrderRepository implements OrderRepository {
     if (!row || row.isB2B) return { found: false as const };
     // Too late to cancel directly: store one request for staff (AC 14.9).
     const { count } = await prisma.order.updateMany({
-      where: { id: orderId, cancelRequest: null, status: { notIn: ["DELIVERED", "CANCELLED"] } },
+      // Once a courier is assigned the customer cancels by phone through support, not in the app.
+      where: { id: orderId, cancelRequest: null, status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT"] } },
       data: { cancelRequest: "PENDING" },
     });
     return {

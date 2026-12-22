@@ -52,6 +52,7 @@ export const operationsState = {
     bankAccountNumber: "",
     walletName: "",
     walletNumber: "",
+    supportPhone: "",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
     paymentQr: "",
     bankTransferEnabled: true,

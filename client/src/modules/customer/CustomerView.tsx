@@ -157,10 +157,10 @@ const ORDER_STATUS_AR: Record<
   CREATED: { label: "طلب جديد", color: "warning" },
   AWAITING_COURIER_ASSIGNMENT: { label: "بانتظار تعيين مندوب", color: "warning" },
   COURIER_ASSIGNED: { label: "في الطريق إليك", color: "primary" },
-  PARCEL_PICKED_UP: { label: "استلمت الطرد", color: "primary" },
-  PICKED_UP: { label: "استلمت الطرد", color: "primary" },
-  OUT_FOR_DELIVERY: { label: "استلمت الطرد", color: "primary" },
-  DELIVERED: { label: "تم تسليم الطرد للمستلم", color: "success" },
+  PARCEL_PICKED_UP: { label: "تم الاستلام", color: "primary" },
+  PICKED_UP: { label: "تم الاستلام", color: "primary" },
+  OUT_FOR_DELIVERY: { label: "تم الاستلام", color: "primary" },
+  DELIVERED: { label: "تم التوصيل", color: "success" },
   DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
   CANCELLED: { label: "ملغي", color: "error" },
 };
@@ -225,6 +225,7 @@ export function CustomerView({
     bankAccountNumber: "",
     walletName: "",
     walletNumber: "",
+    supportPhone: "",
     paymentNoteAr: "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
     paymentQr: "",
     bankTransferEnabled: true,
@@ -1759,13 +1760,13 @@ export function CustomerView({
 
             {(() => {
               const renderOrderDetailsBody = (ordData: TrackedOrder) => {
-                // Four stages: order accepted, courier on the way, parcel picked up, parcel delivered.
+                // Four stages: order accepted, courier assigned and on the way, picked up from the sender, delivered.
                 const stageIndex =
                   ordData.status === "DELIVERED"
                     ? 4
                     : ordData.status === "OUT_FOR_DELIVERY" || ordData.status === "PARCEL_PICKED_UP"
                       ? 3
-                      : ordData.courierAccept === "ACCEPTED"
+                      : ordData.status === "COURIER_ASSIGNED" || ordData.courierAccept === "ACCEPTED"
                         ? 2
                         : ordData.opsStatus === "APPROVED"
                           ? 1
@@ -1773,8 +1774,8 @@ export function CustomerView({
                 const stages = [
                   { step: 1, label: "قبول الطلب" },
                   { step: 2, label: "في الطريق إليك" },
-                  { step: 3, label: "استلمت الطرد" },
-                  { step: 4, label: "تم تسليم الطرد للمستلم" },
+                  { step: 3, label: "تم الاستلام" },
+                  { step: 4, label: "تم التوصيل" },
                 ];
                 return (
                   <Box
@@ -1918,8 +1919,22 @@ export function CustomerView({
 
                     {!ordData.cancelRequest &&
                       ordData.opsStatus !== "REJECTED" &&
-                      ordData.status !== "CANCELLED" &&
-                      ordData.status !== "DELIVERED" && (
+                      ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"].includes(ordData.status) && (
+                      <Alert severity="info" sx={{ borderRadius: 2, mb: 1 }}>
+                        تم تعيين مندوب لطلبك. للإلغاء اتصل بالدعم الفني:{" "}
+                        {paymentSettings.supportPhone ? (
+                          <Box component="a" href={`tel:${paymentSettings.supportPhone}`} dir="ltr" sx={{ fontWeight: 800 }}>
+                            {paymentSettings.supportPhone}
+                          </Box>
+                        ) : (
+                          "سيتم توفير الرقم قريباً"
+                        )}
+                      </Alert>
+                    )}
+
+                    {!ordData.cancelRequest &&
+                      ordData.opsStatus !== "REJECTED" &&
+                      ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(ordData.status) && (
                       <Button
                         fullWidth
                         variant="outlined"

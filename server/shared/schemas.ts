@@ -351,6 +351,7 @@ export const adminSchemas = {
       bankAccountNumber: text(60).optional(),
       walletName: text(120).optional(),
       walletNumber: text(40).optional(),
+      supportPhone: text(40).optional(),
       paymentNoteAr: text(500).optional(),
       bankTransferEnabled: z.boolean().optional(),
       eWalletEnabled: z.boolean().optional(),
