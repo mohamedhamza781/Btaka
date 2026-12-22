@@ -64,6 +64,7 @@ import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
+import { CustomersSection } from "../../components/CustomersSection.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
@@ -272,7 +273,7 @@ export function AdminView() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit"
+    "overview" | "sorting" | "customers" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -597,6 +598,8 @@ export function AdminView() {
       pageSubtitle="إدارة الطلبات، التعيين اليدوي للمندوبين، التسعير، وسجل التدقيق"
       navItems={[
         { id: "overview", label: "لوحة التحكم والتعيين", icon: <DashboardIcon fontSize="small" /> },
+        { id: "sorting", label: "فرز المتاجر ونقاط الفرز", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "customers", label: "العملاء", icon: <EntitiesIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
         { id: "pricing", label: "المناطق والتسعير", icon: <PriceChangeIcon fontSize="small" /> },
@@ -613,6 +616,8 @@ export function AdminView() {
         setTab(
           id as
           | "overview"
+          | "sorting"
+          | "customers"
           | "entities"
           | "finance"
           | "couriers"
@@ -681,14 +686,6 @@ export function AdminView() {
             onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             onChanged={() => loadOverview(true)}
             footer={<LoadOlderButton {...older} />}
-          />
-
-          <SortingCenterPanel
-            orders={older.orders}
-            couriers={overview.couriers}
-            sortingHubs={overview.sortingHubs}
-            canAssign
-            onChanged={() => loadOverview(true)}
           />
         </Stack>
       )}
@@ -2475,7 +2472,18 @@ export function AdminView() {
           </Grid2>
         </Grid2>
       )}
+      {overview && tab === "sorting" && (
+        <SortingCenterPanel
+          orders={older.orders}
+          couriers={overview.couriers}
+          sortingHubs={overview.sortingHubs}
+          canAssign
+          onChanged={() => loadOverview(true)}
+        />
+      )}
+
       {tab === "merchants" && <MerchantInbox />}
+      {tab === "customers" && <CustomersSection />}
       {tab === "couriers" && <CouriersSection balances={overview?.couriers} />}
       {tab === "discounts" && <DiscountCodesSection />}
 

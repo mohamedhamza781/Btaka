@@ -42,7 +42,6 @@ import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { TransferDetails } from "../../components/TransferDetails.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { orderStatusLabel } from "../../utils/labels.ts";
-import { etaRemainingMs, formatCountdown } from "../../utils/eta.ts";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
 import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
@@ -837,20 +836,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                             color="success"
                             sx={{ mt: 0.5, display: "block", width: "fit-content" }}
                           />
-                        )}
-                        {o.etaMinutes ? (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {(() => {
-                              const left = etaRemainingMs(o.etaMinutes, o.etaSetAt, Date.now());
-                              return o.status === "DELIVERED" || o.status === "CANCELLED"
-                                ? `وقت التوصيل: ${o.etaMinutes} دقيقة`
-                                : `متبقي ${formatCountdown(left ?? 0)} من ${o.etaMinutes} دقيقة`;
-                            })()}
-                          </Typography>
-                        ) : (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            الوقت بانتظار العمليات
-                          </Typography>
                         )}
                       </TableCell>
                       <TableCell>{o.readinessStatus}</TableCell>

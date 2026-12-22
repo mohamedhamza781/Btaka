@@ -796,6 +796,48 @@ export class PrismaAdminSupportRepository
     await prisma.adBanner.deleteMany({ where: { id: adId } });
   }
 
+  /** Every registered customer with contact data, saved addresses and order history totals. */
+  async listCustomers() {
+    const [customers, orderStats, complaintStats] = await Promise.all([
+      prisma.customer.findMany({
+        orderBy: { createdAt: "desc" },
+        include: { addresses: { orderBy: { isDefault: "desc" } } },
+      }),
+      prisma.order.groupBy({
+        by: ["customerId", "status"],
+        where: { customerId: { not: null } },
+        _count: { _all: true },
+        _sum: { feeAmount: true },
+        _max: { createdAt: true },
+      }),
+      prisma.complaint.groupBy({ by: ["customerId"], _count: { _all: true } }),
+    ]);
+    const complaintsBy = new Map(complaintStats.map((c) => [c.customerId, c._count._all]));
+    return customers.map((c) => {
+      const mine = orderStats.filter((o) => o.customerId === c.id);
+      const total = mine.reduce((n, o) => n + o._count._all, 0);
+      const delivered = mine.filter((o) => o.status === "DELIVERED").reduce((n, o) => n + o._count._all, 0);
+      const cancelled = mine.filter((o) => o.status === "CANCELLED").reduce((n, o) => n + o._count._all, 0);
+      const spent = mine.filter((o) => o.status === "DELIVERED").reduce((n, o) => n + Number(o._sum.feeAmount ?? 0), 0);
+      const last = mine.reduce<Date | null>((m, o) => (o._max.createdAt && (!m || o._max.createdAt > m) ? o._max.createdAt : m), null);
+      return {
+        customerId: c.id,
+        name: c.name ?? "",
+        phone: c.phone,
+        email: c.email ?? "",
+        avatarUrl: c.avatarUrl,
+        isActive: c.isActive,
+        createdAt: c.createdAt,
+        addresses: c.addresses.map((a) => ({
+          label: a.label, governorate: a.governorate, city: a.city, area: a.area,
+          neighborhood: a.neighborhood, details: a.details, isDefault: a.isDefault,
+        })),
+        orders: { total, delivered, cancelled, spent: Math.round(spent * 100) / 100, lastOrderAt: last },
+        complaints: complaintsBy.get(c.id) ?? 0,
+      };
+    });
+  }
+
   async listStaffUsers() {
     const rows = await prisma.staffUser.findMany({
       orderBy: { createdAt: "asc" },

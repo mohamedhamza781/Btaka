@@ -64,6 +64,7 @@ import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.ts
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
+import { CustomersSection } from "../../components/CustomersSection.tsx";
 import { ReturnTrackingPanel } from "../../components/ReturnTrackingPanel.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
@@ -261,7 +262,7 @@ function getDriverStatus(c: MonitorCourier): {
 
 export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
-    "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers" | "discounts"
+    "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts"
   >("pipeline");
   const [recentOrders, setOrders] = useState<MonitorOrder[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -489,6 +490,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       pageSubtitle="مراقبة الخريطة الحية، الإسناد وإعادة الإسناد، معالجة التأخير والمرتجعات"
       navItems={[
         { id: "pipeline", label: "الإسناد وسير العمليات", icon: <MonitorIcon fontSize="small" /> },
+        { id: "sorting", label: "فرز المتاجر ونقاط الفرز", icon: <CourierIcon fontSize="small" /> },
         { id: "map", label: "الخريطة الحية للسائقين", icon: <MapIcon fontSize="small" /> },
         { id: "alerts", label: `تنبيهات التأخير والعناوين (${delayedOrders.length + returnOrders.length})`, icon: <AlertIcon fontSize="small" /> },
         { id: "returns", label: `الطرود المرتجعة (${returnOrders.length})`, icon: <ReturnIcon fontSize="small" /> },
@@ -496,12 +498,13 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
+        { id: "customers", label: "العملاء", icon: <CourierIcon fontSize="small" /> },
         { id: "couriers", label: "المناديب", icon: <CourierIcon fontSize="small" /> },
         { id: "discounts", label: "أكواد الخصم", icon: <ZoneIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
-        setTab(id as "pipeline" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "couriers" | "discounts")
+        setTab(id as "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts")
       }
       userTitle={staff?.displayName || "موظف العمليات والمتابعة"}
       userSubtitle={staff?.roleName || "OperationsMonitor"}
@@ -670,16 +673,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                   setStageNote("");
                 }}
                 footer={<LoadOlderButton {...older} />}
-              />
-            </Grid2>
-
-            <Grid2 size={{ xs: 12 }}>
-              <SortingCenterPanel
-                orders={orders}
-                couriers={couriers}
-                sortingHubs={sortingHubs}
-                canAssign={canAssign}
-                onChanged={() => loadData(true)}
               />
             </Grid2>
 
@@ -1155,7 +1148,18 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         />
       )}
 
+      {tab === "sorting" && (
+        <SortingCenterPanel
+          orders={orders}
+          couriers={couriers}
+          sortingHubs={sortingHubs}
+          canAssign={canAssign}
+          onChanged={() => loadData(true)}
+        />
+      )}
+
       {tab === "merchants" && <MerchantInbox />}
+      {tab === "customers" && <CustomersSection />}
       {tab === "couriers" && <CouriersSection balances={couriers} />}
       {tab === "discounts" && <DiscountCodesSection />}
 

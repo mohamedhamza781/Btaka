@@ -5,7 +5,6 @@ import {
 } from "@mui/material";
 import { PaymentReceiptBadge, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
 import { OrderRatingSummary, type OrderRatingView } from "./OrderRatingSummary.tsx";
-import { useEtaPrompt } from "./EtaPrompt.tsx";
 import { ManualOrderDialog } from "./ManualOrderDialog.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
 
@@ -102,7 +101,6 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
-  const eta = useEtaPrompt();
   const { showDialog, showToast } = useNotify();
 
   const ofType = orders.filter((o) => (o.orderType === "B2B") === (type === "B2B"));
@@ -115,13 +113,6 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     : ofType.filter((o) => stageOf(o) === stage);
   const waiting = (b2b: boolean) =>
     orders.filter((o) => (o.orderType === "B2B") === b2b && ["approve", "assign"].includes(stageOf(o))).length;
-
-  /** The delivery time is asked once per order; null means staff gave up. */
-  async function etaFor(order: BoardOrder) {
-    if (order.etaMinutes) return {};
-    const minutes = await eta.ask();
-    return minutes === null ? null : { etaMinutes: minutes };
-  }
 
   async function send(url: string, body: unknown, done: string) {
     setBusy(true);
@@ -136,8 +127,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const decisionUrl = (id: string) => `/api/admin/orders/${encodeURIComponent(id)}/ops-decision`;
 
   async function approve(order: BoardOrder) {
-    const time = await etaFor(order);
-    if (time) await send(decisionUrl(order.orderId), { decision: "APPROVED", ...time }, "تمت الموافقة على الطلب");
+    await send(decisionUrl(order.orderId), { decision: "APPROVED" }, "تمت الموافقة على الطلب");
   }
 
   async function reject() {
@@ -149,13 +139,11 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   async function assign() {
     if (!assigning || !courierId) return;
     const order = assigning;
-    setAssigning(null); // the time question opens on its own
-    const time = await etaFor(order);
-    if (!time) return;
+    setAssigning(null);
     const amount = fee.trim() === "" ? undefined : Number(fee);
     await send(
       "/api/admin/dispatch",
-      { orderId: order.orderId, courierId, ...time, ...(Number.isFinite(amount) ? { driverFee: amount } : {}) },
+      { orderId: order.orderId, courierId, ...(Number.isFinite(amount) ? { driverFee: amount } : {}) },
       "تم تعيين المندوب وإشعاره",
     );
   }
@@ -434,7 +422,6 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           </Button>
         </DialogActions>
       </Dialog>
-      {eta.dialog}
     </Card>
   );
 }

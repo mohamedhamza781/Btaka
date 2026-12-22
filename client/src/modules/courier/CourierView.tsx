@@ -204,6 +204,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
   const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [offer, setOffer] = useState<{ orderId: string; title: string; body: string } | null>(null);
   const [claimedOrderDialog, setClaimedOrderDialog] = useState<{
     orderId: string;
     trackingNumber: string;
@@ -299,9 +300,13 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           title: ev.titleAr,
           message: ev.bodyAr,
         });
+      } else if (ev.eventType === "BROADCAST_ORDER_OFFER" && ev.orderId) {
+        setOffer({ orderId: ev.orderId, title: ev.titleAr, body: ev.bodyAr });
       } else if (ev.eventType !== "ORDER_CLAIMED") {
         showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
       }
+      // Someone else took the offered order: close the offer.
+      if (ev.eventType === "ORDER_CLAIMED") setOffer((cur) => (cur && cur.orderId === ev.orderId ? null : cur));
       void loadDashboard();
     },
   );
@@ -1725,6 +1730,69 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
             إرسال طلب الرفض للإدارة
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Broadcast offer: a large dialog so the courier cannot miss it */}
+      <Dialog
+        open={Boolean(offer)}
+        onClose={() => setOffer(null)}
+        fullWidth
+        maxWidth={false}
+        PaperProps={{ sx: { width: "80vw", height: "80vh", maxWidth: "none", borderRadius: 3 } }}
+      >
+        {offer && (() => {
+          const detail = availableOrders.find((o) => o.orderId === offer.orderId);
+          return (
+            <>
+              <DialogTitle sx={{ fontWeight: 900, fontSize: { xs: 22, sm: 30 }, textAlign: "center" }}>{offer.title}</DialogTitle>
+              <DialogContent dividers sx={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 2.5 }}>
+                {detail ? (
+                  <>
+                    <Typography sx={{ fontSize: { xs: 34, sm: 52 }, fontWeight: 900, textAlign: "center" }} color="primary">
+                      {detail.driverFee} ₪
+                    </Typography>
+                    <Typography sx={{ fontSize: { xs: 20, sm: 28 }, fontWeight: 800, textAlign: "center" }}>
+                      {detail.sender.address?.area || "غزة"} ← {detail.recipient.address?.area || "غزة"}
+                    </Typography>
+                    <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
+                      <Chip label={detail.parcelBrief} />
+                      <Chip
+                        color={detail.serviceType === "EXPRESS" ? "error" : "default"}
+                        label={detail.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي"}
+                      />
+                      {detail.codAmount > 0 ? (
+                        <Chip color="warning" label={`تحصيل COD: ${detail.codAmount} ₪`} />
+                      ) : (
+                        <Chip color="success" variant="outlined" label="مدفوع مسبقاً" />
+                      )}
+                    </Stack>
+                  </>
+                ) : (
+                  <Typography sx={{ fontSize: { xs: 18, sm: 24 }, fontWeight: 700, textAlign: "center", lineHeight: 1.9 }}>
+                    {offer.body}
+                  </Typography>
+                )}
+              </DialogContent>
+              <DialogActions sx={{ p: 2, gap: 1.5 }}>
+                <Button size="large" variant="outlined" onClick={() => setOffer(null)} sx={{ flex: 1, py: 1.5, fontWeight: 800 }}>
+                  تجاهل
+                </Button>
+                <Button
+                  size="large"
+                  variant="contained"
+                  onClick={() => {
+                    const id = offer.orderId;
+                    setOffer(null);
+                    void handleAcceptOrder(id);
+                  }}
+                  sx={{ flex: 2, py: 1.5, fontWeight: 900, fontSize: 20 }}
+                >
+                  قبول الطلب
+                </Button>
+              </DialogActions>
+            </>
+          );
+        })()}
       </Dialog>
 
       {/* Claimed / Accepted Order Full Details Dialog */}

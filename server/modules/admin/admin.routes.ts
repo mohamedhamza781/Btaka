@@ -1077,6 +1077,14 @@ adminRouter.patch("/couriers/:courierId/vehicle-name", validate(adminSchemas.cou
   res.json({ ok: true, vehicleName });
 });
 
+adminRouter.get("/customers", validate(), async (_req, res) => {
+  if (!prismaAdminRepo) {
+    res.status(503).json({ ok: false, messageAr: "قائمة العملاء تتطلب الاتصال بقاعدة البيانات" });
+    return;
+  }
+  res.json({ ok: true, customers: await prismaAdminRepo.listCustomers() });
+});
+
 adminRouter.get("/reports/couriers", validate(adminSchemas.courierReport), async (req, res) => {
   const { from, to } = req.query as { from: string; to: string };
   if (from > to) {
