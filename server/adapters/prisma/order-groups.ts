@@ -11,7 +11,7 @@ const UNCONFIRMED: Prisma.OrderWhereInput = {
 export async function groupOrders(db: Db | Tx, where: Prisma.OrderWhereInput = {}): Promise<OrderGroup[]> {
   const group = async (payment: Prisma.OrderWhereInput, paymentConfirmed: boolean) => {
     const rows = await db.order.groupBy({
-      by: ["status", "courierId", "merchantId", "isB2B", "feeAmount", "driverFee"],
+      by: ["status", "courierId", "merchantId", "isB2B", "feeAmount", "parcelValue", "driverFee"],
       where: { AND: [where, payment] },
       _count: { _all: true },
     });
@@ -22,6 +22,7 @@ export async function groupOrders(db: Db | Tx, where: Prisma.OrderWhereInput = {
       isB2B: row.isB2B,
       // Grouped columns come back as decimals; the client mapping does not apply here.
       feeAmount: Number(row.feeAmount),
+      parcelValue: Number(row.parcelValue),
       driverFee: row.driverFee === null ? null : Number(row.driverFee),
       paymentConfirmed,
       count: row._count._all,

@@ -12,6 +12,8 @@ export interface OrderGroup {
   merchantId: string | null;
   isB2B: boolean;
   feeAmount: number;
+  /** Goods price per order in the group; absent for orders without one. */
+  parcelValue?: number;
   driverFee: number | null;
   paymentConfirmed: boolean;
   count: number;
@@ -31,6 +33,17 @@ export interface MerchantTotals {
   fees: number;
   /** Fees of live orders that no confirmed transfer has covered. */
   owed: number;
+  /** Goods value of delivered orders, collected by couriers. */
+  parcels: number;
+}
+
+/**
+ * What the ledger settles with a store: the unpaid delivery fees, or, for a store that
+ * also has parcels collected for it, the collected parcel value net of those fees.
+ */
+export function merchantSettlementOwed(totals: MerchantTotals | undefined, mode: string | undefined): number {
+  if (!totals) return 0;
+  return mode === "PARCEL_AND_DELIVERY" ? Math.max(0, round2(totals.parcels - totals.owed)) : totals.owed;
 }
 
 function entry<T>(map: Map<string, T>, key: string, start: () => T): T {
@@ -74,9 +87,10 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number) {
     }
 
     if (g.merchantId) {
-      const merchant = entry(merchants, g.merchantId, () => ({ orders: 0, fees: 0, owed: 0 }));
+      const merchant = entry(merchants, g.merchantId, () => ({ orders: 0, fees: 0, owed: 0, parcels: 0 }));
       merchant.orders += g.count;
       merchant.fees = round2(merchant.fees + g.feeAmount * g.count);
+      if (g.status === "DELIVERED") merchant.parcels = round2(merchant.parcels + (g.parcelValue ?? 0) * g.count);
       if (g.status !== "CANCELLED" && !g.paymentConfirmed) {
         merchant.owed = round2(merchant.owed + g.feeAmount * g.count);
       }

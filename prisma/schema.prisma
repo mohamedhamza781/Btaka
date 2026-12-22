@@ -152,6 +152,13 @@ model MerchantMessage {
   @@index([merchantId, createdAt])
 }
 
+enum SettlementMode {
+  /// The store pays the delivery fee only.
+  DELIVERY_ONLY
+  /// The courier also collects the parcel value, which the platform settles with the store.
+  PARCEL_AND_DELIVERY
+}
+
 model MerchantAgreement {
   id                String   @id @default(cuid())
   merchantId        String   @unique
@@ -160,6 +167,7 @@ model MerchantAgreement {
   perKmRate         Decimal @db.Decimal(12, 2)
   expressMultiplier Float    @default(1.5)
   feePayer          FeePayer @default(MERCHANT)
+  settlementMode    SettlementMode @default(DELIVERY_ONLY)
   isActive          Boolean  @default(true)
 }
 
@@ -242,6 +250,14 @@ model Order {
   /// Discount code applied at checkout and the amount it took off the fee (Story 37).
   discountCode    String?
   discountAmount  Decimal         @default(0) @db.Decimal(12, 2)
+  /// Goods price a store enters; collected by the courier when the store settles by parcel and delivery.
+  parcelValue     Decimal         @default(0) @db.Decimal(12, 2)
+  /// RETURN_STARTED | IN_TRANSIT | RETURNED: Operations documents a parcel's way back to its sender.
+  returnStage     String?
+  returnNote      String?
+  returnUpdatedAt DateTime?
+  /// Created by staff for a customer outside the platform.
+  manualCreated   Boolean         @default(false)
 
   @@index([customerId, createdAt])
   @@index([merchantId, createdAt])

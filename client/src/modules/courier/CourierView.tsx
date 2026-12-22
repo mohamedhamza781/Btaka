@@ -52,7 +52,8 @@ import { useOnline } from "../../hooks/useOnline.ts";
 import { triggerOrderAlert } from "../../utils/alertFeedback.ts";
 
 type DriverTab = "home" | "available" | "wallet" | "history" | "profile";
-type AvailabilityMode = "AVAILABLE" | "BUSY" | "OFFLINE";
+// The courier only picks these two; "busy" is derived from an accepted delivery in progress.
+type AvailabilityMode = "AVAILABLE" | "OFFLINE";
 
 interface AddressInfo {
   governorate?: string;
@@ -258,7 +259,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           wallet: data.wallet,
         };
         setDashboard(next);
-        setAvailability(data.courier.isAvailable ? "AVAILABLE" : "BUSY");
+        setAvailability(data.courier.isAvailable ? "AVAILABLE" : "OFFLINE");
         setBankName(data.courier.bankName ?? "");
         setBankAccountNumber(data.courier.bankAccountNumber ?? "");
         setWalletNumber(data.courier.walletNumber ?? "");
@@ -332,11 +333,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     if (!(await postCourier("availability", { isAvailable: mode === "AVAILABLE" }))) return;
     setAvailability(mode);
     showToast(
-      mode === "AVAILABLE"
-        ? "الحالة الآن: متاح لاستقبال الطرود"
-        : mode === "BUSY"
-          ? "الحالة الآن: مشغول"
-          : "الحالة الآن: غير متاح",
+      mode === "AVAILABLE" ? "الحالة الآن: متاح لاستقبال الطرود" : "الحالة الآن: غير متاح",
       "info",
     );
   }
@@ -535,22 +532,40 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   </Stack>
                 </Stack>
 
+                {primaryActive && (
+                  <Box
+                    sx={{
+                      mb: 1,
+                      py: 0.75,
+                      px: 1.5,
+                      borderRadius: 2,
+                      bgcolor: "#F59E0B",
+                      color: "#1F2937",
+                      textAlign: "center",
+                      fontWeight: 800,
+                      fontSize: "0.85rem",
+                    }}
+                  >
+                    مشغول — لديك توصيل جارٍ، وتعود متاحاً تلقائياً بعد إنهائه
+                  </Box>
+                )}
                 <Stack direction="row" spacing={1}>
                   {[
                     { id: "AVAILABLE" as const, label: "متاح" },
-                    { id: "BUSY" as const, label: "مشغول" },
                     { id: "OFFLINE" as const, label: "غير متاح" },
                   ].map((mode) => (
                     <Button
                       key={mode.id}
                       fullWidth
                       size="small"
+                      disabled={Boolean(primaryActive)}
                       onClick={() => void handleAvailabilityChange(mode.id)}
                       sx={{
                         borderRadius: 999,
                         fontWeight: 700,
-                        bgcolor: availability === mode.id ? "#FFFFFF" : "rgba(255,255,255,0.16)",
-                        color: availability === mode.id ? "#1D41A1" : "#FFFFFF",
+                        bgcolor: availability === mode.id && !primaryActive ? "#FFFFFF" : "rgba(255,255,255,0.16)",
+                        color: availability === mode.id && !primaryActive ? "#1D41A1" : "#FFFFFF",
+                        "&.Mui-disabled": { color: "rgba(255,255,255,0.55)" },
                         "&:hover": {
                           bgcolor: availability === mode.id ? "#F8FAFC" : "rgba(255,255,255,0.24)",
                         },
@@ -1044,24 +1059,34 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               حسابي والإعدادات الميدانية
             </Typography>
 
-            <Card variant="outlined" sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 2.25 }}>
-                <Typography fontWeight={800} gutterBottom>
+            <Card sx={{ borderRadius: 3, overflow: "hidden", border: "1px solid #CBD5E1", boxShadow: "0 4px 14px rgba(15,23,42,0.08)" }}>
+              <Box sx={{ bgcolor: "#1D41A1", color: "#FFFFFF", px: 2.25, py: 1.5 }}>
+                <Typography fontWeight={900} fontSize="1.05rem">
                   بيانات السائق والمركبة
                 </Typography>
-                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1.5 }}>
-                  <Avatar src={profile?.avatarUrl || undefined} sx={{ width: 72, height: 72, fontWeight: 800 }}>
+              </Box>
+              <CardContent sx={{ p: 2.25 }}>
+                <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+                  <Avatar
+                    src={profile?.avatarUrl || undefined}
+                    sx={{ width: 84, height: 84, fontWeight: 800, border: "3px solid #1D41A1" }}
+                  >
                     {profile?.name?.slice(0, 2) || "ك"}
                   </Avatar>
                   <Stack spacing={0.75}>
-                    <Button size="small" variant="outlined" disabled={savingPhoto} onClick={() => photoInput.current?.click()}>
-                      {profile?.avatarUrl ? "تغيير صورتي" : "إضافة صورتي"}
-                    </Button>
-                    {profile?.avatarUrl && (
-                      <Button size="small" color="error" disabled={savingPhoto} onClick={() => void savePhoto("")}>
-                        إزالة الصورة
+                    <Typography fontWeight={900} fontSize="1.15rem">
+                      {profile?.name || "—"}
+                    </Typography>
+                    <Stack direction="row" spacing={1}>
+                      <Button size="small" variant="outlined" disabled={savingPhoto} onClick={() => photoInput.current?.click()}>
+                        {profile?.avatarUrl ? "تغيير صورتي" : "إضافة صورتي"}
                       </Button>
-                    )}
+                      {profile?.avatarUrl && (
+                        <Button size="small" color="error" disabled={savingPhoto} onClick={() => void savePhoto("")}>
+                          إزالة
+                        </Button>
+                      )}
+                    </Stack>
                     <input
                       ref={photoInput}
                       type="file"
@@ -1075,15 +1100,27 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     />
                   </Stack>
                 </Stack>
-                <Typography variant="body2">الاسم: {profile?.name || "—"}</Typography>
-                <Typography variant="body2">الهاتف: {profile?.phone || "—"}</Typography>
-                <Typography variant="body2">منطقة العمل: {profile?.zone || "غزة"}</Typography>
-                <Typography variant="body2">
-                  المركبة: {VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"}
-                  {profile?.vehicleName ? ` · ${profile.vehicleName}` : " · (تحددها الإدارة)"}
-                </Typography>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
-                  <Typography variant="body2">التقييم الإجمالي:</Typography>
+
+                <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.25 }}>
+                  {[
+                    ["الهاتف", profile?.phone || "—"],
+                    ["منطقة العمل", profile?.zone || "غزة"],
+                    ["نوع المركبة", VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"],
+                    ["اسم المركبة", profile?.vehicleName || "تحددها الإدارة"],
+                  ].map(([label, value]) => (
+                    <Box key={label} sx={{ bgcolor: "#F1F5F9", borderRadius: 2, px: 1.5, py: 1 }}>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {label}
+                      </Typography>
+                      <Typography fontWeight={800}>{value}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.75 }}>
+                  <Typography variant="body2" fontWeight={700}>
+                    التقييم الإجمالي:
+                  </Typography>
                   {profile?.ratingAverage != null ? (
                     <>
                       <Rating value={profile.ratingAverage} precision={0.5} readOnly size="small" />

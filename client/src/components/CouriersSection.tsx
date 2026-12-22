@@ -157,8 +157,9 @@ export function CouriersSection({ balances = [] }: {
                       <Typography variant="caption" color="text.secondary">دوام {r.shiftStart} – {r.shiftEnd}</Typography>
                     </TableCell>
                     <TableCell>
-                      <Chip size="small" label={!r.isActive ? "موقوف" : r.isAvailable ? "متاح" : "غير متاح"}
-                        color={!r.isActive ? "error" : r.isAvailable ? "success" : "default"} />
+                      <Chip size="small"
+                        label={!r.isActive ? "موقوف" : !r.isAvailable ? "غير متاح" : r.activeTaskCount > 0 ? "مشغول" : "متاح"}
+                        color={!r.isActive ? "error" : !r.isAvailable ? "default" : r.activeTaskCount > 0 ? "warning" : "success"} />
                     </TableCell>
                     <TableCell>
                       {r.rating === null ? "—" : (

@@ -14,7 +14,7 @@ import type {
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
-import { activeDeductionTotal, driverDue, netEarnings } from "../../modules/finance/ledger.ts";
+import { activeDeductionTotal, driverDue, netEarnings, round2 } from "../../modules/finance/ledger.ts";
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { prisma } from "./client.ts";
@@ -266,7 +266,7 @@ export class PrismaDispatchRepository
       prisma.order.findMany({
         where: { courierId },
         orderBy: { createdAt: "desc" },
-        include: { payment: true },
+        include: { payment: true, merchant: { select: { agreement: { select: { settlementMode: true } } } } },
       }),
       prisma.order.findMany({
         where: {
@@ -276,6 +276,7 @@ export class PrismaDispatchRepository
         },
         orderBy: { createdAt: "desc" },
         take: 20,
+        include: { merchant: { select: { agreement: { select: { settlementMode: true } } } } },
       }),
     ]);
 
@@ -293,7 +294,9 @@ export class PrismaDispatchRepository
         feeAmount: row.feeAmount,
         driverFee,
         feePayer: row.feePayer,
-        codAmount: 0, // every order is paid in advance (AC 14.4)
+        // The delivery fee is always paid in advance (AC 14.4); a store that settles by
+        // parcel and delivery also has its goods value collected from the recipient.
+        codAmount: row.merchant?.agreement?.settlementMode === "PARCEL_AND_DELIVERY" ? row.parcelValue : 0,
         failureReason: row.failureReason,
         createdAt: row.createdAt,
         sender: {
@@ -333,7 +336,7 @@ export class PrismaDispatchRepository
     const deductedTotal = activeDeductionTotal(deductions);
     const earned = delivered.reduce((sum, o) => sum + o.driverFee, 0);
     const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
-    const earningsBalance = Math.max(0, netEarnings(earned, deductedTotal) - paidTotal);
+    const earningsBalance = round2(netEarnings(earned, deductedTotal) - paidTotal);
     const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
     const todayEarnings = todayDelivered.reduce((sum, o) => sum + o.driverFee, 0);
     const ratingCount = ratings.length;

@@ -64,6 +64,7 @@ import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.ts
 import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
+import { ReturnTrackingPanel } from "../../components/ReturnTrackingPanel.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
@@ -98,6 +99,9 @@ interface MonitorOrder {
   opsNote?: string | null;
   courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
   failureReason?: string | null;
+  returnStage?: string | null;
+  returnNote?: string | null;
+  parcelValue?: number;
   courierId?: string | null;
   assignedCourierName: string | null;
   assignedCourierAvatar?: string | null;
@@ -246,7 +250,10 @@ function getDriverStatus(c: MonitorCourier): {
   if (c.isActive === false) {
     return { label: "غير متصل", color: "default", pinColor: "#64748B" };
   }
-  if (!c.isAvailable || (c.activeTaskCount ?? 0) > 0) {
+  if (!c.isAvailable) {
+    return { label: "غير متاح", color: "default", pinColor: "#64748B" };
+  }
+  if ((c.activeTaskCount ?? 0) > 0) {
     return { label: "مشغول", color: "warning", pinColor: "#D97706" };
   }
   return { label: "متاح", color: "success", pinColor: "#1241B0" };
@@ -910,6 +917,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       )}
 
       {/* TAB 4: RETURNED PARCELS */}
+      {tab === "returns" && <ReturnTrackingPanel orders={orders} onChanged={() => loadData()} />}
       {tab === "returns" && (
         <Card sx={{ borderRadius: 2 }}>
           <CardContent sx={{ p: 3 }}>

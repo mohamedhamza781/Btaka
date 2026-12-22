@@ -90,7 +90,7 @@ export async function priceParcel(
   return zoneFee ?? Math.round(adjusted * 100) / 100;
 }
 
-export type BatchParcel = Pick<CreateB2BOrderInput, "customer" | "recipient" | "parcelBrief">;
+export type BatchParcel = Pick<CreateB2BOrderInput, "customer" | "recipient" | "parcelBrief" | "parcelValue">;
 
 /**
  * Several parcels from one pickup, paid with one transfer (Story 30). Every
@@ -209,6 +209,7 @@ export async function createB2BOrder(
     recipient: input.recipient,
     pickupAddress: input.pickupAddress,
     parcelBrief: input.parcelBrief.trim(),
+    parcelValue: input.parcelValue ?? 0,
     serviceType: input.serviceType,
     readinessStatus: input.readinessStatus,
     expectedReadyAt:

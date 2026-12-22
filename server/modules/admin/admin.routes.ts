@@ -1,4 +1,7 @@
 import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
+import { getLiveB2CPorts } from "../orders/b2c.routes.ts";
+import { quoteB2COrder } from "../orders/create-b2c-order.ts";
+import type { B2COrder } from "../../shared/types.ts";
 import { Router, type Response } from "express";
 import { canAct, canSetStage, type StaffStage } from "../orders/state-guards.ts";
 import { catchAsyncErrors } from "../../shared/http-errors.ts";
@@ -1141,6 +1144,15 @@ adminRouter.patch("/merchants/:merchantId/approval", validate(adminSchemas.merch
   res.json({ ok: true, approvalStatus: approve ? "APPROVED" : "REJECTED" });
 });
 
+adminRouter.patch("/merchants/:merchantId/settlement-mode", validate(adminSchemas.merchantSettlementMode), async (req, res) => {
+  const mode = req.body.mode as "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY";
+  if (prismaAdminRepo && !(await prismaAdminRepo.setMerchantSettlementMode(req.params.merchantId, mode))) {
+    res.status(404).json({ ok: false, messageAr: "المتجر غير موجود" });
+    return;
+  }
+  res.json({ ok: true, mode });
+});
+
 adminRouter.patch("/merchants/:merchantId/active", validate(adminSchemas.merchantActive), async (req, res) => {
   const isActive = Boolean(req.body?.isActive);
   if (prismaAdminRepo) {
@@ -1269,6 +1281,97 @@ adminRouter.post("/orders/:orderId/resolve-issue", validate(adminSchemas.resolve
     return;
   }
   res.json({ ok: true, messageAr: "تم تحديث العنوان وإعادة جدولة الطرد للتوصيل" });
+});
+
+// A parcel for a customer outside the platform: staff enter it, one parcel at a time.
+adminRouter.post("/orders/manual", validate(adminSchemas.manualOrder), async (req, res) => {
+  const ports = await getLiveB2CPorts();
+  // Staff can always enter an order, even while customer intake is paused.
+  const staffPorts = {
+    ...ports,
+    operations: {
+      async isAcceptingOrders() {
+        return { accepting: true, pauseMessageAr: "", pauseMessageEn: "" };
+      },
+    },
+  };
+  const input = {
+    sender: req.body.sender,
+    recipient: req.body.recipient,
+    parcelBrief: String(req.body.parcelBrief),
+    serviceType: req.body.serviceType as "STANDARD" | "EXPRESS",
+    scheduleType: "IMMEDIATE" as const,
+    customerId: null,
+  };
+  const quoted = await quoteB2COrder(staffPorts, input);
+  if (!quoted.ok) {
+    res.status(400).json(quoted);
+    return;
+  }
+  const override = req.body.feeAmount as number | undefined;
+  const feeAmount = override !== undefined ? override : quoted.quote.feeAmount;
+  const now = ports.clock.now();
+  const order: B2COrder = {
+    orderId: ports.ids.nextId("ord"),
+    trackingNumber: ports.ids.nextTrackingNumber(),
+    customerId: null,
+    isGuest: true,
+    sender: input.sender,
+    recipient: input.recipient,
+    parcelBrief: input.parcelBrief.trim(),
+    serviceType: input.serviceType,
+    scheduleType: "IMMEDIATE",
+    scheduledAt: null,
+    quote: { ...quoted.quote, feeAmount },
+    status: "AWAITING_COURIER_ASSIGNMENT",
+    assignedCourierName: null,
+    receipt: null,
+    timeline: [
+      { status: "CREATED", occurredAt: now },
+      { status: "AWAITING_COURIER_ASSIGNMENT", occurredAt: now, note: "Created by staff" },
+    ],
+    createdAt: now,
+  };
+  await ports.orders.save(order);
+  if (prismaAdminRepo) await prismaAdminRepo.markManualOrder(order.orderId, String(req.body.note ?? ""));
+  res.status(201).json({
+    ok: true,
+    messageAr: `تم إنشاء الطلب ${order.trackingNumber} وهو جاهز لتعيين مندوب`,
+    order: { orderId: order.orderId, trackingNumber: order.trackingNumber, feeAmount },
+  });
+});
+
+// Documents the way back of any parcel already on the system (Ops picks it by tracking number).
+adminRouter.post("/orders/return-tracking", validate(adminSchemas.returnTracking), async (req, res) => {
+  if (!prismaAdminRepo) {
+    res.status(503).json({ ok: false, messageAr: "توثيق المرتجعات يتطلب الاتصال بقاعدة البيانات" });
+    return;
+  }
+  const trackingNumber = String(req.body.trackingNumber).trim();
+  const stage = req.body.stage as "RETURN_STARTED" | "IN_TRANSIT" | "RETURNED";
+  const note = String(req.body.note ?? "").trim();
+  const out = await prismaAdminRepo.setReturnStage(trackingNumber, stage, note);
+  if (!out.ok) {
+    res.status(out.error === "NotFound" ? 404 : 409).json({
+      ok: false,
+      messageAr:
+        out.error === "NotFound" ? "لا يوجد طلب بهذا الرقم" : "هذه المرحلة مسجلة مسبقاً أو أقدم من المرحلة الحالية",
+    });
+    return;
+  }
+  await notifyOrderCustomer({
+    orderId: out.orderId,
+    trackingNumber,
+    eventType: "RETURN_UPDATED",
+    titleAr: "تحديث على الطرد المرتجع",
+    bodyAr:
+      stage === "RETURNED"
+        ? `تم تسليم الطرد ${trackingNumber} المرتجع إلى المُرسِل / المتجر.`
+        : stage === "IN_TRANSIT"
+          ? `الطرد ${trackingNumber} المرتجع في طريقه إلى المُرسِل / المتجر.`
+          : `بدأ إرجاع الطرد ${trackingNumber}.`,
+  });
+  res.json({ ok: true, messageAr: "تم توثيق حالة المرتجع" });
 });
 
 adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orderOnly), async (req, res) => {

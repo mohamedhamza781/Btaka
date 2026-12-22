@@ -15,14 +15,20 @@ import {
   type Payout,
   type PayoutResult,
 } from "../../modules/finance/ledger.ts";
-import { summarizeOrders } from "../../modules/admin/order-totals.ts";
+import { merchantSettlementOwed, summarizeOrders } from "../../modules/admin/order-totals.ts";
 import { groupOrders } from "./order-groups.ts";
 
 async function owed(tx: Tx, partyType: PartyType, partyId: string): Promise<number> {
   const groups = await groupOrders(tx, partyType === "COURIER" ? { courierId: partyId } : { merchantId: partyId });
   const config = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
   const totals = summarizeOrders(groups, (config?.driverCommissionPct ?? 75) / 100);
-  if (partyType === "MERCHANT") return totals.merchants.get(partyId)?.owed ?? 0;
+  if (partyType === "MERCHANT") {
+    const agreement = await tx.merchantAgreement.findUnique({
+      where: { merchantId: partyId },
+      select: { settlementMode: true },
+    });
+    return merchantSettlementOwed(totals.merchants.get(partyId), agreement?.settlementMode);
+  }
   const deductions = await tx.courierDeduction.findMany({
     where: { courierId: partyId, voidedAt: null },
     select: { amount: true, voidedAt: true },

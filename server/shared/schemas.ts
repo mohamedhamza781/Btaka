@@ -129,6 +129,7 @@ export const b2bSchemas = {
       receiptUrl,
       requestId: id.optional(),
       pickupPhone: phone.optional(),
+      parcelValue: amount.optional(),
     }),
   },
   createBatch: {
@@ -142,7 +143,9 @@ export const b2bSchemas = {
       requestId: id.optional(),
       pickupPhone: phone.optional(),
       parcels: z
-        .array(z.strictObject({ customer: contact, recipient: party, parcelBrief: text(1000) }))
+        .array(
+          z.strictObject({ customer: contact, recipient: party, parcelBrief: text(1000), parcelValue: amount.optional() }),
+        )
         .min(2)
         .max(20),
     }),
@@ -409,6 +412,27 @@ export const adminSchemas = {
     }),
   },
   merchantActive: toggle("merchantId"),
+  merchantSettlementMode: {
+    params: idParams("merchantId"),
+    body: z.strictObject({ mode: z.enum(["DELIVERY_ONLY", "PARCEL_AND_DELIVERY"]) }),
+  },
+  returnTracking: {
+    body: z.strictObject({
+      trackingNumber: text(40),
+      stage: z.enum(["RETURN_STARTED", "IN_TRANSIT", "RETURNED"]),
+      note: text(300).optional(),
+    }),
+  },
+  manualOrder: {
+    body: z.strictObject({
+      sender: party,
+      recipient: party,
+      parcelBrief: text(1000),
+      serviceType,
+      feeAmount: amount.optional(),
+      note: text(200).optional(),
+    }),
+  },
   merchantApproval: {
     params: idParams("merchantId"),
     body: z.strictObject({ approve: z.boolean() }),

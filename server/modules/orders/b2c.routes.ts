@@ -47,7 +47,7 @@ const prismaRepo = useDb ? new PrismaOrderRepository() : null;
 const prismaConfigRepo = useDb ? new PrismaAdminSupportRepository() : null;
 const orderRequests = useDb ? new PrismaOrderRequestStore() : new MemoryOrderRequestStore();
 
-async function getLiveB2CPorts() {
+export async function getLiveB2CPorts() {
   if (!prismaConfigRepo) {
     return { ...sharedPorts, orders: orderRepo, discounts: discountRepository };
   }

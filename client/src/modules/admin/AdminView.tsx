@@ -171,6 +171,9 @@ interface AdminOverview {
     email: string;
     isActive: boolean;
     approvalStatus?: "PENDING" | "APPROVED" | "REJECTED";
+    settlementMode?: "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY";
+    parcelTotal?: number;
+    settlementOwed?: number;
     baseFee: number;
     perKmRate: number;
     feePayer: string;
@@ -986,9 +989,29 @@ export function AdminView() {
                           {m.approvalStatus === "PENDING" && <Chip size="small" color="warning" label="بانتظار الموافقة" />}
                           {m.approvalStatus === "REJECTED" && <Chip size="small" color="error" label="مرفوض" />}
                         </Stack>
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography variant="caption" color="text.secondary" display="block">
                           {m.email} · {m.orderCount} طلبات
                         </Typography>
+                        <TextField
+                          select
+                          size="small"
+                          label="نوع التسوية"
+                          value={m.settlementMode ?? "DELIVERY_ONLY"}
+                          sx={{ mt: 1, minWidth: 230 }}
+                          onChange={(e) => {
+                            void (async () => {
+                              await fetch(`/api/admin/merchants/${m.merchantId}/settlement-mode`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ mode: e.target.value }),
+                              });
+                              await loadOverview();
+                            })();
+                          }}
+                        >
+                          <MenuItem value="DELIVERY_ONLY">يدفع التوصيل فقط</MenuItem>
+                          <MenuItem value="PARCEL_AND_DELIVERY">نحصّل الطرد والتوصيل</MenuItem>
+                        </TextField>
                       </Box>
                       {m.approvalStatus === "PENDING" ? (
                         <Stack direction="row" spacing={1}>
@@ -1371,15 +1394,17 @@ export function AdminView() {
               <TableContainer>
                 <Table sx={{ minWidth: 620 }}>
                   <colgroup>
-                    <col style={{ width: "34%" }} />
-                    <col style={{ width: "20%" }} />
                     <col style={{ width: "26%" }} />
-                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "12%" }} />
+                    <col style={{ width: "22%" }} />
+                    <col style={{ width: "26%" }} />
+                    <col style={{ width: "14%" }} />
                   </colgroup>
                   <TableHead>
                     <TableRow>
                       <TableCell>المتجر</TableCell>
                       <TableCell>عدد الطلبات</TableCell>
+                      <TableCell>قيمة الطرود المسلّمة</TableCell>
                       <TableCell>المتبقي المستحق</TableCell>
                       <TableCell align="left">تسوية</TableCell>
                     </TableRow>
@@ -1390,8 +1415,17 @@ export function AdminView() {
                         <TableCell sx={{ fontWeight: 700 }}>{m.name}</TableCell>
                         <TableCell>{m.orderCount}</TableCell>
                         <TableCell>
+                          <CurrencyText amount={m.parcelTotal ?? 0} />
+                          <Typography variant="caption" display="block" color="text.secondary">
+                            {m.settlementMode === "PARCEL_AND_DELIVERY" ? "نحصّلها نيابة عنه" : "يحصّلها المتجر بنفسه"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
                           <CurrencyText amount={m.balanceDue ?? 0} />
                           <Typography variant="caption" display="block" color="text.secondary">
+                            {m.settlementMode === "PARCEL_AND_DELIVERY"
+                              ? `صافي المتجر: الطرود ${m.parcelTotal ?? 0} ₪ − الرسوم غير المسددة · `
+                              : "رسوم توصيل على المتجر · "}
                             المدفوع: {m.paidTotal ?? 0} ₪ · كل الرسوم: {m.totalFees} ₪
                           </Typography>
                         </TableCell>

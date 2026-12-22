@@ -17,6 +17,8 @@ export interface MerchantAgreement {
   perKmRate: number;
   expressMultiplier: number;
   feePayer: FeePayer;
+  /** DELIVERY_ONLY or PARCEL_AND_DELIVERY; stores default to delivery only. */
+  settlementMode?: string;
   isActive: boolean;
 }
 
@@ -41,6 +43,11 @@ export interface B2BOrder {
   expectedReadyAt: Date | null;
   readyConfirmedAt: Date | null;
   feeAmount: number;
+  /** Goods price the store entered (0 when none). */
+  parcelValue?: number;
+  /** Where a returned parcel is on its way back to the store, if Operations tracks one. */
+  returnStage?: string | null;
+  returnNote?: string | null;
   feePayer: FeePayer;
   currency: "ILS";
   status: OrderStatus;
@@ -70,6 +77,7 @@ export interface MerchantOrderView {
 
 export interface CreateB2BOrderInput {
   merchantId: string;
+  parcelValue?: number;
   customer: { name: string; phone: string };
   recipient: B2BParty;
   pickupAddress: Address;

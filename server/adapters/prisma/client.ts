@@ -28,6 +28,7 @@ function createClient() {
           needs: { discountAmount: true },
           compute: (row) => toNumber(row.discountAmount),
         },
+        parcelValue: { needs: { parcelValue: true }, compute: (row) => toNumber(row.parcelValue) },
         retryFeeAmount: {
           needs: { retryFeeAmount: true },
           compute: (row) => toNumber(row.retryFeeAmount),

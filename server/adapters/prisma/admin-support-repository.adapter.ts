@@ -2,7 +2,7 @@ import { periodRange } from "../../modules/dispatch/performance.ts";
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
 import { balanceDue, driverDue, netEarnings } from "../../modules/finance/ledger.ts";
-import { summarizeOrders } from "../../modules/admin/order-totals.ts";
+import { merchantSettlementOwed, summarizeOrders } from "../../modules/admin/order-totals.ts";
 import { groupOrders } from "./order-groups.ts";
 import type { Prisma } from "@prisma/client";
 import type {
@@ -1039,6 +1039,56 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async setMerchantSettlementMode(merchantId: string, mode: "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY") {
+    const { count } = await prisma.merchantAgreement.updateMany({
+      where: { merchantId },
+      data: { settlementMode: mode },
+    });
+    return count > 0;
+  }
+
+  /**
+   * Documents a parcel's way back to its sender or store. Any order may be picked;
+   * the stage only moves forward, and every step lands in the order's timeline.
+   */
+  async setReturnStage(
+    trackingNumber: string,
+    stage: "RETURN_STARTED" | "IN_TRANSIT" | "RETURNED",
+    note: string,
+  ): Promise<
+    | { ok: true; orderId: string; merchantId: string | null; customerId: string | null }
+    | { ok: false; error: "NotFound" | "Backwards" }
+  > {
+    const rank = { RETURN_STARTED: 1, IN_TRANSIT: 2, RETURNED: 3 } as const;
+    return prisma.$transaction(async (tx: Tx) => {
+      const row = await tx.order.findUnique({ where: { trackingNumber } });
+      if (!row) return { ok: false, error: "NotFound" } as const;
+      const current = row.returnStage ? rank[row.returnStage as keyof typeof rank] ?? 0 : 0;
+      if (rank[stage] <= current) return { ok: false, error: "Backwards" } as const;
+      const label = {
+        RETURN_STARTED: "بدء إرجاع الطرد",
+        IN_TRANSIT: "الطرد المرتجع في الطريق للمُرسِل",
+        RETURNED: "تم تسليم الطرد المرتجع للمُرسِل / المتجر",
+      }[stage];
+      await tx.order.update({
+        where: { id: row.id },
+        data: { returnStage: stage, returnNote: note || null, returnUpdatedAt: new Date() },
+      });
+      await tx.orderTimelineEvent.create({
+        data: { orderId: row.id, status: row.status, note: note ? `${label}: ${note}` : label },
+      });
+      return { ok: true, orderId: row.id, merchantId: row.merchantId, customerId: row.customerId } as const;
+    });
+  }
+
+  /** A staff-created order skips Operations approval: the staff member is the approver. */
+  async markManualOrder(orderId: string, note: string) {
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { manualCreated: true, opsStatus: "APPROVED", opsNote: note || "أُنشئ بواسطة فريق العمليات" },
+    });
+  }
+
   async setMerchantApproval(merchantId: string, approve: boolean) {
     return prisma.merchant.update({
       where: { id: merchantId },
@@ -1442,6 +1492,11 @@ export class PrismaAdminSupportRepository
         opsNote: row.opsNote,
         courierAccept: row.courierAccept,
         failureReason: row.failureReason ?? null,
+        parcelValue: row.parcelValue,
+        returnStage: row.returnStage ?? null,
+        returnNote: row.returnNote ?? null,
+        returnUpdatedAt: row.returnUpdatedAt ?? null,
+        manualCreated: row.manualCreated,
         etaMinutes: row.etaMinutes,
         etaSetAt: row.etaSetAt,
         courierId: row.courierId,
@@ -1591,8 +1646,15 @@ export class PrismaAdminSupportRepository
         feePayer: m.agreement?.feePayer ?? "MERCHANT",
         orderCount: totals.merchants.get(m.id)?.orders ?? 0,
         totalFees: totals.merchants.get(m.id)?.fees ?? 0,
+        settlementMode: m.agreement?.settlementMode ?? "DELIVERY_ONLY",
+        // Goods value couriers collected for the store, and what the ledger settles with it.
+        parcelTotal: totals.merchants.get(m.id)?.parcels ?? 0,
+        settlementOwed: merchantSettlementOwed(totals.merchants.get(m.id), m.agreement?.settlementMode),
         paidTotal: paidMerchants.get(m.id) ?? 0,
-        balanceDue: balanceDue(totals.merchants.get(m.id)?.owed ?? 0, paidMerchants.get(m.id) ?? 0),
+        balanceDue: balanceDue(
+          merchantSettlementOwed(totals.merchants.get(m.id), m.agreement?.settlementMode),
+          paidMerchants.get(m.id) ?? 0,
+        ),
       })),
       complaints,
       auditEntries,

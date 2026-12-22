@@ -62,6 +62,9 @@ interface MerchantOrderItem {
   etaSetAt?: string | null;
   readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
   feeAmount: number;
+  parcelValue?: number;
+  returnStage?: string | null;
+  returnNote?: string | null;
   feePayer: string;
   assignedCourier: { name: string; phone: string } | null;
 }
@@ -77,6 +80,7 @@ interface ChatMessage {
 /** One more person in the same order (Story 30). */
 interface ExtraParcel {
   key: string;
+  value: string;
   name: string;
   phone: string;
   area: string;
@@ -95,6 +99,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [parcelBrief, setParcelBrief] = useState("");
+  const [parcelValue, setParcelValue] = useState("");
   const [pickupArea, setPickupArea] = useState("");
   const [pickupDetails, setPickupDetails] = useState("");
   const [deliveryArea, setDeliveryArea] = useState("");
@@ -189,10 +194,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     neighborhood: area.trim(),
     details: details.trim(),
   });
-  const person = (name: string, phone: string, area: string, details: string, brief: string) => ({
+  const person = (name: string, phone: string, area: string, details: string, brief: string, value = "") => ({
     customer: { name, phone },
     recipient: { name, phone, address: addressOf(area, details) },
     parcelBrief: brief,
+    parcelValue: Number(value) > 0 ? Number(value) : 0,
   });
   const setExtra = (key: string, patch: Partial<ExtraParcel>) =>
     setExtras((list) => list.map((x) => (x.key === key ? { ...x, ...patch } : x)));
@@ -225,7 +231,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    const first = person(customerName, customerPhone, deliveryArea, deliveryDetails, parcelBrief);
+    const first = person(customerName, customerPhone, deliveryArea, deliveryDetails, parcelBrief, parcelValue);
     const shared = {
       pickupAddress: addressOf(pickupArea, pickupDetails),
 
@@ -242,7 +248,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     localStorage.setItem(storePhoneKey, storePhone.trim());
     const url = extras.length ? "/api/b2b/orders/batch" : "/api/b2b/orders";
     const body = extras.length
-      ? { ...shared, parcels: [first, ...extras.map((x) => person(x.name, x.phone, x.area, x.details, x.brief))] }
+      ? { ...shared, parcels: [first, ...extras.map((x) => person(x.name, x.phone, x.area, x.details, x.brief, x.value))] }
       : { ...shared, ...first, merchantId };
     const summary = `${pickupArea} ← ${deliveryAreas.join("، ")} — ${extras.length ? `${extras.length + 1} طرود` : parcelBrief || "طرد"}`;
     const requestId = (requestIdRef.current ??= crypto.randomUUID());
@@ -264,6 +270,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       setReceiptFileName("");
       setReceiptPreviewUrl("");
       setExtras([]);
+    setParcelValue("");
       setTab("orders");
       showDialog({
         kind: "warning",
@@ -290,6 +297,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     setReceiptFileName("");
     setReceiptPreviewUrl("");
     setExtras([]);
+    setParcelValue("");
     setTab("orders");
     await loadOrders();
     showDialog({
@@ -444,6 +452,17 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <TextField
+                    fullWidth
+                    type="number"
+                    label="قيمة الطرد (₪)"
+                    helperText="سعر البضاعة. يحصّلها المندوب من المستلم إن كانت تسويتك بالطرد والتوصيل."
+                    value={parcelValue}
+                    onChange={(e) => setParcelValue(e.target.value)}
+                    slotProps={{ htmlInput: { min: 0, step: "0.01" } }}
+                  />
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <TextField
                     select
                     fullWidth
                     label="منطقة الاستلام"
@@ -533,9 +552,13 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                           <TextField fullWidth required label="تفاصيل عنوان التسليم" value={x.details}
                             onChange={(e) => setExtra(x.key, { details: e.target.value })} />
                         </Grid2>
-                        <Grid2 size={{ xs: 12 }}>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
                           <TextField fullWidth required label="وصف الطرد" value={x.brief}
                             onChange={(e) => setExtra(x.key, { brief: e.target.value })} />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 6 }}>
+                          <TextField fullWidth type="number" label="قيمة الطرد (₪)" value={x.value}
+                            onChange={(e) => setExtra(x.key, { value: e.target.value })} />
                         </Grid2>
                       </Grid2>
                     </Box>
@@ -549,7 +572,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     onClick={() =>
                       setExtras((l) => [
                         ...l,
-                        { key: crypto.randomUUID(), name: "", phone: "", area: "", details: "", brief: "" },
+                        { key: crypto.randomUUID(), name: "", phone: "", area: "", details: "", brief: "", value: "" },
                       ])
                     }
                   >
@@ -754,7 +777,14 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
                         {o.trackingNumber}
                       </TableCell>
-                      <TableCell>{o.customer.name}</TableCell>
+                      <TableCell>
+                        {o.customer.name}
+                        {(o.parcelValue ?? 0) > 0 && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            قيمة الطرد: {o.parcelValue} ₪
+                          </Typography>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Chip
                           label={orderStatusLabel(o.status)}
@@ -767,6 +797,20 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                             label="توصيل سريع (بدون فرز)"
                             size="small"
                             color="secondary"
+                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
+                          />
+                        )}
+                        {o.returnStage && (
+                          <Chip
+                            label={
+                              o.returnStage === "RETURNED"
+                                ? "تم إرجاع الطرد للمتجر"
+                                : o.returnStage === "IN_TRANSIT"
+                                  ? "الطرد المرتجع في الطريق إليك"
+                                  : "بدأ إرجاع الطرد"
+                            }
+                            size="small"
+                            color={o.returnStage === "RETURNED" ? "success" : "warning"}
                             sx={{ mt: 0.5, display: "block", width: "fit-content" }}
                           />
                         )}

@@ -6,6 +6,7 @@ import {
 import { PaymentReceiptBadge, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
 import { OrderRatingSummary, type OrderRatingView } from "./OrderRatingSummary.tsx";
 import { useEtaPrompt } from "./EtaPrompt.tsx";
+import { ManualOrderDialog } from "./ManualOrderDialog.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
 
 export interface BoardOrder {
@@ -100,6 +101,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const [rejecting, setRejecting] = useState<BoardOrder | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const eta = useEtaPrompt();
   const { showDialog, showToast } = useNotify();
 
@@ -281,9 +283,16 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
               />
             ))}
           </Stack>
-          <TextField size="small" placeholder="بحث برقم التتبع..." value={search}
-            onChange={(e) => setSearch(e.target.value)} />
+          <Stack direction="row" spacing={1}>
+            <TextField size="small" placeholder="بحث برقم التتبع..." value={search}
+              onChange={(e) => setSearch(e.target.value)} />
+            <Button variant="contained" size="small" sx={{ whiteSpace: "nowrap" }} onClick={() => setManualOpen(true)}>
+              + طلب لزبون خارج المنصة
+            </Button>
+          </Stack>
         </Stack>
+
+        <ManualOrderDialog open={manualOpen} onClose={() => setManualOpen(false)} onCreated={async () => { await onChanged(); }} />
 
         <Stack spacing={1.5}>
           {shown.length === 0 && (

@@ -23,7 +23,7 @@ import {
 import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
 import { presentImage, removeImage, storeImage } from "../../adapters/cloudflare/media.ts";
-import { activeDeductionTotal, netEarnings } from "../finance/ledger.ts";
+import { activeDeductionTotal, netEarnings, round2 } from "../finance/ledger.ts";
 import { ledger } from "../admin/admin.routes.ts";
 import { prisma } from "../../adapters/prisma/client.ts";
 
@@ -224,7 +224,7 @@ async function memoryWallet(courierId: string) {
   const deductedTotal = activeDeductionTotal(deductions);
   const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
   return {
-    earningsBalance: Math.max(0, netEarnings(0, deductedTotal) - paidTotal),
+    earningsBalance: round2(netEarnings(0, deductedTotal) - paidTotal),
     deductedTotal,
     paidTotal,
     payouts: payouts.map((p) => ({
