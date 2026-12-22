@@ -184,7 +184,7 @@ async function currentConfig(): Promise<typeof operationsState> {
 }
 
 const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
+  [/^\/couriers\/[^/]+\/(shift|vehicle-name)$/, "dispatch:assign"],
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
   [/^\/(dispatch|orders|intake|courier-requests|discounts|sorting|sorting-hubs)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
@@ -1056,6 +1056,37 @@ adminRouter.patch("/couriers/:courierId/active", validate(adminSchemas.courierAc
   res.json({ ok: true, isActive });
 });
 
+adminRouter.patch("/couriers/:courierId/vehicle-name", validate(adminSchemas.courierVehicleName), async (req, res) => {
+  const vehicleName = String(req.body.vehicleName).trim();
+  if (prismaAdminRepo) {
+    await prismaAdminRepo.setCourierVehicleName(req.params.courierId, vehicleName);
+  } else {
+    const mem = couriers.find((c) => c.courierId === req.params.courierId) as { vehicleName?: string } | undefined;
+    if (mem) mem.vehicleName = vehicleName;
+  }
+  publishNotification({
+    channel: "courier",
+    targetId: req.params.courierId,
+    eventType: "VEHICLE_UPDATED",
+    titleAr: "تحديث بيانات المركبة",
+    bodyAr: vehicleName ? `تم تحديد مركبتك: ${vehicleName}` : "تم مسح اسم المركبة المسجلة لك",
+  });
+  res.json({ ok: true, vehicleName });
+});
+
+adminRouter.get("/reports/couriers", validate(adminSchemas.courierReport), async (req, res) => {
+  const { from, to } = req.query as { from: string; to: string };
+  if (from > to) {
+    res.status(400).json({ ok: false, messageAr: "تاريخ البداية يجب أن يسبق تاريخ النهاية" });
+    return;
+  }
+  if (!prismaAdminRepo) {
+    res.status(503).json({ ok: false, messageAr: "التقرير يتطلب الاتصال بقاعدة البيانات" });
+    return;
+  }
+  res.json({ ok: true, from, to, rows: await prismaAdminRepo.courierReport(from, to) });
+});
+
 adminRouter.patch("/couriers/:courierId/shift", validate(adminSchemas.courierShift), async (req, res) => {
   const shiftStart = String(req.body?.shiftStart ?? "08:00");
   const shiftEnd = String(req.body?.shiftEnd ?? "16:00");
@@ -1101,10 +1132,20 @@ adminRouter.post("/merchants", validate(adminSchemas.createMerchant), async (req
   res.status(201).json({ ok: true, merchant: { merchantId: nextId("merch"), name, email } });
 });
 
+adminRouter.patch("/merchants/:merchantId/approval", validate(adminSchemas.merchantApproval), async (req, res) => {
+  const approve = Boolean(req.body?.approve);
+  if (prismaAdminRepo) {
+    await prismaAdminRepo.setMerchantApproval(req.params.merchantId, approve);
+  }
+  if (!approve) await pushSubscriptions().removeAccount("merchant", req.params.merchantId);
+  res.json({ ok: true, approvalStatus: approve ? "APPROVED" : "REJECTED" });
+});
+
 adminRouter.patch("/merchants/:merchantId/active", validate(adminSchemas.merchantActive), async (req, res) => {
   const isActive = Boolean(req.body?.isActive);
   if (prismaAdminRepo) {
     await prismaAdminRepo.toggleMerchantActive(req.params.merchantId, isActive);
+    if (isActive) await prismaAdminRepo.setMerchantApproval(req.params.merchantId, true);
   }
   if (!isActive) await pushSubscriptions().removeAccount("merchant", req.params.merchantId);
   res.json({ ok: true, isActive });

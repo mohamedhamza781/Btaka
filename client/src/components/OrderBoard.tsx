@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
-  Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   List, ListItemButton, ListItemText, Stack, Step, StepLabel, Stepper, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
 import { PaymentReceiptBadge, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
@@ -27,6 +27,8 @@ export interface BoardOrder {
   courierAccept?: string;
   courierId?: string | null;
   assignedCourierName?: string | null;
+  assignedCourierAvatar?: string | null;
+  assignedCourierVehicle?: string | null;
   failureReason?: string | null;
   etaMinutes?: number | null;
   rating?: OrderRatingView | null;
@@ -292,7 +294,17 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           {shown.map((order) => {
             const current = stageOf(order);
             return (
-              <Box key={order.orderId} sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}>
+              <Box
+                key={order.orderId}
+                sx={{
+                  border: "1px solid",
+                  borderColor: current === "done" ? "#6EE7B7" : "#E2E8F0",
+                  bgcolor: current === "done" ? "#ECFDF5" : undefined,
+                  borderInlineStart: current === "done" ? "5px solid #10B981" : undefined,
+                  borderRadius: 2,
+                  p: 2,
+                }}
+              >
                 <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between">
                   <Box sx={{ minWidth: 220 }}>
                     <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
@@ -309,7 +321,15 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                       {order.parcelBrief ? ` · ${order.parcelBrief}` : ""}
                     </Typography>
                     {order.assignedCourierName && (
-                      <Typography variant="body2" color="primary">المندوب: {order.assignedCourierName}</Typography>
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                        <Avatar src={order.assignedCourierAvatar || undefined} alt={order.assignedCourierName} sx={{ width: 32, height: 32 }}>
+                          {order.assignedCourierName.slice(0, 1)}
+                        </Avatar>
+                        <Typography variant="body2" color="primary">
+                          المندوب: {order.assignedCourierName}
+                          {order.assignedCourierVehicle ? ` · ${order.assignedCourierVehicle}` : ""}
+                        </Typography>
+                      </Stack>
                     )}
                     {order.courierAccept === "REJECT_PENDING" && (
                       <Chip

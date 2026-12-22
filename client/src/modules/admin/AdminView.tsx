@@ -149,6 +149,8 @@ interface AdminOverview {
     phone?: string;
     zone: string;
     vehicleType?: string;
+    vehicleName?: string;
+    avatarUrl?: string | null;
     maxWeightKg?: number;
     isActive?: boolean;
     deliveredCount?: number;
@@ -168,6 +170,7 @@ interface AdminOverview {
     name: string;
     email: string;
     isActive: boolean;
+    approvalStatus?: "PENDING" | "APPROVED" | "REJECTED";
     baseFee: number;
     perKmRate: number;
     feePayer: string;
@@ -822,7 +825,7 @@ export function AdminView() {
                           <Box>
                             <Typography fontWeight={700}>{c.name}</Typography>
                             <Typography variant="caption" color="text.secondary">
-                              {c.phone || ""} · {c.zone} · {c.vehicleType || "CAR"}
+                              {c.phone || ""} · {c.zone} · {c.vehicleType || "CAR"}{c.vehicleName ? ` · ${c.vehicleName}` : ""}
                             </Typography>
                           </Box>
                           <Button
@@ -978,11 +981,39 @@ export function AdminView() {
                       }}
                     >
                       <Box>
-                        <Typography fontWeight={700}>{m.name}</Typography>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography fontWeight={700}>{m.name}</Typography>
+                          {m.approvalStatus === "PENDING" && <Chip size="small" color="warning" label="بانتظار الموافقة" />}
+                          {m.approvalStatus === "REJECTED" && <Chip size="small" color="error" label="مرفوض" />}
+                        </Stack>
                         <Typography variant="caption" color="text.secondary">
                           {m.email} · {m.orderCount} طلبات
                         </Typography>
                       </Box>
+                      {m.approvalStatus === "PENDING" ? (
+                        <Stack direction="row" spacing={1}>
+                          {[true, false].map((approve) => (
+                            <Button
+                              key={String(approve)}
+                              size="small"
+                              variant={approve ? "contained" : "outlined"}
+                              color={approve ? "success" : "error"}
+                              onClick={() => {
+                                void (async () => {
+                                  await fetch(`/api/admin/merchants/${m.merchantId}/approval`, {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ approve }),
+                                  });
+                                  await loadOverview();
+                                })();
+                              }}
+                            >
+                              {approve ? "قبول" : "رفض"}
+                            </Button>
+                          ))}
+                        </Stack>
+                      ) : (
                       <Button
                         size="small"
                         variant="outlined"
@@ -1000,6 +1031,7 @@ export function AdminView() {
                       >
                         {m.isActive ? "حظر" : "تفعيل"}
                       </Button>
+                      )}
                     </Box>
                   ))}
                 </Stack>
@@ -1212,7 +1244,11 @@ export function AdminView() {
                         };
                         const st = statusLabels[ord.status] ?? { label: ord.status, color: "default" as const };
                         return (
-                          <TableRow key={ord.orderId} hover>
+                          <TableRow
+                            key={ord.orderId}
+                            hover
+                            sx={ord.status === "DELIVERED" ? { bgcolor: "#ECFDF5", "&:hover": { bgcolor: "#D1FAE5" } } : undefined}
+                          >
                             <TableCell>
                               <Typography variant="body2" fontWeight={700}>
                                 {ord.parcelBrief || "طرد"}

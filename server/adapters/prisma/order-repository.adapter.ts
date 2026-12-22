@@ -127,6 +127,8 @@ export class PrismaOrderRepository implements OrderRepository {
       status: row.status,
       assignedCourierName: row.courier?.name ?? null,
       assignedCourierPhone: row.courier?.phone ?? null,
+      assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
+      assignedCourierVehicle: row.courier?.vehicleName ?? null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,
@@ -207,6 +209,8 @@ export class PrismaOrderRepository implements OrderRepository {
       status: row.status,
       assignedCourierName: row.courier?.name ?? null,
       assignedCourierPhone: row.courier?.phone ?? null,
+      assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
+      assignedCourierVehicle: row.courier?.vehicleName ?? null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,

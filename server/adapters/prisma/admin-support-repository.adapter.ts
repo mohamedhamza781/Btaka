@@ -1,3 +1,4 @@
+import { periodRange } from "../../modules/dispatch/performance.ts";
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
 import { balanceDue, driverDue, netEarnings } from "../../modules/finance/ledger.ts";
@@ -931,6 +932,75 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async setCourierVehicleName(courierId: string, vehicleName: string) {
+    return prisma.courier.update({ where: { id: courierId }, data: { vehicleName: vehicleName || null } });
+  }
+
+  /**
+   * Per-courier statement for a date range (both days inclusive, Gaza time):
+   * earned on parcels delivered in the range, deductions and payouts recorded in it,
+   * plus each courier's current unpaid balance across all time.
+   */
+  async courierReport(fromDay: string, toDay: string) {
+    // Gaza calendar days, like the other courier reports; the end is exclusive.
+    const inRange = { gte: periodRange("day", fromDay).from, lt: periodRange("day", toDay).to };
+    const [config, couriers, delivered, deductions, payouts, paidAll, deductedAll, groups] = await Promise.all([
+      this.getOperationsConfig(),
+      prisma.courier.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.order.findMany({
+        where: {
+          status: "DELIVERED",
+          courierId: { not: null },
+          timeline: { some: { status: "DELIVERED", occurredAt: inRange } },
+        },
+        select: { courierId: true, feeAmount: true, driverFee: true },
+      }),
+      prisma.courierDeduction.findMany({ where: { voidedAt: null, createdAt: inRange } }),
+      prisma.payout.findMany({ where: { partyType: "COURIER", createdAt: inRange } }),
+      new PrismaLedger().paidByParty("COURIER"),
+      new PrismaLedger().deductedByCourier(),
+      groupOrders(prisma),
+    ]);
+    const ratio = (config?.driverCommissionPct ?? 75) / 100;
+    const totals = summarizeOrders(groups, ratio);
+    const sum = (rows: Array<{ amount: unknown }>) =>
+      Math.round(rows.reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
+    return couriers.map((c) => {
+      const mine = delivered.filter((o) => o.courierId === c.id);
+      const earned =
+        Math.round(
+          mine.reduce(
+            (s, o) =>
+              s +
+              driverDue(
+                { feeAmount: Number(o.feeAmount), driverFee: o.driverFee === null ? null : Number(o.driverFee) },
+                ratio,
+              ),
+            0,
+          ) * 100,
+        ) / 100;
+      const deducted = sum(deductions.filter((d) => d.courierId === c.id));
+      const paid = sum(payouts.filter((p) => p.partyId === c.id));
+      const net = netEarnings(earned, deducted);
+      return {
+        courierId: c.id,
+        name: c.name,
+        phone: c.phone,
+        vehicleName: c.vehicleName ?? "",
+        deliveredCount: mine.length,
+        earned,
+        deducted,
+        net,
+        paid,
+        unpaid: Math.round((net - paid) * 100) / 100,
+        currentBalanceDue: balanceDue(
+          netEarnings(totals.couriers.get(c.id)?.earned ?? 0, deductedAll.get(c.id) ?? 0),
+          paidAll.get(c.id) ?? 0,
+        ),
+      };
+    });
+  }
+
   async updateCourierShift(courierId: string, shiftStart: string, shiftEnd: string) {
     return prisma.courier.update({
       where: { id: courierId },
@@ -945,9 +1015,12 @@ export class PrismaAdminSupportRepository
     baseFee: number;
     perKmRate: number;
     feePayer: "MERCHANT" | "CUSTOMER" | "SPLIT";
+    /** Self-registered stores wait for dashboard approval. */
+    approvalStatus?: "PENDING" | "APPROVED";
   }) {
     return prisma.merchant.create({
       data: {
+        approvalStatus: input.approvalStatus ?? "APPROVED",
         name: input.name,
         email: input.email.trim().toLowerCase(),
         passwordHash: input.passwordHash,
@@ -963,6 +1036,15 @@ export class PrismaAdminSupportRepository
         },
       },
       include: { agreement: true },
+    });
+  }
+
+  async setMerchantApproval(merchantId: string, approve: boolean) {
+    return prisma.merchant.update({
+      where: { id: merchantId },
+      data: approve
+        ? { approvalStatus: "APPROVED", isActive: true }
+        : { approvalStatus: "REJECTED", isActive: false },
     });
   }
 
@@ -1365,6 +1447,8 @@ export class PrismaAdminSupportRepository
         courierId: row.courierId,
         assignedCourierName: row.courier?.name ?? null,
         assignedCourierPhone: row.courier?.phone ?? null,
+        assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
+        assignedCourierVehicle: row.courier?.vehicleName ?? null,
         driverFee: row.driverFee ?? null,
         courierDue,
         platformNet,
@@ -1474,6 +1558,8 @@ export class PrismaAdminSupportRepository
         phone: c.phone,
         zone: c.zone,
         vehicleType: c.vehicleType,
+        vehicleName: c.vehicleName ?? "",
+        avatarUrl: presentImage(c.avatarUrl ?? null),
         maxWeightKg: c.maxWeightKg,
         isActive: c.isActive,
         isAvailable: c.isAvailable,
@@ -1499,6 +1585,7 @@ export class PrismaAdminSupportRepository
         name: m.name,
         email: m.email,
         isActive: m.isActive,
+        approvalStatus: m.approvalStatus,
         baseFee: m.agreement?.baseFee ?? 8,
         perKmRate: m.agreement?.perKmRate ?? 1.5,
         feePayer: m.agreement?.feePayer ?? "MERCHANT",

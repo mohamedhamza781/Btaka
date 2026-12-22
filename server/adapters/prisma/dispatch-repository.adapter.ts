@@ -1,3 +1,4 @@
+import { presentImage } from "../cloudflare/media.ts";
 import type {
   CourierRepository,
   CourierRequestRepository,
@@ -234,6 +235,8 @@ export class PrismaDispatchRepository
         phone: c.phone,
         zone: c.zone,
         vehicleType: c.vehicleType as string,
+        vehicleName: c.vehicleName ?? "",
+        avatarUrl: presentImage(c.avatarUrl ?? null),
         isActive: c.isActive,
         isAvailable: c.isAvailable,
         shiftStart: c.shiftStart,
@@ -351,7 +354,8 @@ export class PrismaDispatchRepository
         maxWeightKg: courier.maxWeightKg,
         isAvailable: courier.isAvailable,
         isActive: courier.isActive,
-        plateNumber: "G-4028-PS",
+        vehicleName: courier.vehicleName ?? "",
+        avatarUrl: presentImage(courier.avatarUrl ?? null),
         completedCount: delivered.length,
         ratingAverage,
         ratingCount,

@@ -120,12 +120,20 @@ model SavedAddress {
   @@index([customerId])
 }
 
+enum MerchantApproval {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model Merchant {
   id          String             @id @default(cuid())
   name        String
   email       String             @unique
   passwordHash String
   isActive    Boolean            @default(true)
+  /// Self-registered stores stay PENDING until the dashboard approves them.
+  approvalStatus MerchantApproval @default(APPROVED)
   agreement   MerchantAgreement?
   orders      Order[]
   messages    MerchantMessage[]
@@ -171,6 +179,10 @@ model Courier {
   bankAccountNumber   String?
   walletNumber        String?
   lastPayoutRequestAt DateTime?
+  /// Profile photo set by the courier; shown to the customer, Ops and Admin.
+  avatarUrl           String?
+  /// Free-text vehicle name typed by Ops or Admin (e.g. "Kia Picanto 2018").
+  vehicleName         String?
   orders              Order[]
   maintenanceReports MaintenanceReport[]
   leaveRequests      LeaveRequest[]

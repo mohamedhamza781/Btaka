@@ -22,7 +22,7 @@ import {
 } from "../../shared/store.ts";
 import { PrismaDispatchRepository } from "../../adapters/prisma/dispatch-repository.adapter.ts";
 import { publishNotification } from "../support/realtime-hub.ts";
-import { storeImage } from "../../adapters/cloudflare/media.ts";
+import { presentImage, removeImage, storeImage } from "../../adapters/cloudflare/media.ts";
 import { activeDeductionTotal, netEarnings } from "../finance/ledger.ts";
 import { ledger } from "../admin/admin.routes.ts";
 import { prisma } from "../../adapters/prisma/client.ts";
@@ -296,7 +296,8 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
     ok: true,
     courier: {
       ...courier,
-      plateNumber: "G-4028-PS",
+      vehicleName: (courier as { vehicleName?: string }).vehicleName ?? "",
+      avatarUrl: inMemoryCourierAvatars.get(courier.courierId) ?? null,
       completedCount: 0,
       ratingAverage: null,
       ratingCount: 0,
@@ -531,6 +532,26 @@ courierRouter.post("/payout", validate(courierSchemas.payout), async (req, res) 
     nextPayoutAllowedAt,
     messageAr: `تم إرسال طلب صرف أرباح بقيمة ${amount} ₪ للإدارة (متاح مرة واحدة كل أسبوع)`,
   });
+});
+
+// Without a database there is nowhere durable to keep an R2 address.
+const inMemoryCourierAvatars = new Map<string, string>();
+
+courierRouter.put("/avatar", validate(courierSchemas.avatar), async (req, res) => {
+  const courierId = String(res.locals.userId);
+  const image = String(req.body.image);
+  if (!prismaDispatch) {
+    if (image) inMemoryCourierAvatars.set(courierId, image);
+    else inMemoryCourierAvatars.delete(courierId);
+    res.json({ ok: true, url: image || null });
+    return;
+  }
+  const previous = (await prisma.courier.findUnique({ where: { id: courierId }, select: { avatarUrl: true } }))
+    ?.avatarUrl ?? null;
+  const stored = image ? await storeImage(image, "avatars") : null;
+  await prisma.courier.update({ where: { id: courierId }, data: { avatarUrl: stored } });
+  if (previous && previous !== stored) await removeImage(previous);
+  res.json({ ok: true, url: presentImage(stored) });
 });
 
 courierRouter.post("/bank", validate(courierSchemas.bank), async (req, res) => {

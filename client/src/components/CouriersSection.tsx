@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   Rating, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
   ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
 import { CourierRequestsPanel } from "./CourierRequestsPanel.tsx";
+import { CourierReportPanel } from "./CourierReportPanel.tsx";
 
 type Period = "day" | "month" | "year";
 
@@ -15,6 +16,8 @@ interface CourierRow {
   phone: string;
   zone: string;
   vehicleType: string;
+  vehicleName?: string;
+  avatarUrl?: string | null;
   isActive: boolean;
   isAvailable: boolean;
   shiftStart: string;
@@ -40,6 +43,23 @@ export function CouriersSection({ balances = [] }: {
   const [rows, setRows] = useState<CourierRow[]>([]);
   const [error, setError] = useState("");
   const [commentsOf, setCommentsOf] = useState<CourierRow | null>(null);
+  const [vehicleOf, setVehicleOf] = useState<CourierRow | null>(null);
+  const [vehicleText, setVehicleText] = useState("");
+
+  async function saveVehicle() {
+    if (!vehicleOf) return;
+    const res = await fetch(`/api/admin/couriers/${vehicleOf.courierId}/vehicle-name`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vehicleName: vehicleText.trim() }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setVehicleOf(null);
+      setError("");
+      await load();
+    } else setError(data.messageAr ?? "تعذر حفظ اسم المركبة");
+  }
 
   const load = useCallback(async () => {
     try {
@@ -116,10 +136,24 @@ export function CouriersSection({ balances = [] }: {
                   <TableRow key={r.courierId} hover>
                     <TableCell>{index + 1}</TableCell>
                     <TableCell>
+                      <Stack direction="row" spacing={1.25} alignItems="center">
+                        <Avatar src={r.avatarUrl || undefined} alt={r.name} sx={{ width: 40, height: 40 }}>
+                          {r.name.slice(0, 1)}
+                        </Avatar>
+                        <Box>
                       <Typography variant="body2" fontWeight={700}>{r.name}</Typography>
                       <Typography variant="caption" color="text.secondary" display="block">
                         {r.phone} · {r.zone} · {VEHICLES[r.vehicleType] ?? r.vehicleType}
                       </Typography>
+                      <Typography variant="caption" color="primary" display="block" fontWeight={700}>
+                        المركبة: {r.vehicleName || "لم تُحدَّد"}{" "}
+                        <Button size="small" sx={{ minWidth: 0, p: 0, fontSize: "0.7rem" }}
+                          onClick={() => { setVehicleOf(r); setVehicleText(r.vehicleName ?? ""); }}>
+                          تعديل
+                        </Button>
+                      </Typography>
+                        </Box>
+                      </Stack>
                       <Typography variant="caption" color="text.secondary">دوام {r.shiftStart} – {r.shiftEnd}</Typography>
                     </TableCell>
                     <TableCell>
@@ -157,7 +191,21 @@ export function CouriersSection({ balances = [] }: {
         </CardContent>
       </Card>
 
+      <CourierReportPanel />
+
       <CourierRequestsPanel />
+
+      <Dialog open={Boolean(vehicleOf)} onClose={() => setVehicleOf(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>مركبة المندوب — {vehicleOf?.name}</DialogTitle>
+        <DialogContent>
+          <TextField fullWidth autoFocus size="small" sx={{ mt: 1 }} label="اسم المركبة (مثال: كيا بيكانتو 2018)"
+            value={vehicleText} onChange={(e) => setVehicleText(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVehicleOf(null)}>إلغاء</Button>
+          <Button variant="contained" onClick={() => void saveVehicle()}>حفظ</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(commentsOf)} onClose={() => setCommentsOf(null)} fullWidth maxWidth="xs">
         <DialogTitle fontWeight={800}>ملاحظات الزبائن — {commentsOf?.name}</DialogTitle>

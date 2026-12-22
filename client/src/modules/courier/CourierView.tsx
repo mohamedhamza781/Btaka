@@ -1,5 +1,6 @@
 import { logoutFromPortal } from "../../utils/logout.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { compressAvatar } from "../../utils/imageAvatar.ts";
 import {
   Alert,
   Avatar,
@@ -87,7 +88,8 @@ interface DriverProfile {
   maxWeightKg: number;
   isAvailable: boolean;
   isActive: boolean;
-  plateNumber: string;
+  vehicleName?: string;
+  avatarUrl?: string | null;
   completedCount: number;
   ratingAverage?: number | null;
   ratingCount?: number;
@@ -219,6 +221,29 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [walletNumber, setWalletNumber] = useState("");
   const [savingBank, setSavingBank] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [savingPhoto, setSavingPhoto] = useState(false);
+
+  /** Uploads (or with "" removes) the courier's own photo; it is shown to customers and staff. */
+  async function savePhoto(image: string) {
+    setSavingPhoto(true);
+    try {
+      const res = await fetch("/api/courier/avatar", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courierId, image }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showToast(image ? "تم حفظ صورتك وستظهر للزبائن والإدارة" : "تمت إزالة الصورة", "success");
+        await loadDashboard();
+      } else showToast(data.messageAr ?? "تعذر حفظ الصورة", "error");
+    } catch {
+      showToast("تعذر رفع الصورة. تأكد من الاتصال بالإنترنت.", "error");
+    } finally {
+      setSavingPhoto(false);
+    }
+  }
 
   async function loadDashboard() {
     try {
@@ -477,7 +502,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               <CardContent sx={{ p: 2.25 }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
                   <Stack direction="row" spacing={1.5} alignItems="center">
-                    <Avatar sx={{ width: 48, height: 48, bgcolor: "#FFFFFF", color: "#1D41A1", fontWeight: 800 }}>
+                    <Avatar
+                      src={profile?.avatarUrl || undefined}
+                      sx={{ width: 48, height: 48, bgcolor: "#FFFFFF", color: "#1D41A1", fontWeight: 800 }}
+                    >
                       {profile?.name?.slice(0, 2) || "ك"}
                     </Avatar>
                     <Box>
@@ -1021,12 +1049,38 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 <Typography fontWeight={800} gutterBottom>
                   بيانات السائق والمركبة
                 </Typography>
+                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1.5 }}>
+                  <Avatar src={profile?.avatarUrl || undefined} sx={{ width: 72, height: 72, fontWeight: 800 }}>
+                    {profile?.name?.slice(0, 2) || "ك"}
+                  </Avatar>
+                  <Stack spacing={0.75}>
+                    <Button size="small" variant="outlined" disabled={savingPhoto} onClick={() => photoInput.current?.click()}>
+                      {profile?.avatarUrl ? "تغيير صورتي" : "إضافة صورتي"}
+                    </Button>
+                    {profile?.avatarUrl && (
+                      <Button size="small" color="error" disabled={savingPhoto} onClick={() => void savePhoto("")}>
+                        إزالة الصورة
+                      </Button>
+                    )}
+                    <input
+                      ref={photoInput}
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void compressAvatar(file).then(savePhoto).catch(() => showToast("تعذر قراءة الصورة", "error"));
+                      }}
+                    />
+                  </Stack>
+                </Stack>
                 <Typography variant="body2">الاسم: {profile?.name || "—"}</Typography>
                 <Typography variant="body2">الهاتف: {profile?.phone || "—"}</Typography>
                 <Typography variant="body2">منطقة العمل: {profile?.zone || "غزة"}</Typography>
                 <Typography variant="body2">
-                  المركبة: {VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"} · لوحة:{" "}
-                  {profile?.plateNumber || "G-4028-PS"}
+                  المركبة: {VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"}
+                  {profile?.vehicleName ? ` · ${profile.vehicleName}` : " · (تحددها الإدارة)"}
                 </Typography>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
                   <Typography variant="body2">التقييم الإجمالي:</Typography>

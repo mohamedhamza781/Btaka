@@ -90,6 +90,8 @@ export interface B2COrder {
   status: OrderStatus;
   assignedCourierName: string | null;
   assignedCourierPhone?: string | null;
+  assignedCourierAvatar?: string | null;
+  assignedCourierVehicle?: string | null;
   receipt: PaymentReceipt | null;
   /** Delivery time Operations set when approving or assigning (Story 16). */
   etaMinutes?: number | null;

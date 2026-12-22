@@ -78,7 +78,7 @@ async function findAccount(
   }
   if (kind === "merchant") {
     const where = "id" in by ? { id: by.id } : { email: by.login.toLowerCase() };
-    const m = await prisma.merchant.findFirst({ where: { ...where, isActive: true } });
+    const m = await prisma.merchant.findFirst({ where: { ...where, isActive: true, approvalStatus: "APPROVED" } });
     return m && { id: m.id, displayName: m.name, passwordHash: m.passwordHash, permissions: [] };
   }
   if (kind === "courier") {
@@ -97,6 +97,17 @@ async function findAccount(
       permissions: s.permissions,
     }
   );
+}
+
+/** For a correct merchant password only: why a store cannot sign in yet, if approval is the reason. */
+export async function merchantApprovalBlock(
+  login: string,
+  password: string,
+): Promise<"PENDING" | "REJECTED" | null> {
+  if (!process.env.DATABASE_URL) return null;
+  const m = await prisma.merchant.findUnique({ where: { email: login.toLowerCase() } });
+  if (!m || m.approvalStatus === "APPROVED" || !verifyPassword(password, m.passwordHash)) return null;
+  return m.approvalStatus;
 }
 
 export async function authenticate(

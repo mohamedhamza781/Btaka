@@ -6,7 +6,8 @@ import { appSchemas } from "./shared/schemas.ts";
 import { validate } from "./shared/validation.ts";
 import { PrismaAdminSupportRepository } from "./adapters/prisma/admin-support-repository.adapter.ts";
 import { catchAsyncErrors, errorHandler } from "./shared/http-errors.ts";
-import { authenticate, currentStaff, findActiveAccount, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
+import { authenticate, currentStaff, merchantApprovalBlock, findActiveAccount, isActiveAccount, type PortalRole } from "./modules/iam/accounts.ts";
+import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "./modules/iam/passwords.ts";
 import { clearLoginAttempts, takeLoginAttempt } from "./modules/iam/login-limiter.ts";
 import { clientAddress } from "./shared/client-address.ts";
 import { dropRevokedSessions, revokeSession } from "./modules/iam/session-revocation.ts";
@@ -33,6 +34,7 @@ import { customerAuthRouter } from "./modules/iam/customer-auth.routes.ts";
 import {
   loadNotificationHistory,
   useNotificationStore,
+  publishNotification,
   registerNotificationStream,
   type NotificationChannel,
 } from "./modules/support/realtime-hub.ts";
@@ -201,6 +203,60 @@ export function createApp() {
     });
   });
 
+  // Stores sign themselves up; the dashboard approves them before the first login.
+  app.post(
+    "/api/auth/merchant-register",
+    rateLimit(5, 60 * 60_000),
+    validate(appSchemas.merchantRegister),
+    async (req, res) => {
+      const name = String(req.body.name).trim();
+      const email = String(req.body.email).trim().toLowerCase();
+      const raw = String(req.body.password);
+      if (name.length < 2 || !/^\S+@\S+\.\S+$/.test(email)) {
+        res.status(400).json({ ok: false, messageAr: "يرجى إدخال اسم المتجر وبريد إلكتروني صحيح" });
+        return;
+      }
+      if (raw.length < MIN_STAFF_PASSWORD_LENGTH) {
+        res.status(400).json({
+          ok: false,
+          messageAr: `كلمة المرور يجب أن تكون ${MIN_STAFF_PASSWORD_LENGTH} أحرف على الأقل`,
+        });
+        return;
+      }
+      const done = {
+        ok: true,
+        messageAr: "تم استلام طلب التسجيل، سيتم تفعيل حسابك بعد مراجعة الإدارة",
+      };
+      if (!prismaSupportRepo) {
+        res.status(201).json(done);
+        return;
+      }
+      let created;
+      try {
+        created = await prismaSupportRepo.createMerchant({
+          passwordHash: hashPassword(raw),
+          name,
+          email,
+          baseFee: 8,
+          perKmRate: 1.5,
+          feePayer: "MERCHANT",
+          approvalStatus: "PENDING",
+        });
+      } catch {
+        res.status(409).json({ ok: false, messageAr: "هذا البريد الإلكتروني مسجل مسبقاً" });
+        return;
+      }
+      // Tell the dashboard (live and as a push) that a store waits for approval.
+      publishNotification({
+        channel: "admin",
+        eventType: "MERCHANT_REGISTRATION_PENDING",
+        titleAr: "طلب تسجيل متجر جديد",
+        bodyAr: `المتجر «${created.name}» ينتظر موافقتك من قسم إدارة المتاجر.`,
+      });
+      res.status(201).json(done);
+    },
+  );
+
   app.post("/api/auth/login", validate(appSchemas.login), async (req, res) => {
     const role = String(req.body?.role ?? "") as PortalRole;
     const identifier = String(req.body?.identifier ?? "").trim();
@@ -225,6 +281,20 @@ export function createApp() {
       return;
     }
     const account = await authenticate(role, identifier, password);
+    if (!account && role === "merchant") {
+      const block = await merchantApprovalBlock(identifier, password);
+      if (block) {
+        res.status(403).json({
+          ok: false,
+          error: block === "PENDING" ? "PendingApproval" : "Rejected",
+          messageAr:
+            block === "PENDING"
+              ? "حساب المتجر قيد المراجعة، سيتم إشعارك فور الموافقة عليه من الإدارة"
+              : "تم رفض طلب تسجيل المتجر، يرجى التواصل مع الإدارة",
+        });
+        return;
+      }
+    }
     if (!account) {
       res.status(401).json({
         ok: false,

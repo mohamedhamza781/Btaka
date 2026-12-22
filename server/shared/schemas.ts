@@ -42,6 +42,13 @@ export const appSchemas = {
       remember: z.boolean().optional(),
     }),
   },
+  merchantRegister: {
+    body: z.strictObject({
+      name: text(120),
+      email: text(120),
+      password,
+    }),
+  },
   pushSubscribe: {
     body: z.strictObject({
       channel,
@@ -192,6 +199,16 @@ export const courierSchemas = {
     body: z.strictObject({ courierId: legacyId, orderId: id, reason: text(500).optional() }),
   },
   payout: { body: z.strictObject({ courierId: legacyId, amount: amount.optional() }) },
+  avatar: {
+    body: z.strictObject({
+      courierId: legacyId,
+      // A compressed avatar is far below this; anything bigger skipped the compression.
+      image: z
+        .string()
+        .max(90_000)
+        .refine((v) => v === "" || /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(v)),
+    }),
+  },
   bank: {
     body: z.strictObject({
       courierId: legacyId,
@@ -370,6 +387,16 @@ export const adminSchemas = {
     }),
   },
   courierActive: toggle("courierId"),
+  courierVehicleName: {
+    params: idParams("courierId"),
+    body: z.strictObject({ vehicleName: text(80) }),
+  },
+  courierReport: {
+    query: z.strictObject({
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    }),
+  },
   courierShift: { params: idParams("courierId"), body: z.strictObject(shift) },
   createMerchant: {
     body: z.strictObject({
@@ -382,6 +409,10 @@ export const adminSchemas = {
     }),
   },
   merchantActive: toggle("merchantId"),
+  merchantApproval: {
+    params: idParams("merchantId"),
+    body: z.strictObject({ approve: z.boolean() }),
+  },
   courierMoney: {
     body: z.strictObject({
       courierId: id,

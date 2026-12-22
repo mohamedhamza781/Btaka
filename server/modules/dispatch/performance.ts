@@ -38,6 +38,8 @@ export interface CourierProfile {
   phone: string;
   zone: string;
   vehicleType: string;
+  vehicleName?: string;
+  avatarUrl?: string | null;
   isActive: boolean;
   isAvailable: boolean;
   shiftStart: string;

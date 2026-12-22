@@ -100,6 +100,8 @@ interface MonitorOrder {
   failureReason?: string | null;
   courierId?: string | null;
   assignedCourierName: string | null;
+  assignedCourierAvatar?: string | null;
+  assignedCourierVehicle?: string | null;
   assignedCourierPhone?: string | null;
   createdAt?: string;
   timeline?: TimelineEntry[];
@@ -117,6 +119,8 @@ interface MonitorCourier {
   phone: string;
   zone: string;
   vehicleType: string;
+  vehicleName?: string;
+  avatarUrl?: string | null;
   maxWeightKg: number;
   isActive?: boolean;
   isAvailable: boolean;
@@ -697,6 +701,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                             <Typography variant="caption" color="text.secondary" display="block">
                               النطاق: <strong>{c.zone}</strong> · المركبة:{" "}
                               <strong>{VEHICLE_LABELS[c.vehicleType] ?? c.vehicleType}</strong>
+                              {c.vehicleName ? ` · ${c.vehicleName}` : ""}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" display="block">
                               المهام الحالية: {c.activeTaskCount ?? 0} · الجوال: {c.phone}
@@ -1323,6 +1328,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                     href={`tel:${timelineOrder.assignedCourierPhone}`}
                   >
                     السائق: {timelineOrder.assignedCourierName}
+                    {timelineOrder.assignedCourierVehicle ? ` · ${timelineOrder.assignedCourierVehicle}` : ""}
                   </Button>
                 )}
               </Stack>

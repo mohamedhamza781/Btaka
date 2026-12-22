@@ -746,13 +746,22 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 </TableHead>
                 <TableBody>
                   {filteredOrders.map((o) => (
-                    <TableRow key={o.orderId} hover>
+                    <TableRow
+                      key={o.orderId}
+                      hover
+                      sx={o.status === "DELIVERED" ? { bgcolor: "#ECFDF5", "&:hover": { bgcolor: "#D1FAE5" } } : undefined}
+                    >
                       <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
                         {o.trackingNumber}
                       </TableCell>
                       <TableCell>{o.customer.name}</TableCell>
                       <TableCell>
-                        <Chip label={orderStatusLabel(o.status)} size="small" color="primary" variant="outlined" />
+                        <Chip
+                          label={orderStatusLabel(o.status)}
+                          size="small"
+                          color={o.status === "DELIVERED" ? "success" : "primary"}
+                          variant={o.status === "DELIVERED" ? "filled" : "outlined"}
+                        />
                         {o.serviceType === "EXPRESS" && (
                           <Chip
                             label="توصيل سريع (بدون فرز)"

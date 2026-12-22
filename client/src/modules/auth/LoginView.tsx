@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { clearRemembered, saveRemembered, type RememberableRole } from "../../utils/remembered-login.ts";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -111,6 +112,46 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
   const [submitting, setSubmitting] = useState(false);
   const [identifierError, setIdentifierError] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  // Stores can sign themselves up; the dashboard approves them before the first login.
+  const [registering, setRegistering] = useState(false);
+  const [storeName, setStoreName] = useState("");
+  const [registered, setRegistered] = useState("");
+
+  async function handleRegister(e: FormEvent) {
+    e.preventDefault();
+    setIdentifierError("");
+    setPasswordError("");
+    if (storeName.trim().length < 2) {
+      setIdentifierError("يرجى إدخال اسم المتجر");
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(identifier.trim())) {
+      setIdentifierError("يرجى إدخال بريد إلكتروني صحيح");
+      return;
+    }
+    if (password.length < 8) {
+      setPasswordError("كلمة المرور يجب أن تكون 8 أحرف على الأقل");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/merchant-register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: storeName.trim(), email: identifier.trim(), password }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        setPasswordError(data.messageAr ?? "تعذر إرسال طلب التسجيل");
+        return;
+      }
+      setRegistered(data.messageAr);
+    } catch {
+      setPasswordError("تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -198,12 +239,35 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
               sx={{ fontWeight: 700 }}
             />
             <Typography variant="h6" fontWeight={800} align="center">
-              {meta.title}
+              {registering ? "تسجيل متجر جديد" : meta.title}
             </Typography>
           </Stack>
 
-          <Box component="form" onSubmit={handleSubmit} noValidate>
+          {registered ? (
+            <Stack spacing={2}>
+              <Alert severity="success">{registered}</Alert>
+              <Button
+                onClick={() => {
+                  setRegistered("");
+                  setRegistering(false);
+                  setPassword("");
+                }}
+              >
+                العودة لتسجيل الدخول
+              </Button>
+            </Stack>
+          ) : (
+          <Box component="form" onSubmit={registering ? handleRegister : handleSubmit} noValidate>
             <Stack spacing={2.25}>
+              {registering && (
+                <TextField
+                  fullWidth
+                  label="اسم المتجر"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              )}
               <TextField
                 fullWidth
                 label={meta.usesEmail ? "البريد الإلكتروني" : "رقم الهاتف"}
@@ -267,7 +331,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
                 />
               )}
 
-              {role !== "customer" && (
+              {role !== "customer" && !registering && (
                 <FormControlLabel
                   sx={{ mx: 0, justifyContent: "space-between", flexDirection: "row-reverse" }}
                   control={
@@ -298,10 +362,29 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
                 disabled={submitting}
                 sx={{ py: 1.35, borderRadius: 2.5, fontWeight: 700, fontSize: "1rem" }}
               >
-                {submitting ? <CircularProgress size={22} color="inherit" /> : "تسجيل الدخول"}
+                {submitting ? (
+                  <CircularProgress size={22} color="inherit" />
+                ) : registering ? (
+                  "إرسال طلب التسجيل"
+                ) : (
+                  "تسجيل الدخول"
+                )}
               </Button>
+              {role === "merchant" && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setRegistering((v) => !v);
+                    setIdentifierError("");
+                    setPasswordError("");
+                  }}
+                >
+                  {registering ? "لديك حساب؟ تسجيل الدخول" : "متجر جديد؟ سجّل الآن"}
+                </Button>
+              )}
             </Stack>
           </Box>
+          )}
           {(role === "merchant" || role === "courier") && <InstallAppPrompt />}
         </CardContent>
       </Card>

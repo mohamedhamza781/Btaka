@@ -5,6 +5,7 @@ import {
   DialogContent,
   DialogTitle,
   Alert,
+  Avatar,
   Badge,
   Box,
   Button,
@@ -105,6 +106,8 @@ interface TrackedOrder {
   status: string;
   courierDisplayName: string | null;
   courierPhone?: string | null;
+  courierAvatar?: string | null;
+  courierVehicle?: string | null;
   feeAmount?: number;
   opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
   opsNote?: string | null;
@@ -160,6 +163,8 @@ interface OrderReply {
     parcelBrief?: string;
     status: string;
     assignedCourierName?: string | null;
+    assignedCourierAvatar?: string | null;
+    assignedCourierVehicle?: string | null;
     quote: { feeAmount: number };
     sender: TrackedOrder["sender"];
     recipient: TrackedOrder["recipient"];
@@ -248,6 +253,8 @@ export function CustomerView({
       status: string;
       parcelBrief: string;
       assignedCourierName?: string | null;
+      assignedCourierAvatar?: string | null;
+      assignedCourierVehicle?: string | null;
       assignedCourierPhone?: string | null;
       quote?: { feeAmount: number };
       opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
@@ -656,6 +663,8 @@ export function CustomerView({
       parcelBrief: data.order.parcelBrief ?? parcelBrief,
       status: data.order.status,
       courierDisplayName: data.order.assignedCourierName ?? null,
+      courierAvatar: data.order.assignedCourierAvatar ?? null,
+      courierVehicle: data.order.assignedCourierVehicle ?? null,
       feeAmount: data.order.quote.feeAmount,
       sender: data.order.sender,
       recipient: data.order.recipient,
@@ -991,6 +1000,8 @@ export function CustomerView({
                     status: ord.status,
                     courierDisplayName: ord.assignedCourierName ?? null,
                     courierPhone: ord.assignedCourierPhone ?? null,
+                    courierAvatar: ord.assignedCourierAvatar ?? null,
+                    courierVehicle: ord.assignedCourierVehicle ?? null,
                     feeAmount: ord.quote?.feeAmount,
                     opsStatus: ord.opsStatus ?? "PENDING",
                     opsNote: ord.opsNote ?? null,
@@ -1770,6 +1781,12 @@ export function CustomerView({
                     )}
 
                     <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }} spacing={1}>
+                      <Stack direction="row" spacing={1.25} alignItems="center">
+                        {ordData.courierDisplayName && (
+                          <Avatar src={ordData.courierAvatar || undefined} alt={ordData.courierDisplayName} sx={{ width: 48, height: 48 }}>
+                            {ordData.courierDisplayName.slice(0, 1)}
+                          </Avatar>
+                        )}
                       <Box>
                         <Typography variant="body2">
                           <strong>المندوب:</strong>{" "}
@@ -1777,6 +1794,11 @@ export function CustomerView({
                             ? `${ordData.courierDisplayName}${ordData.courierAccept === "PENDING" ? " (بانتظار قبول السائق)" : ""}`
                             : "بانتظار التعيين"}
                         </Typography>
+                        {ordData.courierVehicle && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            المركبة: {ordData.courierVehicle}
+                          </Typography>
+                        )}
                         {ordData.courierPhone && (
                           <Typography variant="caption" color="text.secondary" display="block">
                             جوال المندوب:{" "}
@@ -1790,6 +1812,7 @@ export function CustomerView({
                           </Typography>
                         )}
                       </Box>
+                      </Stack>
                       {ordData.courierPhone && (
                         <Button
                           size="small"
@@ -1992,6 +2015,8 @@ export function CustomerView({
                                   status: ord.status,
                                   courierDisplayName: ord.assignedCourierName ?? null,
                                   courierPhone: ord.assignedCourierPhone ?? null,
+                    courierAvatar: ord.assignedCourierAvatar ?? null,
+                    courierVehicle: ord.assignedCourierVehicle ?? null,
                                   feeAmount: ord.quote?.feeAmount,
                                   opsStatus: ord.opsStatus ?? "PENDING",
                                   opsNote: ord.opsNote ?? null,
