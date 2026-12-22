@@ -261,7 +261,7 @@ export class PrismaDispatchRepository
   }
 
   async getDriverDashboard(courierId: string) {
-    const [courier, assignedRows, availableRows] = await Promise.all([
+    const [courier, assignedRows, availableRows, opsConfig] = await Promise.all([
       prisma.courier.findUnique({ where: { id: courierId } }),
       prisma.order.findMany({
         where: { courierId },
@@ -278,12 +278,15 @@ export class PrismaDispatchRepository
         take: 20,
         include: { merchant: { select: { agreement: { select: { settlementMode: true } } } } },
       }),
+      prisma.operationsConfig.findUnique({ where: { id: "singleton" } }),
     ]);
 
     if (!courier) return null;
+    // The courier's share is the system-wide percentage unless staff set a fixed fee on the order.
+    const shareRatio = (opsConfig?.driverCommissionPct ?? 75) / 100;
 
     const mapOrder = (row: (typeof assignedRows)[number] | (typeof availableRows)[number]) => {
-      const driverFee = row.driverFee ?? Math.round(row.feeAmount * 0.75 * 100) / 100;
+      const driverFee = row.driverFee ?? Math.round(row.feeAmount * shareRatio * 100) / 100;
       return {
         orderId: row.id,
         trackingNumber: row.trackingNumber,
@@ -291,7 +294,6 @@ export class PrismaDispatchRepository
         courierAccept: row.courierAccept,
         parcelBrief: row.parcelBrief,
         serviceType: row.serviceType,
-        feeAmount: row.feeAmount,
         driverFee,
         feePayer: row.feePayer,
         // The delivery fee is always paid in advance (AC 14.4); a store that settles by
@@ -429,6 +431,11 @@ export class PrismaDispatchRepository
       data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted by courier" },
     });
     const updated = await prisma.order.findUnique({ where: { id: orderId } });
+    // The system-wide share is only needed when staff did not fix a fee on this order.
+    const acceptConfig =
+      updated && updated.driverFee === null
+        ? await prisma.operationsConfig.findUnique({ where: { id: "singleton" } })
+        : null;
     const sender = (updated?.senderAddress as Record<string, unknown>) ?? {};
     const recipient = (updated?.recipientAddress as Record<string, unknown>) ?? {};
     return {
@@ -439,8 +446,9 @@ export class PrismaDispatchRepository
             trackingNumber: updated.trackingNumber,
             parcelBrief: updated.parcelBrief,
             serviceType: updated.serviceType,
-            feeAmount: updated.feeAmount,
-            driverFee: updated.driverFee ?? Math.round(updated.feeAmount * 0.75 * 100) / 100,
+            driverFee:
+              updated.driverFee ??
+              Math.round(updated.feeAmount * ((acceptConfig?.driverCommissionPct ?? 75) / 100) * 100) / 100,
             sender: { name: updated.senderName, phone: updated.senderPhone, address: sender },
             recipient: { name: updated.recipientName, phone: updated.recipientPhone, address: recipient },
           }

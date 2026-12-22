@@ -1,5 +1,5 @@
 import { logoutFromPortal } from "../../utils/logout.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { compressAvatar } from "../../utils/imageAvatar.ts";
 import {
   Alert,
@@ -26,6 +26,17 @@ import {
 } from "@mui/material";
 import {
   AccountBalanceWalletOutlined as WalletIcon,
+  Block as BlockIcon,
+  Bolt as BoltIcon,
+  Close as CloseIcon,
+  LocalBar as GlassIcon,
+  NotificationsActive as BellIcon,
+  People as PeopleIcon,
+  Phone as PhoneIcon,
+  Place as PinIcon,
+  Send as SendIcon,
+  TwoWheeler as MotorIcon,
+  WarningAmber as WarnIcon,
   ArrowBack as ArrowBackIcon,
   BuildOutlined as MaintIcon,
   CallOutlined as CallIcon,
@@ -70,7 +81,6 @@ interface DriverOrder {
   courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED" | "REJECT_PENDING";
   parcelBrief: string;
   serviceType: string;
-  feeAmount: number;
   driverFee: number;
   feePayer: string;
   codAmount: number;
@@ -78,6 +88,32 @@ interface DriverOrder {
   createdAt: string;
   sender: { name: string; phone: string; address: AddressInfo };
   recipient: { name: string; phone: string; address: AddressInfo };
+}
+
+interface OfferInfo {
+  tracking: string; from: string; to: string; kind: string; contents: string;
+  notes: string; service: string; fee: string; cod: number; fragile: boolean;
+}
+
+/** Reads the offer text built by the server; the parcel brief carries "[kind] contents (fragile) — notes". */
+function parseOffer(offer: { title: string; body: string }, detail?: DriverOrder): OfferInfo {
+  const tracking = /\(([^)]+)\)/.exec(offer.title)?.[1] ?? detail?.trackingNumber ?? "";
+  const parts = offer.body.split(" | ");
+  const [from = "", to = ""] = (parts[0] ?? "").split(" ← ");
+  const brief = detail?.parcelBrief ?? parts[1] ?? "";
+  const m = /^\[([^\]]*)\]\s*(.*)$/.exec(brief);
+  const rest = (m ? m[2] : brief) ?? "";
+  const [contentsRaw, ...noteParts] = rest.split(" — ");
+  const fragile = contentsRaw.includes("قابل للكسر");
+  const service = detail
+    ? detail.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي"
+    : (parts[2] ?? "توصيل قياسي");
+  const fee = detail ? String(detail.driverFee) : (/أجرتك:\s*([\d.]+)/.exec(offer.body)?.[1] ?? "");
+  return {
+    tracking, from: from.trim(), to: to.trim(),
+    kind: m?.[1] ?? "طلب عادي", contents: contentsRaw.trim() || "طرد عادي",
+    notes: noteParts.join(" — ").trim(), service, fee, cod: detail?.codAmount ?? 0, fragile,
+  };
 }
 
 interface DriverProfile {
@@ -210,7 +246,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     trackingNumber: string;
     parcelBrief: string;
     serviceType: string;
-    feeAmount: number;
     driverFee: number;
     sender: { name: string; phone: string; address: AddressInfo };
     recipient: { name: string; phone: string; address: AddressInfo };
@@ -1738,56 +1773,87 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         onClose={() => setOffer(null)}
         fullWidth
         maxWidth={false}
-        PaperProps={{ sx: { width: "80vw", height: "80vh", maxWidth: "none", borderRadius: 3 } }}
+        PaperProps={{ sx: { width: "80vw", maxHeight: "92vh", maxWidth: 560, minWidth: { sm: 420 }, borderRadius: 4, m: 1 } }}
       >
         {offer && (() => {
-          const detail = availableOrders.find((o) => o.orderId === offer.orderId);
+          const info = parseOffer(offer, availableOrders.find((o) => o.orderId === offer.orderId));
+          const rows: Array<{ label: string; value: string; icon: ReactNode; danger?: boolean }> = [
+            { label: "نقطة الاستلام:", value: info.from, icon: <PinIcon color="primary" /> },
+            { label: "الوجهة:", value: info.to, icon: <SendIcon color="primary" /> },
+            { label: "نوع الطلب:", value: info.kind, icon: <PeopleIcon color="primary" /> },
+            { label: "محتويات الطلب:", value: info.contents, icon: <GlassIcon color={info.fragile ? "error" : "primary"} />, danger: info.fragile },
+            ...(info.notes ? [{ label: "تعليمات العميل:", value: info.notes, icon: <PhoneIcon color="primary" /> }] : []),
+            { label: "نوع التوصيل:", value: info.service, icon: <BoltIcon color="primary" /> },
+          ];
           return (
             <>
-              <DialogTitle sx={{ fontWeight: 900, fontSize: { xs: 22, sm: 30 }, textAlign: "center" }}>{offer.title}</DialogTitle>
-              <DialogContent dividers sx={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 2.5 }}>
-                {detail ? (
-                  <>
-                    <Typography sx={{ fontSize: { xs: 34, sm: 52 }, fontWeight: 900, textAlign: "center" }} color="primary">
-                      {detail.driverFee} ₪
-                    </Typography>
-                    <Typography sx={{ fontSize: { xs: 20, sm: 28 }, fontWeight: 800, textAlign: "center" }}>
-                      {detail.sender.address?.area || "غزة"} ← {detail.recipient.address?.area || "غزة"}
-                    </Typography>
-                    <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
-                      <Chip label={detail.parcelBrief} />
-                      <Chip
-                        color={detail.serviceType === "EXPRESS" ? "error" : "default"}
-                        label={detail.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي"}
-                      />
-                      {detail.codAmount > 0 ? (
-                        <Chip color="warning" label={`تحصيل COD: ${detail.codAmount} ₪`} />
-                      ) : (
-                        <Chip color="success" variant="outlined" label="مدفوع مسبقاً" />
-                      )}
+              <Box sx={{ position: "relative", textAlign: "center", pt: 2, px: 2 }}>
+                <Box sx={{ width: 56, height: 5, borderRadius: 3, bgcolor: "grey.400", mx: "auto", mb: 1.5 }} />
+                <IconButton onClick={() => setOffer(null)} sx={{ position: "absolute", top: 12, insetInlineEnd: 12, bgcolor: "action.hover" }}>
+                  <CloseIcon />
+                </IconButton>
+                <BellIcon color="primary" sx={{ position: "absolute", top: 20, insetInlineStart: 16, fontSize: 48 }} />
+                <Typography sx={{ fontSize: 28, fontWeight: 900 }}>طلب متاح للجميع</Typography>
+                <Chip label={`(${info.tracking})`} sx={{ mt: 0.5, fontWeight: 800 }} />
+              </Box>
+              <DialogContent sx={{ pt: 2 }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ bgcolor: "action.hover", borderRadius: 3, p: 2, mb: 2 }}>
+                  <Chip label={info.from} sx={{ fontWeight: 800 }} />
+                  <MotorIcon color="primary" sx={{ fontSize: 44 }} />
+                  <Chip label={info.to} sx={{ fontWeight: 800 }} />
+                </Stack>
+                <Stack spacing={1}>
+                  {rows.map((r) => (
+                    <Stack
+                      key={r.label}
+                      direction="row"
+                      alignItems="center"
+                      spacing={1.5}
+                      sx={{ bgcolor: r.danger ? "error.50" : "action.hover", borderRadius: 2, px: 1.5, py: 1.1, ...(r.danger ? { bgcolor: "#fdecec" } : {}) }}
+                    >
+                      {r.icon}
+                      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 104 }}>{r.label}</Typography>
+                      <Typography fontWeight={800} color={r.danger ? "error" : "text.primary"} sx={{ flex: 1 }}>{r.value}</Typography>
                     </Stack>
-                  </>
-                ) : (
-                  <Typography sx={{ fontSize: { xs: 18, sm: 24 }, fontWeight: 700, textAlign: "center", lineHeight: 1.9 }}>
-                    {offer.body}
+                  ))}
+                </Stack>
+                <Stack direction="row" alignItems="center" justifyContent="center" spacing={1.5}
+                  sx={{ mt: 2, bgcolor: "#e8f0fe", border: "2px solid #b6ccf5", borderRadius: 3, py: 1.5 }}>
+                  <Typography sx={{ fontSize: 22, fontWeight: 800 }}>أجرتك:</Typography>
+                  <Typography sx={{ fontSize: 48, fontWeight: 900, lineHeight: 1 }} color="primary">{info.fee} ₪</Typography>
+                </Stack>
+                {info.cod > 0 && (
+                  <Typography align="center" fontWeight={800} color="warning.main" sx={{ mt: 1 }}>
+                    تحصيل COD: {info.cod} ₪
                   </Typography>
                 )}
+                <Typography align="center" fontWeight={800} sx={{ mt: 1.5, bgcolor: "#e8f0fe", borderRadius: 2, py: 1.2 }}>
+                  أول من يوافق يأخذه!
+                </Typography>
+                {info.fragile && (
+                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="center"
+                    sx={{ mt: 1.5, bgcolor: "#fdecec", border: "1px solid #f3b4b4", borderRadius: 2, py: 1.2 }}>
+                    <WarnIcon color="error" />
+                    <Typography fontWeight={800} color="error">طلب يحتوي على زجاج (قابل للكسر)</Typography>
+                  </Stack>
+                )}
               </DialogContent>
-              <DialogActions sx={{ p: 2, gap: 1.5 }}>
-                <Button size="large" variant="outlined" onClick={() => setOffer(null)} sx={{ flex: 1, py: 1.5, fontWeight: 800 }}>
-                  تجاهل
+              <DialogActions sx={{ p: 2, pt: 0, gap: 1.5 }}>
+                <Button size="large" variant="outlined" startIcon={<BlockIcon />} onClick={() => setOffer(null)} sx={{ flex: 1, py: 1.5, fontWeight: 800, borderRadius: 3 }}>
+                  تجاهل الطلب
                 </Button>
                 <Button
                   size="large"
                   variant="contained"
+                  startIcon={<CheckIcon />}
                   onClick={() => {
                     const id = offer.orderId;
                     setOffer(null);
                     void handleAcceptOrder(id);
                   }}
-                  sx={{ flex: 2, py: 1.5, fontWeight: 900, fontSize: 20 }}
+                  sx={{ flex: 1.4, py: 1.5, fontWeight: 900, fontSize: 18, borderRadius: 3 }}
                 >
-                  قبول الطلب
+                  قبول الطلب الآن
                 </Button>
               </DialogActions>
             </>
@@ -1810,7 +1876,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
             <Stack spacing={1.25} sx={{ mt: 1 }}>
               <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#EBF1FC", border: "1px solid #DBEAFE" }}>
                 <Typography variant="body2" fontWeight={800} color="primary">
-                  أجرتك: {claimedOrderDialog.driverFee} ₪ · إجمالي الرسوم: {claimedOrderDialog.feeAmount} ₪
+                  أجرتك: {claimedOrderDialog.driverFee} ₪
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block">
                   نوع الخدمة: {claimedOrderDialog.serviceType === "EXPRESS" ? "توصيل سريع فوري" : "توصيل قياسي"}

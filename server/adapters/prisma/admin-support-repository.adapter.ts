@@ -524,7 +524,9 @@ export class PrismaAdminSupportRepository
       });
       const sender = (updated.senderAddress as Record<string, unknown>) ?? {};
       const recipient = (updated.recipientAddress as Record<string, unknown>) ?? {};
-      const resolvedDriverFee = updated.driverFee ?? Math.round(updated.feeAmount * 0.75 * 100) / 100;
+      const cfg = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
+      const resolvedDriverFee =
+        updated.driverFee ?? Math.round(updated.feeAmount * ((cfg?.driverCommissionPct ?? 75) / 100) * 100) / 100;
       return {
         trackingNumber: updated.trackingNumber,
         fromArea: String(sender.area ?? "—"),

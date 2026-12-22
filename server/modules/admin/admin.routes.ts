@@ -544,7 +544,7 @@ adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast)
       parcelBrief: ord.parcelBrief,
       serviceType: ord.serviceType,
       feeAmount: ord.quote.feeAmount,
-      driverFee: parsedDriverFee ?? Math.round(ord.quote.feeAmount * 0.75 * 100) / 100,
+      driverFee: parsedDriverFee ?? Math.round(ord.quote.feeAmount * (operationsState.driverCommissionPct / 100) * 100) / 100,
     };
   }
 
