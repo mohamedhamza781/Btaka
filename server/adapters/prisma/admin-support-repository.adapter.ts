@@ -652,6 +652,18 @@ export class PrismaAdminSupportRepository
     await prisma.sortingHub.deleteMany({ where: { id: hubId } });
   }
 
+  async updateCourierBank(
+    courierId: string,
+    bankName: string,
+    bankAccountNumber: string,
+    walletNumber: string,
+  ) {
+    await prisma.courier.update({
+      where: { id: courierId },
+      data: { bankName, bankAccountNumber, walletNumber },
+    });
+  }
+
   async decideCourierReject(
     orderId: string,
     decision: "APPROVED" | "REJECTED",
@@ -1467,6 +1479,9 @@ export class PrismaAdminSupportRepository
         isAvailable: c.isAvailable,
         shiftStart: c.shiftStart,
         shiftEnd: c.shiftEnd,
+        bankName: c.bankName ?? "",
+        bankAccountNumber: c.bankAccountNumber ?? "",
+        walletNumber: c.walletNumber ?? "",
         activeTaskCount: totals.couriers.get(c.id)?.active ?? 0,
         deliveredCount: totals.couriers.get(c.id)?.delivered ?? 0,
         earningsBalance: netEarnings(totals.couriers.get(c.id)?.earned ?? 0, deductedCouriers.get(c.id) ?? 0),

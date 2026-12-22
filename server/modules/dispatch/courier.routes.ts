@@ -25,6 +25,7 @@ import { publishNotification } from "../support/realtime-hub.ts";
 import { storeImage } from "../../adapters/cloudflare/media.ts";
 import { activeDeductionTotal, netEarnings } from "../finance/ledger.ts";
 import { ledger } from "../admin/admin.routes.ts";
+import { prisma } from "../../adapters/prisma/client.ts";
 
 export const courierRouter = catchAsyncErrors(Router());
 
@@ -216,11 +217,24 @@ courierRouter.post("/leave", validate(courierSchemas.leave), async (req, res) =>
 
 /** In-memory mode: nothing is earned, but recorded deductions are still shown. */
 async function memoryWallet(courierId: string) {
-  const deductions = await ledger.deductions(courierId);
+  const [deductions, payouts] = await Promise.all([
+    ledger.deductions(courierId),
+    ledger.list("COURIER", courierId),
+  ]);
   const deductedTotal = activeDeductionTotal(deductions);
+  const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
   return {
-    earningsBalance: netEarnings(0, deductedTotal),
+    earningsBalance: Math.max(0, netEarnings(0, deductedTotal) - paidTotal),
     deductedTotal,
+    paidTotal,
+    payouts: payouts.map((p) => ({
+      id: p.id,
+      amount: p.amount,
+      note: p.note,
+      receiptUrl: p.receiptUrl ?? null,
+      recordedBy: p.recordedBy,
+      createdAt: p.createdAt,
+    })),
     deductions: deductions.map((d) => ({
       id: d.id,
       orderId: d.orderId,
@@ -269,12 +283,28 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
       sender: o.sender,
       recipient: o.recipient,
     }));
+  const memMeta = courier as unknown as {
+    bankName?: string;
+    bankAccountNumber?: string;
+    walletNumber?: string;
+    lastPayoutRequestAt?: Date | null;
+  };
+  const lastReqMs = memMeta.lastPayoutRequestAt ? memMeta.lastPayoutRequestAt.getTime() : null;
+  const nextPayoutAllowedAt = lastReqMs ? new Date(lastReqMs + 7 * 86_400_000).toISOString() : null;
+
   res.json({
     ok: true,
     courier: {
       ...courier,
       plateNumber: "G-4028-PS",
       completedCount: 0,
+      ratingAverage: null,
+      ratingCount: 0,
+      bankName: memMeta.bankName ?? "",
+      bankAccountNumber: memMeta.bankAccountNumber ?? "",
+      walletNumber: memMeta.walletNumber ?? "",
+      lastPayoutRequestAt: memMeta.lastPayoutRequestAt?.toISOString() ?? null,
+      nextPayoutAllowedAt,
     },
     activeOrders: assigned.map((o) => ({
       orderId: o.orderId,
@@ -443,13 +473,88 @@ courierRouter.post("/fail", validate(courierSchemas.fail), async (req, res) => {
   res.json({ ok: true, reason });
 });
 
-courierRouter.post("/payout", validate(courierSchemas.payout), (req, res) => {
+const WEEK_MS = 7 * 86_400_000;
+
+courierRouter.post("/payout", validate(courierSchemas.payout), async (req, res) => {
+  const courierId = String(res.locals.userId);
   const amount = Number(req.body?.amount ?? 0);
   if (amount <= 0) {
     res.status(400).json({ ok: false, messageAr: "لا يوجد رصيد متاح للصرف" });
     return;
   }
-  res.json({ ok: true, messageAr: `تم إرسال طلب صرف أرباح بقيمة ${amount} ₪ للإدارة` });
+
+  const now = new Date();
+  if (prismaDispatch) {
+    const row = await prisma.courier.findUnique({
+      where: { id: courierId },
+      select: { lastPayoutRequestAt: true, name: true },
+    });
+    if (row?.lastPayoutRequestAt && now.getTime() - row.lastPayoutRequestAt.getTime() < WEEK_MS) {
+      const nextDate = new Date(row.lastPayoutRequestAt.getTime() + WEEK_MS).toLocaleDateString("ar-PS");
+      res.status(429).json({
+        ok: false,
+        messageAr: `يمكنك طلب صرف الأرباح مرة واحدة فقط كل أسبوع. الموعد المتاح القادم: ${nextDate}`,
+      });
+      return;
+    }
+    await prisma.courier.update({
+      where: { id: courierId },
+      data: { lastPayoutRequestAt: now },
+    });
+  } else {
+    const c = couriers.find((x) => x.courierId === courierId) as
+      | ((typeof couriers)[number] & { lastPayoutRequestAt?: Date | null })
+      | undefined;
+    if (c?.lastPayoutRequestAt && now.getTime() - c.lastPayoutRequestAt.getTime() < WEEK_MS) {
+      const nextDate = new Date(c.lastPayoutRequestAt.getTime() + WEEK_MS).toLocaleDateString("ar-PS");
+      res.status(429).json({
+        ok: false,
+        messageAr: `يمكنك طلب صرف الأرباح مرة واحدة فقط كل أسبوع. الموعد المتاح القادم: ${nextDate}`,
+      });
+      return;
+    }
+    if (c) c.lastPayoutRequestAt = now;
+  }
+
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "COURIER_PAYOUT_REQUEST",
+      titleAr: "طلب صرف أرباح من مندوب",
+      bodyAr: `طلب المندوب (${courierId}) صرف أرباح بقيمة ${amount} ₪.`,
+    });
+  }
+
+  const nextPayoutAllowedAt = new Date(now.getTime() + WEEK_MS).toISOString();
+  res.json({
+    ok: true,
+    nextPayoutAllowedAt,
+    messageAr: `تم إرسال طلب صرف أرباح بقيمة ${amount} ₪ للإدارة (متاح مرة واحدة كل أسبوع)`,
+  });
+});
+
+courierRouter.post("/bank", validate(courierSchemas.bank), async (req, res) => {
+  const courierId = String(res.locals.userId);
+  const bankName = String(req.body?.bankName ?? "").trim();
+  const bankAccountNumber = String(req.body?.bankAccountNumber ?? "").trim();
+  const walletNumber = String(req.body?.walletNumber ?? "").trim();
+
+  if (prismaDispatch) {
+    await prisma.courier.update({
+      where: { id: courierId },
+      data: { bankName, bankAccountNumber, walletNumber },
+    });
+  } else {
+    const c = couriers.find((x) => x.courierId === courierId) as
+      | ((typeof couriers)[number] & { bankName?: string; bankAccountNumber?: string; walletNumber?: string })
+      | undefined;
+    if (c) {
+      c.bankName = bankName;
+      c.bankAccountNumber = bankAccountNumber;
+      c.walletNumber = walletNumber;
+    }
+  }
+  res.json({ ok: true, bankName, bankAccountNumber, walletNumber, messageAr: "تم حفظ بيانات الحساب البنكي والمحفظة" });
 });
 
 courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res) => {

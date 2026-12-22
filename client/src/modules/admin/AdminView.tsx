@@ -26,6 +26,8 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import {
@@ -157,6 +159,9 @@ interface AdminOverview {
     balanceDue?: number;
     shiftStart?: string;
     shiftEnd?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    walletNumber?: string;
   }>;
   merchants?: Array<{
     merchantId: string;
@@ -203,6 +208,9 @@ interface AdminOverview {
     isActive: boolean;
     shiftStart?: string;
     shiftEnd?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    walletNumber?: string;
   }>;
   complaints?: Array<{
     complaintId: string;
@@ -287,6 +295,9 @@ export function AdminView() {
   const [staffShiftStart, setStaffShiftStart] = useState("08:00");
   const [staffShiftEnd, setStaffShiftEnd] = useState("16:00");
   const [auditSearch, setAuditSearch] = useState("");
+  const [financePeriod, setFinancePeriod] = useState<"ALL" | "MONTH" | "YEAR">("MONTH");
+  const [financeMonth, setFinanceMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [financeYear, setFinanceYear] = useState(() => String(new Date().getFullYear()));
   const [baseFee, setBaseFee] = useState(10);
   const [intakePauseMessage, setIntakePauseMessage] = useState("تم إيقاف استقبال الطلبات مؤقتاً للصيانة");
   const [blackoutEnabled, setBlackoutEnabled] = useState(false);
@@ -998,35 +1009,153 @@ export function AdminView() {
         </Grid2>
       )}
 
-      {overview && tab === "finance" && (
+      {overview && tab === "finance" && (() => {
+        const financeOrders = older.orders.filter((o) => {
+          if (o.status === "CANCELLED") return false;
+          if (financePeriod === "ALL" || !o.createdAt) return true;
+          const iso = new Date(o.createdAt).toISOString();
+          return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
+        });
+        const filteredRevenue = Math.round(financeOrders.reduce((s, o) => s + (o.quote?.feeAmount ?? 0), 0) * 100) / 100;
+        const filteredCourierDues =
+          Math.round(
+            financeOrders.reduce((s, o) => {
+              const totalFee = o.quote?.feeAmount ?? 0;
+              return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100);
+            }, 0) * 100,
+          ) / 100;
+        const filteredPlatformNet = Math.round((filteredRevenue - filteredCourierDues) * 100) / 100;
+        const deliveredCnt = financeOrders.filter((o) => o.status === "DELIVERED").length;
+        const filteredRate = financeOrders.length > 0 ? Math.round((deliveredCnt / financeOrders.length) * 100) : 100;
+
+        const exportFinanceExcel = () => {
+          const headers = ["رقم التتبع", "الوصف", "المندوب", "الحالة", "الأجرة الكلية", "استحقاق المندوب", "صافي المنصة", "التاريخ"];
+          const rows = financeOrders.map((ord) => {
+            const totalFee = ord.quote?.feeAmount ?? 0;
+            const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+            const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
+            return [
+              ord.trackingNumber,
+              (ord.parcelBrief || "طرد").replace(/"/g, '""'),
+              (ord.assignedCourierName || "—").replace(/"/g, '""'),
+              ord.status,
+              totalFee,
+              cDue,
+              pNet,
+              ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("ar-PS") : "",
+            ]
+              .map((v) => `"${v}"`)
+              .join(",");
+          });
+          const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `batka-finance-${financePeriod === "MONTH" ? financeMonth : financePeriod === "YEAR" ? financeYear : "all"}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const exportFinancePdf = () => {
+          const win = window.open("", "_blank", "width=900,height=700");
+          if (!win) return;
+          const periodLabel =
+            financePeriod === "MONTH" ? `شهر ${financeMonth}` : financePeriod === "YEAR" ? `سنة ${financeYear}` : "كل الفترات";
+          const rowsHtml = financeOrders
+            .map((ord) => {
+              const totalFee = ord.quote?.feeAmount ?? 0;
+              const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+              const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
+              return `<tr><td>${ord.trackingNumber}</td><td>${ord.parcelBrief || "طرد"}</td><td>${ord.assignedCourierName || "—"}</td><td>${ord.status}</td><td>${totalFee} ₪</td><td>${cDue} ₪</td><td>${pNet} ₪</td></tr>`;
+            })
+            .join("");
+          win.document.write(
+            `<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>التقرير المالي - بتكه</title><style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:right;font-size:13px}th{background:#f1f5f9}.kpis{display:flex;gap:16px;margin:12px 0}.kpi{border:1px solid #cbd5e1;padding:10px 14px;border-radius:8px}</style></head><body><h2>التقرير المالي — منصة بتكه (${periodLabel})</h2><div class="kpis"><div class="kpi">الإيرادات: <b>${filteredRevenue} ₪</b></div><div class="kpi">صافي المنصة: <b>${filteredPlatformNet} ₪</b></div><div class="kpi">استحقاقات المناديب: <b>${filteredCourierDues} ₪</b></div><div class="kpi">نسبة التسليم: <b>${filteredRate}%</b></div></div><table><thead><tr><th>رقم التتبع</th><th>الطرد</th><th>المندوب</th><th>الحالة</th><th>الأجرة</th><th>للمندوب</th><th>للمنصة</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`,
+          );
+          win.document.close();
+          win.focus();
+          win.print();
+        };
+
+        return (
         <Stack spacing={3}>
           <RefundsPanel />
+
+          {/* Monthly & Yearly Filter + Excel / PDF Export */}
+          <Card sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} justifyContent="space-between" alignItems={{ md: "center" }}>
+                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <ToggleButtonGroup
+                    size="small"
+                    exclusive
+                    value={financePeriod}
+                    onChange={(_, v: "ALL" | "MONTH" | "YEAR" | null) => v && setFinancePeriod(v)}
+                  >
+                    <ToggleButton value="MONTH">شهري</ToggleButton>
+                    <ToggleButton value="YEAR">سنوي</ToggleButton>
+                    <ToggleButton value="ALL">الكل</ToggleButton>
+                  </ToggleButtonGroup>
+                  {financePeriod === "MONTH" && (
+                    <TextField
+                      size="small"
+                      type="month"
+                      label="الشهر"
+                      InputLabelProps={{ shrink: true }}
+                      value={financeMonth}
+                      onChange={(e) => e.target.value && setFinanceMonth(e.target.value)}
+                    />
+                  )}
+                  {financePeriod === "YEAR" && (
+                    <TextField
+                      size="small"
+                      type="number"
+                      label="السنة"
+                      value={financeYear}
+                      onChange={(e) => setFinanceYear(e.target.value)}
+                      sx={{ width: 120 }}
+                    />
+                  )}
+                </Stack>
+                <Stack direction="row" spacing={1}>
+                  <Button variant="outlined" size="small" onClick={exportFinanceExcel}>
+                    تصدير Excel
+                  </Button>
+                  <Button variant="contained" size="small" onClick={exportFinancePdf}>
+                    تصدير PDF
+                  </Button>
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
+
           {/* Standardized Financial KPIs */}
           <KpiGrid columns={{ xs: 2, md: 4 }}>
             <KpiStatCard
               title="إجمالي إيرادات التوصيل"
-              value={overview.kpis?.totalRevenue ?? 0}
+              value={financePeriod === "ALL" ? (overview.kpis?.totalRevenue ?? filteredRevenue) : filteredRevenue}
               unit="₪"
               valueColor="primary.main"
               icon={<WalletIcon color="primary" />}
             />
             <KpiStatCard
               title="صافي عائد المنصة"
-              value={overview.kpis?.platformCommission ?? 0}
+              value={financePeriod === "ALL" ? (overview.kpis?.platformCommission ?? filteredPlatformNet) : filteredPlatformNet}
               unit="₪"
               valueColor="success.main"
               icon={<PriceChangeIcon color="success" />}
             />
             <KpiStatCard
               title="استحقاقات المناديب"
-              value={overview.kpis?.totalCourierDues ?? 0}
+              value={financePeriod === "ALL" ? (overview.kpis?.totalCourierDues ?? filteredCourierDues) : filteredCourierDues}
               unit="₪"
               valueColor="warning.main"
               icon={<EntitiesIcon color="warning" />}
             />
             <KpiStatCard
               title="نسبة التسليم الناجح"
-              value={`${overview.kpis?.deliveryRate ?? 100}%`}
+              value={`${financePeriod === "ALL" ? (overview.kpis?.deliveryRate ?? filteredRate) : filteredRate}%`}
               valueColor="success.main"
               icon={<ActiveIcon color="success" />}
             />
@@ -1059,8 +1188,7 @@ export function AdminView() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {older.orders
-                      .filter((o) => o.status !== "CANCELLED")
+                    {financeOrders
                       .map((ord) => {
                         const totalFee = ord.quote?.feeAmount ?? 0;
                         const courierDue =
@@ -1112,10 +1240,10 @@ export function AdminView() {
                           </TableRow>
                         );
                       })}
-                    {older.orders.filter((o) => o.status !== "CANCELLED").length === 0 && (
+                    {financeOrders.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                          لا توجد عمليات توصيل مسجلة حتى الآن.
+                          لا توجد عمليات توصيل مسجلة في هذه الفترة.
                         </TableCell>
                       </TableRow>
                     )}
@@ -1151,7 +1279,14 @@ export function AdminView() {
                   <TableBody>
                     {overview.couriers.map((c) => (
                       <TableRow key={c.courierId} hover>
-                        <TableCell sx={{ fontWeight: 700 }}>{c.name}</TableCell>
+                        <TableCell>
+                          <Typography fontWeight={700}>{c.name}</Typography>
+                          {(c.bankName || c.bankAccountNumber || c.walletNumber) && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {[c.bankName, c.bankAccountNumber, c.walletNumber].filter(Boolean).join(" · ")}
+                            </Typography>
+                          )}
+                        </TableCell>
                         <TableCell>{c.deliveredCount ?? 0}</TableCell>
                         <TableCell>
                           <CurrencyText amount={c.balanceDue ?? 0} color="primary.main" />
@@ -1168,9 +1303,19 @@ export function AdminView() {
                           <Button
                             size="small"
                             variant="contained"
-                            onClick={() => setPayoutTarget({ partyType: "COURIER", partyId: c.courierId, name: c.name, balanceDue: c.balanceDue ?? 0 })}
+                            onClick={() =>
+                              setPayoutTarget({
+                                partyType: "COURIER",
+                                partyId: c.courierId,
+                                name: c.name,
+                                balanceDue: c.balanceDue ?? 0,
+                                bankName: c.bankName,
+                                bankAccountNumber: c.bankAccountNumber,
+                                walletNumber: c.walletNumber,
+                              })
+                            }
                           >
-                            تسجيل دفعة
+                            تسجيل دفعة وإشعار تسديد
                           </Button>
                         </TableActionsCell>
                       </TableRow>
@@ -1346,7 +1491,8 @@ export function AdminView() {
             </CardContent>
           </Card>
         </Stack>
-      )}
+        );
+      })()}
 
       {overview && tab === "pricing" && (
         <Grid2 container spacing={3}>

@@ -17,6 +17,7 @@ import {
   Drawer,
   IconButton,
   Paper,
+  Rating,
   Stack,
   Switch,
   TextField,
@@ -88,6 +89,22 @@ interface DriverProfile {
   isActive: boolean;
   plateNumber: string;
   completedCount: number;
+  ratingAverage?: number | null;
+  ratingCount?: number;
+  bankName?: string;
+  bankAccountNumber?: string;
+  walletNumber?: string;
+  lastPayoutRequestAt?: string | null;
+  nextPayoutAllowedAt?: string | null;
+}
+
+interface WalletPayoutRow {
+  id: string;
+  amount: number;
+  note: string;
+  receiptUrl?: string | null;
+  recordedBy: string;
+  createdAt: string;
 }
 
 interface DriverDashboardData {
@@ -98,6 +115,8 @@ interface DriverDashboardData {
   wallet: {
     earningsBalance: number;
     deductedTotal?: number;
+    paidTotal?: number;
+    payouts?: WalletPayoutRow[];
     deductions?: WalletDeduction[];
     codCustody: number;
     todayEarnings: number;
@@ -196,6 +215,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const { showDialog, showToast } = useNotify();
   const [maintText, setMaintText] = useState("");
   const [leaveText, setLeaveText] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [walletNumber, setWalletNumber] = useState("");
+  const [savingBank, setSavingBank] = useState(false);
 
   async function loadDashboard() {
     try {
@@ -211,6 +234,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         };
         setDashboard(next);
         setAvailability(data.courier.isAvailable ? "AVAILABLE" : "BUSY");
+        setBankName(data.courier.bankName ?? "");
+        setBankAccountNumber(data.courier.bankAccountNumber ?? "");
+        setWalletNumber(data.courier.walletNumber ?? "");
         if (activeParcel) {
           const updated = next.activeOrders.find((o) => o.orderId === activeParcel.orderId) ?? null;
           setActiveParcel(updated);
@@ -237,13 +263,13 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     "courier",
     courierId,
     (ev) => {
-      if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER") {
+      if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER" || ev.eventType === "PAYOUT_SETTLED") {
         triggerOrderAlert();
       }
-      if (ev.eventType === "COURIER_REJECT_APPROVED") {
-        setActiveParcel(null);
+      if (ev.eventType === "COURIER_REJECT_APPROVED" || ev.eventType === "PAYOUT_SETTLED") {
+        if (ev.eventType === "COURIER_REJECT_APPROVED") setActiveParcel(null);
         showDialog({
-          kind: "info",
+          kind: ev.eventType === "PAYOUT_SETTLED" ? "success" : "info",
           title: ev.titleAr,
           message: ev.bodyAr,
         });
@@ -458,10 +484,24 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       <Typography variant="subtitle1" fontWeight={800}>
                         {profile?.name || "كابتن التوصيل"}
                       </Typography>
-                      <Stack direction="row" spacing={1} alignItems="center">
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                         <Typography variant="caption" fontWeight={700}>
                           {profile?.completedCount ?? 0} توصيلة مكتملة
                         </Typography>
+                        {profile?.ratingAverage != null && (
+                          <Stack direction="row" spacing={0.5} alignItems="center">
+                            <Rating
+                              value={profile.ratingAverage}
+                              precision={0.5}
+                              readOnly
+                              size="small"
+                              sx={{ "& .MuiRating-iconEmpty": { color: "rgba(255,255,255,0.35)" } }}
+                            />
+                            <Typography variant="caption" fontWeight={700}>
+                              ({profile.ratingAverage}/5 · {profile.ratingCount ?? 0})
+                            </Typography>
+                          </Stack>
+                        )}
                       </Stack>
                     </Box>
                   </Stack>
@@ -743,37 +783,95 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     بعد خصم {wallet.deductedTotal} ₪ (تفاصيل الخصومات في الأسفل)
                   </Typography>
                 )}
-                <Button
-                  fullWidth
-                  variant="contained"
-                  disabled={wallet.earningsBalance <= 0}
-                  onClick={() => {
-                    void (async () => {
-                      const res = await fetch("/api/courier/payout", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ courierId, amount: wallet.earningsBalance }),
-                      });
-                      const d = await res.json();
-                      showDialog({
-                        kind: d.ok ? "success" : "error",
-                        title: d.ok ? "تم إرسال طلب الصرف" : "تعذر إرسال الطلب",
-                        message: d.messageAr ?? "تم إرسال طلب صرف الأرباح للإدارة",
-                      });
-                    })();
-                  }}
-                  sx={{
-                    bgcolor: "#FFFFFF",
-                    color: "#1D41A1",
-                    fontWeight: 800,
-                    borderRadius: 2,
-                    "&:hover": { bgcolor: "#F8FAFC" },
-                  }}
-                >
-                  طلب صرف الأرباح
-                </Button>
+                {(() => {
+                  const nextAllowedMs = profile?.nextPayoutAllowedAt
+                    ? new Date(profile.nextPayoutAllowedAt).getTime()
+                    : 0;
+                  const weeklyLocked = nextAllowedMs > Date.now();
+                  return (
+                    <>
+                      <Button
+                        fullWidth
+                        variant="contained"
+                        disabled={wallet.earningsBalance <= 0 || weeklyLocked}
+                        onClick={() => {
+                          void (async () => {
+                            const res = await fetch("/api/courier/payout", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ courierId, amount: wallet.earningsBalance }),
+                            });
+                            const d = await res.json();
+                            showDialog({
+                              kind: d.ok ? "success" : "error",
+                              title: d.ok ? "تم إرسال طلب الصرف" : "تعذر إرسال الطلب",
+                              message: d.messageAr ?? "تم إرسال طلب صرف الأرباح للإدارة",
+                            });
+                            if (d.ok) await loadDashboard();
+                          })();
+                        }}
+                        sx={{
+                          bgcolor: "#FFFFFF",
+                          color: "#1D41A1",
+                          fontWeight: 800,
+                          borderRadius: 2,
+                          "&:hover": { bgcolor: "#F8FAFC" },
+                        }}
+                      >
+                        {weeklyLocked ? "تم إرسال طلب الصرف هذا الأسبوع" : "طلب صرف الأرباح (مرة أسبوعياً)"}
+                      </Button>
+                      {weeklyLocked && profile?.nextPayoutAllowedAt && (
+                        <Typography variant="caption" sx={{ display: "block", mt: 0.75, opacity: 0.9 }}>
+                          الطلب القادم متاح بتاريخ: {new Date(profile.nextPayoutAllowedAt).toLocaleDateString("ar-PS")}
+                        </Typography>
+                      )}
+                    </>
+                  );
+                })()}
               </CardContent>
             </Card>
+
+            {(wallet.payouts?.length ?? 0) > 0 && (
+              <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#A7F3D0" }}>
+                <CardContent sx={{ p: 2 }}>
+                  <Typography fontWeight={800} sx={{ mb: 1 }}>
+                    إشعارات تسديد المستحقات ({wallet.payouts?.length ?? 0})
+                  </Typography>
+                  <Stack spacing={1.25} divider={<Box sx={{ borderTop: "1px solid #E2E8F0" }} />}>
+                    {wallet.payouts?.map((p) => (
+                      <Box key={p.id}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="center">
+                          <Typography variant="body2" fontWeight={800} color="success.main">
+                            +{p.amount} ₪ (تم التحويل)
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {new Date(p.createdAt).toLocaleDateString("ar-PS")}
+                          </Typography>
+                        </Stack>
+                        {p.note && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {p.note}
+                          </Typography>
+                        )}
+                        {p.receiptUrl && (
+                          <Box sx={{ mt: 0.75 }}>
+                            <Box
+                              component="img"
+                              src={p.receiptUrl}
+                              alt="إشعار تسديد المستحقات"
+                              sx={{ maxHeight: 110, borderRadius: 1.5, border: "1px solid #E2E8F0", display: "block", mb: 0.5 }}
+                            />
+                            <Button size="small" href={p.receiptUrl} target="_blank" rel="noreferrer" sx={{ p: 0, minWidth: 0 }}>
+                              فتح إشعار التسديد
+                            </Button>
+                          </Box>
+                        )}
+                      </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
 
             {(wallet.deductions?.length ?? 0) > 0 && (
               <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#FCA5A5" }}>
@@ -930,6 +1028,73 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   المركبة: {VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"} · لوحة:{" "}
                   {profile?.plateNumber || "G-4028-PS"}
                 </Typography>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+                  <Typography variant="body2">التقييم الإجمالي:</Typography>
+                  {profile?.ratingAverage != null ? (
+                    <>
+                      <Rating value={profile.ratingAverage} precision={0.5} readOnly size="small" />
+                      <Typography variant="caption" color="text.secondary">
+                        ({profile.ratingAverage}/5 · {profile.ratingCount ?? 0} تقييم)
+                      </Typography>
+                    </>
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">
+                      لا توجد تقييمات بعد
+                    </Typography>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.25 }}>
+                <Stack spacing={1.25}>
+                  <Typography fontWeight={800}>البيانات البنكية والمحفظة لاستلام الأرباح</Typography>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="اسم البنك"
+                    placeholder="مثال: بنك فلسطين"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="رقم الحساب البنكي / IBAN"
+                    value={bankAccountNumber}
+                    onChange={(e) => setBankAccountNumber(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="رقم المحفظة الإلكترونية (PalPay / Jawwal Pay)"
+                    value={walletNumber}
+                    onChange={(e) => setWalletNumber(e.target.value)}
+                  />
+                  <Button
+                    variant="contained"
+                    disabled={savingBank}
+                    onClick={() => {
+                      setSavingBank(true);
+                      void (async () => {
+                        try {
+                          const r = await fetch("/api/courier/bank", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ courierId, bankName, bankAccountNumber, walletNumber }),
+                          });
+                          const d = await r.json();
+                          showToast(d.messageAr ?? "تم حفظ البيانات البنكية", d.ok ? "success" : "error");
+                        } finally {
+                          setSavingBank(false);
+                        }
+                      })();
+                    }}
+                  >
+                    حفظ البيانات البنكية
+                  </Button>
+                </Stack>
               </CardContent>
             </Card>
 

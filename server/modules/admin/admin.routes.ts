@@ -188,6 +188,7 @@ const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
   [/^\/(dispatch|orders|intake|courier-requests|discounts|sorting|sorting-hubs)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
+  [/^\/couriers\/[^/]+\/bank$/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
   [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
 ];
@@ -1123,12 +1124,22 @@ adminRouter.post("/finance/settle-cod", validate(adminSchemas.courierMoney), asy
   res.json({ ok: true, messageAr: `تم استلام وتصفير عهدة COD (${amount} ₪) وتوثيقها في سجل التدقيق` });
 });
 
-async function payOut(res: Response, partyType: PartyType, partyId: string, body: { amount?: number; note?: string }) {
+async function payOut(
+  res: Response,
+  partyType: PartyType,
+  partyId: string,
+  body: { amount?: number; note?: string; receiptUrl?: string | null },
+) {
+  let storedReceipt: string | null = null;
+  if (body.receiptUrl) {
+    storedReceipt = prismaAdminRepo ? await storeImage(body.receiptUrl, "receipts") : body.receiptUrl;
+  }
   const result = await ledger.record({
     partyType,
     partyId,
     amount: Number(body.amount ?? 0),
     note: String(body.note ?? "").trim(),
+    receiptUrl: storedReceipt,
     recordedBy: String(res.locals.staff.email),
   });
   if (!result.ok) {
@@ -1151,12 +1162,42 @@ async function payOut(res: Response, partyType: PartyType, partyId: string, body
       actorId: res.locals.staff.staffId,
     });
   }
+  if (partyType === "COURIER") {
+    publishNotification({
+      channel: "courier",
+      targetId: partyId,
+      eventType: "PAYOUT_SETTLED",
+      titleAr: "تم تسديد مستحقاتك المالية",
+      bodyAr: `تم تحويل مبلغ ${result.payout.amount} ₪ إلى حسابك${storedReceipt ? " وإرفاق إشعار التسديد في محفظتك" : ""}.`,
+    });
+  }
   res.json({
     ok: true,
     balanceAfter: result.balanceAfter,
+    payout: result.payout,
     messageAr: `تم تسجيل دفعة بقيمة ${result.payout.amount} ₪، المتبقي ${result.balanceAfter} ₪`,
   });
 }
+
+adminRouter.patch("/couriers/:courierId/bank", validate(adminSchemas.courierBank), async (req, res) => {
+  const courierId = req.params.courierId;
+  const bankName = String(req.body?.bankName ?? "").trim();
+  const bankAccountNumber = String(req.body?.bankAccountNumber ?? "").trim();
+  const walletNumber = String(req.body?.walletNumber ?? "").trim();
+  if (prismaAdminRepo) {
+    await prismaAdminRepo.updateCourierBank(courierId, bankName, bankAccountNumber, walletNumber);
+  } else {
+    const c = couriers.find((x) => x.courierId === courierId) as
+      | ((typeof couriers)[number] & { bankName?: string; bankAccountNumber?: string; walletNumber?: string })
+      | undefined;
+    if (c) {
+      c.bankName = bankName;
+      c.bankAccountNumber = bankAccountNumber;
+      c.walletNumber = walletNumber;
+    }
+  }
+  res.json({ ok: true, messageAr: "تم حفظ البيانات البنكية للمندوب" });
+});
 
 adminRouter.post("/finance/approve-payout", validate(adminSchemas.courierMoney), async (req, res) => {
   await payOut(res, "COURIER", String(req.body?.courierId ?? ""), req.body);

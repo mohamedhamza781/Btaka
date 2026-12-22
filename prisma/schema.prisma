@@ -165,9 +165,13 @@ model Courier {
   maxWeightKg        Float
   isActive           Boolean             @default(true)
   isAvailable        Boolean             @default(true)
-  shiftStart         String              @default("08:00")
-  shiftEnd           String              @default("16:00")
-  orders             Order[]
+  shiftStart          String              @default("08:00")
+  shiftEnd            String              @default("16:00")
+  bankName            String?
+  bankAccountNumber   String?
+  walletNumber        String?
+  lastPayoutRequestAt DateTime?
+  orders              Order[]
   maintenanceReports MaintenanceReport[]
   leaveRequests      LeaveRequest[]
   deductions         CourierDeduction[]
@@ -409,6 +413,7 @@ model Payout {
   partyId    String
   amount     Decimal     @db.Decimal(12, 2)
   note       String      @default("")
+  receiptUrl String?
   recordedBy String
   createdAt  DateTime    @default(now())
 

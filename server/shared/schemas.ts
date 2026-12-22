@@ -192,6 +192,14 @@ export const courierSchemas = {
     body: z.strictObject({ courierId: legacyId, orderId: id, reason: text(500).optional() }),
   },
   payout: { body: z.strictObject({ courierId: legacyId, amount: amount.optional() }) },
+  bank: {
+    body: z.strictObject({
+      courierId: legacyId,
+      bankName: text(120).optional(),
+      bankAccountNumber: text(80).optional(),
+      walletNumber: text(40).optional(),
+    }),
+  },
   respond: {
     body: z.strictObject({
       courierId: legacyId,
@@ -374,7 +382,22 @@ export const adminSchemas = {
     }),
   },
   merchantActive: toggle("merchantId"),
-  courierMoney: { body: z.strictObject({ courierId: id, amount, note: text(200).optional() }) },
+  courierMoney: {
+    body: z.strictObject({
+      courierId: id,
+      amount,
+      note: text(200).optional(),
+      receiptUrl: receiptUrl.nullish(),
+    }),
+  },
+  courierBank: {
+    params: idParams("courierId"),
+    body: z.strictObject({
+      bankName: text(120).optional(),
+      bankAccountNumber: text(80).optional(),
+      walletNumber: text(40).optional(),
+    }),
+  },
   merchantMoney: { body: z.strictObject({ merchantId: id, amount, note: text(200).optional() }) },
   olderOrders: { query: z.strictObject({ after: id }) },
   payoutHistory: {

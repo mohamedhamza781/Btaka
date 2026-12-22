@@ -10,6 +10,7 @@ export interface Payout {
   partyId: string;
   amount: number;
   note: string;
+  receiptUrl?: string | null;
   recordedBy: string;
   createdAt: Date;
 }

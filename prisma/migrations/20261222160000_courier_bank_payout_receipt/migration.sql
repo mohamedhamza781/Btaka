@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE "Courier"
+ADD COLUMN IF NOT EXISTS "bankName" TEXT,
+ADD COLUMN IF NOT EXISTS "bankAccountNumber" TEXT,
+ADD COLUMN IF NOT EXISTS "walletNumber" TEXT,
+ADD COLUMN IF NOT EXISTS "lastPayoutRequestAt" TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "Payout"
+ADD COLUMN IF NOT EXISTS "receiptUrl" TEXT;

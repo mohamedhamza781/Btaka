@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma, type Tx } from "./client.ts";
+import { presentImage } from "../cloudflare/media.ts";
 import {
   activeDeductionTotal,
   checkPayout,
@@ -120,6 +121,7 @@ function toPayout(row: Omit<Payout, "amount"> & { amount: number }): Payout {
     partyId: row.partyId,
     amount: row.amount,
     note: row.note,
+    receiptUrl: presentImage(row.receiptUrl ?? null) ?? null,
     recordedBy: row.recordedBy,
     createdAt: row.createdAt,
   };

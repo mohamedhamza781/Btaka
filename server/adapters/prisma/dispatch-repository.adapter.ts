@@ -318,12 +318,28 @@ export class PrismaDispatchRepository
     todayStart.setHours(0, 0, 0, 0);
     const todayDelivered = delivered.filter((o) => new Date(o.createdAt) >= todayStart);
 
-    const deductions = await new PrismaLedger().deductions(courierId);
+    const ledger = new PrismaLedger();
+    const [deductions, payouts, ratings] = await Promise.all([
+      ledger.deductions(courierId),
+      ledger.list("COURIER", courierId),
+      prisma.orderRating.findMany({
+        where: { orderId: { in: assignedRows.map((r) => r.id) }, courierStars: { not: null } },
+        select: { courierStars: true },
+      }),
+    ]);
     const deductedTotal = activeDeductionTotal(deductions);
     const earned = delivered.reduce((sum, o) => sum + o.driverFee, 0);
-    const earningsBalance = netEarnings(earned, deductedTotal);
+    const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
+    const earningsBalance = Math.max(0, netEarnings(earned, deductedTotal) - paidTotal);
     const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
     const todayEarnings = todayDelivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const ratingCount = ratings.length;
+    const ratingAverage =
+      ratingCount > 0
+        ? Math.round((ratings.reduce((sum, r) => sum + (r.courierStars ?? 0), 0) / ratingCount) * 10) / 10
+        : null;
+    const lastReqMs = courier.lastPayoutRequestAt ? courier.lastPayoutRequestAt.getTime() : null;
+    const nextPayoutAllowedAt = lastReqMs ? new Date(lastReqMs + 7 * 86_400_000).toISOString() : null;
 
     return {
       courier: {
@@ -337,6 +353,13 @@ export class PrismaDispatchRepository
         isActive: courier.isActive,
         plateNumber: "G-4028-PS",
         completedCount: delivered.length,
+        ratingAverage,
+        ratingCount,
+        bankName: courier.bankName ?? "",
+        bankAccountNumber: courier.bankAccountNumber ?? "",
+        walletNumber: courier.walletNumber ?? "",
+        lastPayoutRequestAt: courier.lastPayoutRequestAt?.toISOString() ?? null,
+        nextPayoutAllowedAt,
       },
       activeOrders,
       availableOrders,
@@ -344,6 +367,15 @@ export class PrismaDispatchRepository
       wallet: {
         earningsBalance,
         deductedTotal,
+        paidTotal,
+        payouts: payouts.map((p) => ({
+          id: p.id,
+          amount: p.amount,
+          note: p.note,
+          receiptUrl: p.receiptUrl ?? null,
+          recordedBy: p.recordedBy,
+          createdAt: p.createdAt,
+        })),
         deductions: deductions.map((d) => ({
           id: d.id,
           orderId: d.orderId,
