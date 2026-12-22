@@ -382,6 +382,8 @@ export class PrismaDispatchRepository
         isAvailable: courier.isAvailable,
         isActive: courier.isActive,
         vehicleName: courier.vehicleName ?? "",
+        shiftStart: courier.shiftStart,
+        shiftEnd: courier.shiftEnd,
         avatarUrl: presentImage(courier.avatarUrl ?? null),
         completedCount: delivered.length,
         ratingAverage,

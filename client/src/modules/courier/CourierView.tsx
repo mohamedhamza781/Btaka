@@ -121,6 +121,8 @@ interface DriverProfile {
   isAvailable: boolean;
   isActive: boolean;
   vehicleName?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
   avatarUrl?: string | null;
   completedCount: number;
   ratingAverage?: number | null;
@@ -635,6 +637,56 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     </Button>
                   ))}
                 </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Shift: shown to the courier, who can stop work for today and resume (same as "unavailable") */}
+            <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary">ورديتك</Typography>
+                    <Typography fontWeight={800} dir="ltr" sx={{ textAlign: "right" }}>
+                      {profile?.shiftStart ?? "--:--"} – {profile?.shiftEnd ?? "--:--"}
+                    </Typography>
+                  </Box>
+                  <Chip
+                    size="small"
+                    sx={{ fontWeight: 700 }}
+                    color={availability === "OFFLINE" ? "default" : primaryActive ? "warning" : "success"}
+                    label={availability === "OFFLINE" ? "الوردية موقوفة اليوم" : primaryActive ? "في توصيل" : "الوردية شغّالة"}
+                  />
+                </Stack>
+                {availability === "OFFLINE" ? (
+                  <Button fullWidth variant="contained" onClick={() => void handleAvailabilityChange("AVAILABLE")} sx={{ borderRadius: 2, fontWeight: 800 }}>
+                    استئناف الوردية
+                  </Button>
+                ) : (
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    color="warning"
+                    disabled={Boolean(primaryActive)}
+                    onClick={() =>
+                      showDialog({
+                        kind: "warning",
+                        title: "إيقاف الشغل وورديتك لليوم؟",
+                        message: "لن تصلك طلبات جديدة حتى تستأنف الوردية. يمكنك استئنافها في أي وقت من هنا.",
+                        primaryActionLabel: "نعم، أوقف ورديتي",
+                        onPrimaryAction: () => void handleAvailabilityChange("OFFLINE"),
+                        closeLabel: "تراجع",
+                      })
+                    }
+                    sx={{ borderRadius: 2, fontWeight: 800 }}
+                  >
+                    إيقاف الشغل وورديتي لليوم
+                  </Button>
+                )}
+                {primaryActive && availability !== "OFFLINE" && (
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                    أنهِ توصيلك الجاري أولاً ثم يمكنك إيقاف الوردية.
+                  </Typography>
+                )}
               </CardContent>
             </Card>
 
