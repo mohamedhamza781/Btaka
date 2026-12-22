@@ -68,6 +68,7 @@ import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
+import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -662,6 +663,13 @@ export function AdminView() {
             onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             onChanged={() => loadOverview(true)}
             footer={<LoadOlderButton {...older} />}
+          />
+
+          <SortingCenterPanel
+            orders={older.orders}
+            couriers={overview.couriers}
+            canAssign
+            onChanged={() => loadOverview(true)}
           />
         </Stack>
       )}

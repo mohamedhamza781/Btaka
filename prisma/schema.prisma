@@ -209,6 +209,7 @@ model Order {
   failureReason   String?
   retryFeeAmount  Decimal           @default(0) @db.Decimal(12, 2)
   cancelRequest   String? // PENDING | APPROVED | REJECTED
+  sortingStage    String? // PICKUP_FOR_SORTING | IN_SORTING_CENTER | SORTED_FOR_DELIVERY
   etaMinutes      Int? // delivery time set by Operations
   etaSetAt        DateTime?
   timeline        OrderTimelineEvent[]

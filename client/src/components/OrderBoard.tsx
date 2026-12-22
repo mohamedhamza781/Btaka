@@ -12,6 +12,8 @@ export interface BoardOrder {
   orderId: string;
   trackingNumber: string;
   orderType?: string;
+  serviceType?: string;
+  sortingStage?: string | null;
   merchantName?: string | null;
   senderName?: string;
   senderAddress?: { area?: string } | null;

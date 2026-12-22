@@ -185,7 +185,7 @@ async function currentConfig(): Promise<typeof operationsState> {
 const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
-  [/^\/(dispatch|orders|intake|courier-requests|discounts)(\/|$)/, "dispatch:assign"],
+  [/^\/(dispatch|orders|intake|courier-requests|discounts|sorting)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
   [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
@@ -1483,6 +1483,108 @@ adminRouter.post(
     });
   },
 );
+
+adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, res) => {
+  const { orderIds, stage, courierId } = req.body as {
+    orderIds: string[];
+    stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY";
+    courierId?: string;
+  };
+  if (stage === "SORTED_FOR_DELIVERY" && !courierId) {
+    res.status(400).json({ ok: false, messageAr: "يرجى اختيار مندوب التوصيل لإسناد طلبات الفرز" });
+    return;
+  }
+
+  let updatedIds: string[] = [];
+  let merchantIds: string[] = [];
+  if (prismaAdminRepo) {
+    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId);
+    updatedIds = out.updatedIds;
+    merchantIds = out.merchantIds;
+  } else {
+    const courier = courierId ? couriers.find((c) => c.courierId === courierId) : undefined;
+    for (const id of orderIds) {
+      const ord = b2bOrders.find((o) => o.orderId === id) as
+        | ((typeof b2bOrders)[number] & { sortingStage?: string | null })
+        | undefined;
+      if (!ord || ord.serviceType !== "STANDARD") continue;
+      ord.sortingStage = stage;
+      if (stage === "SORTED_FOR_DELIVERY" && courier) {
+        ord.status = "COURIER_ASSIGNED";
+        ord.assignedCourier = { name: courier.name, phone: courier.phone };
+      } else {
+        ord.status = "AWAITING_COURIER_ASSIGNMENT";
+        if (stage === "IN_SORTING_CENTER") ord.assignedCourier = null;
+      }
+      updatedIds.push(ord.orderId);
+      if (ord.merchantId && !merchantIds.includes(ord.merchantId)) {
+        merchantIds.push(ord.merchantId);
+      }
+    }
+  }
+
+  if (updatedIds.length === 0) {
+    res.status(409).json({
+      ok: false,
+      messageAr: "لم يتم تحديث أي طلب (تأكد أن الطلبات عادية من المتجر وليست توصيل سريع)",
+    });
+    return;
+  }
+
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "B2B_SORTING_STAGE",
+    targetEntityId: updatedIds[0],
+    beforeState: { count: updatedIds.length },
+    afterState: { stage, courierId: courierId ?? null, orderIds: updatedIds },
+    occurredAt: new Date(),
+  });
+
+  if (courierId) {
+    publishNotification({
+      channel: "courier",
+      targetId: courierId,
+      eventType: "PARCEL_ASSIGNED",
+      titleAr:
+        stage === "PICKUP_FOR_SORTING"
+          ? `استلام ${updatedIds.length} طلب من المتجر للفرز`
+          : `إسناد ${updatedIds.length} طلب للتوصيل من الفرز`,
+      bodyAr:
+        stage === "PICKUP_FOR_SORTING"
+          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى مركز الفرز.`
+          : `تم فرز ${updatedIds.length} طلب وإسنادها إليك للتوصيل للزبائن.`,
+      orderId: updatedIds[0],
+    });
+  }
+
+  for (const merchantId of merchantIds) {
+    publishNotification({
+      channel: "merchant",
+      targetId: merchantId,
+      eventType: "ORDER_SORTING_UPDATED",
+      titleAr: "تحديث مرحلة الفرز لطلباتك",
+      bodyAr:
+        stage === "PICKUP_FOR_SORTING"
+          ? `تم توجيه ${updatedIds.length} طلب للاستلام من متجرك إلى مركز الفرز.`
+          : stage === "IN_SORTING_CENTER"
+            ? `وصلت ${updatedIds.length} طلب إلى مركز الفرز وجاري فرزها حسب المنطقة.`
+            : `تم فرز ${updatedIds.length} طلب وإسنادها لمندوب التوصيل.`,
+    });
+  }
+
+  res.json({
+    ok: true,
+    updatedIds,
+    stage,
+    messageAr:
+      stage === "PICKUP_FOR_SORTING"
+        ? `تم تحويل ${updatedIds.length} طلب لمرحلة الاستلام إلى الفرز`
+        : stage === "IN_SORTING_CENTER"
+          ? `تم استلام ${updatedIds.length} طلب في مركز الفرز`
+          : `تم فرز وإسناد ${updatedIds.length} طلب لمندوب التوصيل`,
+  });
+});
 
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "APPROVED";

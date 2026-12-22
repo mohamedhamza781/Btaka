@@ -502,4 +502,11 @@ export const adminSchemas = {
       note: text(500).optional(),
     }),
   },
+  sortingStage: {
+    body: z.strictObject({
+      orderIds: z.array(id).min(1).max(100),
+      stage: z.enum(["PICKUP_FOR_SORTING", "IN_SORTING_CENTER", "SORTED_FOR_DELIVERY"]),
+      courierId: id.optional(),
+    }),
+  },
 };

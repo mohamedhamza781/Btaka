@@ -230,6 +230,7 @@ export class PrismaMerchantRepository
       feePayer: row.feePayer,
       currency: "ILS",
       status: row.status,
+      sortingStage: row.sortingStage ?? null,
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
         : null,

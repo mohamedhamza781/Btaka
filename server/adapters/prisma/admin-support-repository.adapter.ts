@@ -536,6 +536,82 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  async updateSortingStage(
+    orderIds: string[],
+    stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
+    courierId?: string,
+  ): Promise<{ updatedIds: string[]; merchantIds: string[]; courierId: string | null }> {
+    return prisma.$transaction(async (tx: Tx) => {
+      const orders = await tx.order.findMany({
+        where: {
+          id: { in: orderIds },
+          isB2B: true,
+          serviceType: "STANDARD",
+          opsStatus: { not: "REJECTED" },
+          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"] },
+        },
+        select: { id: true, merchantId: true },
+      });
+      const validIds = orders.map((o) => o.id);
+      if (validIds.length === 0) {
+        return { updatedIds: [], merchantIds: [], courierId: null };
+      }
+
+      if (stage === "PICKUP_FOR_SORTING") {
+        await tx.order.updateMany({
+          where: { id: { in: validIds } },
+          data: {
+            sortingStage: "PICKUP_FOR_SORTING",
+            opsStatus: "APPROVED",
+            status: "AWAITING_COURIER_ASSIGNMENT",
+            ...(courierId ? { courierId } : {}),
+          },
+        });
+      } else if (stage === "IN_SORTING_CENTER") {
+        await tx.order.updateMany({
+          where: { id: { in: validIds } },
+          data: {
+            sortingStage: "IN_SORTING_CENTER",
+            opsStatus: "APPROVED",
+            status: "AWAITING_COURIER_ASSIGNMENT",
+            courierId: null,
+            courierAccept: "NONE",
+          },
+        });
+      } else if (stage === "SORTED_FOR_DELIVERY" && courierId) {
+        await tx.order.updateMany({
+          where: { id: { in: validIds } },
+          data: {
+            sortingStage: "SORTED_FOR_DELIVERY",
+            opsStatus: "APPROVED",
+            status: "COURIER_ASSIGNED",
+            courierId,
+            courierAccept: "PENDING",
+          },
+        });
+      }
+
+      const noteMap = {
+        PICKUP_FOR_SORTING: "تم توجيه الطلبات للاستلام من المتجر إلى مركز الفرز",
+        IN_SORTING_CENTER: "وصلت الطلبات إلى مركز الفرز وجاري فرزها حسب المنطقة",
+        SORTED_FOR_DELIVERY: "تم فرز الطلب حسب المنطقة وإسناده لمندوب التوصيل",
+      } as const;
+
+      await tx.orderTimelineEvent.createMany({
+        data: validIds.map((orderId) => ({
+          orderId,
+          status: stage === "SORTED_FOR_DELIVERY" && courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
+          note: noteMap[stage],
+        })),
+      });
+
+      const merchantIds = Array.from(
+        new Set(orders.map((o) => o.merchantId).filter((id): id is string => Boolean(id))),
+      );
+      return { updatedIds: validIds, merchantIds, courierId: courierId ?? null };
+    });
+  }
+
   async decideCourierReject(
     orderId: string,
     decision: "APPROVED" | "REJECTED",
@@ -1226,6 +1302,7 @@ export class PrismaAdminSupportRepository
         parcelBrief: row.parcelBrief,
         serviceType: row.serviceType,
         status: row.status,
+        sortingStage: row.sortingStage ?? null,
         opsStatus: row.opsStatus,
         opsNote: row.opsNote,
         courierAccept: row.courierAccept,

@@ -69,6 +69,7 @@ import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
+import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 
@@ -656,6 +657,15 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                   setStageNote("");
                 }}
                 footer={<LoadOlderButton {...older} />}
+              />
+            </Grid2>
+
+            <Grid2 size={{ xs: 12 }}>
+              <SortingCenterPanel
+                orders={orders}
+                couriers={couriers}
+                canAssign={canAssign}
+                onChanged={() => loadData(true)}
               />
             </Grid2>
 

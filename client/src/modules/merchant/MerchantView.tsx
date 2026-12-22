@@ -56,6 +56,8 @@ interface MerchantOrderItem {
   trackingNumber: string;
   customer: { name: string; phone: string };
   status: string;
+  serviceType?: "STANDARD" | "EXPRESS";
+  sortingStage?: string | null;
   etaMinutes?: number | null;
   etaSetAt?: string | null;
   readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
@@ -100,6 +102,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [readinessStatus, setReadinessStatus] = useState<
     "READY_FOR_PICKUP" | "NEEDS_PREPARATION"
   >("NEEDS_PREPARATION");
+  const [serviceType, setServiceType] = useState<"STANDARD" | "EXPRESS">("STANDARD");
   const [paymentMethod, setPaymentMethod] = useState<"BANK_CARD" | "E_WALLET">("BANK_CARD");
   const [receiptFileName, setReceiptFileName] = useState("");
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
@@ -196,7 +199,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
 
   // The amount to transfer, once every area is chosen.
   const deliveryAreas = [deliveryArea, ...extras.map((x) => x.area)];
-  const quoteKey = [pickupArea, ...deliveryAreas].join("|");
+  const quoteKey = [pickupArea, serviceType, ...deliveryAreas].join("|");
   useEffect(() => {
     setTotal(null);
     if (!pickupArea || deliveryAreas.some((a) => !a)) return;
@@ -206,7 +209,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         pickupAddress: addressOf(pickupArea, "-"),
-        serviceType: "STANDARD",
+        serviceType,
         deliveries: deliveryAreas.map((a) => addressOf(a, "-")),
       }),
     })
@@ -214,7 +217,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       .then((data) => {
         if (!stale && data.ok) setTotal(data.total);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       stale = true;
     };
@@ -224,18 +227,18 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     e.preventDefault();
     const first = person(customerName, customerPhone, deliveryArea, deliveryDetails, parcelBrief);
     const shared = {
-        pickupAddress: addressOf(pickupArea, pickupDetails),
-        
-        serviceType: "STANDARD",
-        readinessStatus,
-        expectedReadyAt:
-          readinessStatus === "NEEDS_PREPARATION"
-            ? new Date(Date.now() + 3600_000).toISOString()
-            : null,
-        paymentMethod,
-        receiptUrl: receiptPreviewUrl || null,
-        pickupPhone: storePhone.trim(),
-      };
+      pickupAddress: addressOf(pickupArea, pickupDetails),
+
+      serviceType,
+      readinessStatus,
+      expectedReadyAt:
+        readinessStatus === "NEEDS_PREPARATION"
+          ? new Date(Date.now() + 3600_000).toISOString()
+          : null,
+      paymentMethod,
+      receiptUrl: receiptPreviewUrl || null,
+      pickupPhone: storePhone.trim(),
+    };
     localStorage.setItem(storePhoneKey, storePhone.trim());
     const url = extras.length ? "/api/b2b/orders/batch" : "/api/b2b/orders";
     const body = extras.length
@@ -563,6 +566,19 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 )}
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <FormControl fullWidth>
+                    <InputLabel>نوع التوصيل</InputLabel>
+                    <Select
+                      label="نوع التوصيل"
+                      value={serviceType}
+                      onChange={(e) => setServiceType(e.target.value as "STANDARD" | "EXPRESS")}
+                    >
+                      <MenuItem value="STANDARD">توصيل عادي (يمر بمركز الفرز حسب المنطقة)</MenuItem>
+                      <MenuItem value="EXPRESS">توصيل سريع فوري (بدون فرز — تكلفة مختلفة)</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid2>
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <FormControl fullWidth>
                     <InputLabel>حالة الجاهزية</InputLabel>
                     <Select
                       label="حالة الجاهزية"
@@ -737,6 +753,38 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell>{o.customer.name}</TableCell>
                       <TableCell>
                         <Chip label={orderStatusLabel(o.status)} size="small" color="primary" variant="outlined" />
+                        {o.serviceType === "EXPRESS" && (
+                          <Chip
+                            label="توصيل سريع (بدون فرز)"
+                            size="small"
+                            color="secondary"
+                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
+                          />
+                        )}
+                        {o.sortingStage === "PICKUP_FOR_SORTING" && (
+                          <Chip
+                            label="مرحلة الفرز (جاري الاستلام من المتجر)"
+                            size="small"
+                            color="info"
+                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
+                          />
+                        )}
+                        {o.sortingStage === "IN_SORTING_CENTER" && (
+                          <Chip
+                            label="في مرحلة الفرز"
+                            size="small"
+                            color="warning"
+                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
+                          />
+                        )}
+                        {o.sortingStage === "SORTED_FOR_DELIVERY" && (
+                          <Chip
+                            label="تم الفرز والتوزيع"
+                            size="small"
+                            color="success"
+                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
+                          />
+                        )}
                         {o.etaMinutes ? (
                           <Typography variant="caption" color="text.secondary" display="block">
                             {(() => {
@@ -824,21 +872,21 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                 onChange={(e) => setChatInput(e.target.value)}
               />
               <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5 }}>
-              <Button component="label" variant="outlined" color={chatPhoto ? "success" : "primary"} sx={{ flex: 1, py: 1 }}>
-                {chatPhoto ? "تم إرفاق فاتورة" : "إرفاق فاتورة"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void readReceiptFileAsDataUrl(file).then(setChatPhoto).catch(() => showToast("يرجى اختيار صورة صالحة", "error"));
-                  }}
-                />
-              </Button>
-              <Button type="submit" variant="contained" sx={{ flex: 1, py: 1 }}>
-                إرسال
-              </Button>
+                <Button component="label" variant="outlined" color={chatPhoto ? "success" : "primary"} sx={{ flex: 1, py: 1 }}>
+                  {chatPhoto ? "تم إرفاق فاتورة" : "إرفاق فاتورة"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void readReceiptFileAsDataUrl(file).then(setChatPhoto).catch(() => showToast("يرجى اختيار صورة صالحة", "error"));
+                    }}
+                  />
+                </Button>
+                <Button type="submit" variant="contained" sx={{ flex: 1, py: 1 }}>
+                  إرسال
+                </Button>
               </Box>
             </Box>
           </CardContent>
