@@ -157,10 +157,10 @@ const ORDER_STATUS_AR: Record<
   CREATED: { label: "طلب جديد", color: "warning" },
   AWAITING_COURIER_ASSIGNMENT: { label: "بانتظار تعيين مندوب", color: "warning" },
   COURIER_ASSIGNED: { label: "في الطريق إليك", color: "primary" },
-  PARCEL_PICKED_UP: { label: "تم الاستلام", color: "primary" },
-  PICKED_UP: { label: "تم الاستلام", color: "primary" },
-  OUT_FOR_DELIVERY: { label: "في الطريق للتسليم", color: "primary" },
-  DELIVERED: { label: "تم التوصيل والتسليم", color: "success" },
+  PARCEL_PICKED_UP: { label: "استلمت الطرد", color: "primary" },
+  PICKED_UP: { label: "استلمت الطرد", color: "primary" },
+  OUT_FOR_DELIVERY: { label: "استلمت الطرد", color: "primary" },
+  DELIVERED: { label: "تم تسليم الطرد للمستلم", color: "success" },
   DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
   CANCELLED: { label: "ملغي", color: "error" },
 };
@@ -1759,25 +1759,22 @@ export function CustomerView({
 
             {(() => {
               const renderOrderDetailsBody = (ordData: TrackedOrder) => {
+                // Four stages: order accepted, courier on the way, parcel picked up, parcel delivered.
                 const stageIndex =
                   ordData.status === "DELIVERED"
-                    ? 6
-                    : ordData.status === "OUT_FOR_DELIVERY"
-                      ? 5
-                      : ordData.status === "PARCEL_PICKED_UP"
-                        ? 4
-                        : ordData.courierAccept === "ACCEPTED"
-                          ? 3
-                          : ordData.opsStatus === "APPROVED"
-                            ? 2
-                            : 1;
+                    ? 4
+                    : ordData.status === "OUT_FOR_DELIVERY" || ordData.status === "PARCEL_PICKED_UP"
+                      ? 3
+                      : ordData.courierAccept === "ACCEPTED"
+                        ? 2
+                        : ordData.opsStatus === "APPROVED"
+                          ? 1
+                          : 0;
                 const stages = [
-                  { step: 1, label: "إرسال" },
-                  { step: 2, label: "تم قبول الطلب" },
-                  { step: 3, label: "في الطريق إليك" },
-                  { step: 4, label: "تم الاستلام" },
-                  { step: 5, label: "في الطريق للتسليم" },
-                  { step: 6, label: "تم التوصيل والتسليم" },
+                  { step: 1, label: "قبول الطلب" },
+                  { step: 2, label: "في الطريق إليك" },
+                  { step: 3, label: "استلمت الطرد" },
+                  { step: 4, label: "تم تسليم الطرد للمستلم" },
                 ];
                 return (
                   <Box
@@ -1871,11 +1868,11 @@ export function CustomerView({
                             مراحل التوصيل
                           </Typography>
                           <Typography variant="caption" fontWeight={800} color="primary">
-                            {Math.round((stageIndex / 5) * 100)}%
+                            {Math.min(100, Math.round((stageIndex / stages.length) * 100))}%
                           </Typography>
                         </Stack>
                         <Stepper
-                          activeStep={Math.max(0, stageIndex - 1)}
+                          activeStep={stageIndex}
                           alternativeLabel
                           sx={{
                             "& .MuiStepLabel-label": {

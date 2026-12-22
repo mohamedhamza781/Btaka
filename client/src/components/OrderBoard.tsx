@@ -25,6 +25,7 @@ export interface BoardOrder {
   status: string;
   opsStatus?: string;
   courierAccept?: string;
+  cancelRequest?: string | null;
   courierId?: string | null;
   assignedCourierName?: string | null;
   assignedCourierAvatar?: string | null;
@@ -166,6 +167,14 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     setFee("");
   }
 
+  async function decideCancel(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
+    await send(
+      `/api/admin/orders/${encodeURIComponent(order.orderId)}/cancel-decision`,
+      { decision },
+      decision === "APPROVED" ? "تم إلغاء الطلب" : "تم رفض طلب الإلغاء",
+    );
+  }
+
   async function decideCourierReject(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
     const ok = await send(
       `/api/admin/orders/${encodeURIComponent(order.orderId)}/courier-reject-decision`,
@@ -209,6 +218,16 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           <Button variant="contained" disabled={busy} onClick={() => openAssign(order)}>
             تعيين مندوب
           </Button>
+        )}
+        {canAssign && order.cancelRequest === "PENDING" && (
+          <>
+            <Button variant="contained" color="error" disabled={busy} onClick={() => void decideCancel(order, "APPROVED")}>
+              موافقة على الإلغاء
+            </Button>
+            <Button variant="outlined" color="inherit" disabled={busy} onClick={() => void decideCancel(order, "REJECTED")}>
+              رفض الإلغاء
+            </Button>
+          </>
         )}
         {canAssign && order.courierAccept === "REJECT_PENDING" && (
           <>
@@ -290,14 +309,15 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           )}
           {shown.map((order) => {
             const current = stageOf(order);
+            const cancelAsked = order.cancelRequest === "PENDING";
             return (
               <Box
                 key={order.orderId}
                 sx={{
                   border: "1px solid",
-                  borderColor: current === "done" ? "#6EE7B7" : "#E2E8F0",
-                  bgcolor: current === "done" ? "#ECFDF5" : undefined,
-                  borderInlineStart: current === "done" ? "5px solid #10B981" : undefined,
+                  borderColor: cancelAsked ? "#FCA5A5" : current === "done" ? "#6EE7B7" : "#E2E8F0",
+                  bgcolor: cancelAsked ? "#FEF2F2" : current === "done" ? "#ECFDF5" : undefined,
+                  borderInlineStart: cancelAsked ? "5px solid #DC2626" : current === "done" ? "5px solid #10B981" : undefined,
                   borderRadius: 2,
                   p: 2,
                 }}
@@ -327,6 +347,9 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                           {order.assignedCourierVehicle ? ` · ${order.assignedCourierVehicle}` : ""}
                         </Typography>
                       </Stack>
+                    )}
+                    {cancelAsked && (
+                      <Chip size="small" color="error" label="طلب إلغاء من الزبون — بانتظار القرار" sx={{ mt: 0.75, fontWeight: 800 }} />
                     )}
                     {order.courierAccept === "REJECT_PENDING" && (
                       <Chip

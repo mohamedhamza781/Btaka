@@ -1537,6 +1537,7 @@ export class PrismaAdminSupportRepository
         courierAccept: row.courierAccept,
         failureReason: row.failureReason ?? null,
         parcelValue: row.parcelValue,
+        cancelRequest: row.cancelRequest ?? null,
         returnStage: row.returnStage ?? null,
         returnNote: row.returnNote ?? null,
         returnUpdatedAt: row.returnUpdatedAt ?? null,

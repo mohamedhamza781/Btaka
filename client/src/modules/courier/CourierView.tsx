@@ -1773,7 +1773,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         onClose={() => setOffer(null)}
         fullWidth
         maxWidth={false}
-        PaperProps={{ sx: { width: "80vw", maxHeight: "92vh", maxWidth: 560, minWidth: { sm: 420 }, borderRadius: 4, m: 1 } }}
+        PaperProps={{ sx: { width: "80vw", maxWidth: 440, borderRadius: 3, m: 1, overflow: "hidden" } }}
       >
         {offer && (() => {
           const info = parseOffer(offer, availableOrders.find((o) => o.orderId === offer.orderId));
@@ -1787,63 +1787,62 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           ];
           return (
             <>
-              <Box sx={{ position: "relative", textAlign: "center", pt: 2, px: 2 }}>
-                <Box sx={{ width: 56, height: 5, borderRadius: 3, bgcolor: "grey.400", mx: "auto", mb: 1.5 }} />
-                <IconButton onClick={() => setOffer(null)} sx={{ position: "absolute", top: 12, insetInlineEnd: 12, bgcolor: "action.hover" }}>
+              <Box sx={{ position: "relative", textAlign: "center", pt: 1.25, px: 2 }}>
+                <Box sx={{ width: 44, height: 4, borderRadius: 3, bgcolor: "grey.400", mx: "auto", mb: 1 }} />
+                <IconButton onClick={() => setOffer(null)} sx={{ position: "absolute", top: 8, insetInlineEnd: 10, bgcolor: "action.hover" }} size="small">
                   <CloseIcon />
                 </IconButton>
-                <BellIcon color="primary" sx={{ position: "absolute", top: 20, insetInlineStart: 16, fontSize: 48 }} />
-                <Typography sx={{ fontSize: 28, fontWeight: 900 }}>طلب متاح للجميع</Typography>
-                <Chip label={`(${info.tracking})`} sx={{ mt: 0.5, fontWeight: 800 }} />
+                <BellIcon color="primary" sx={{ position: "absolute", top: 14, insetInlineStart: 14, fontSize: 32 }} />
+                <Typography sx={{ fontSize: 19, fontWeight: 900 }}>طلب متاح للجميع</Typography>
+                <Chip size="small" label={info.tracking} sx={{ mt: 0.25, fontWeight: 700, fontSize: 11 }} />
               </Box>
-              <DialogContent sx={{ pt: 2 }}>
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ bgcolor: "action.hover", borderRadius: 3, p: 2, mb: 2 }}>
-                  <Chip label={info.from} sx={{ fontWeight: 800 }} />
-                  <MotorIcon color="primary" sx={{ fontSize: 44 }} />
-                  <Chip label={info.to} sx={{ fontWeight: 800 }} />
+              <DialogContent sx={{ pt: 1.5, pb: 1, overflow: "visible" }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ bgcolor: "action.hover", borderRadius: 2, px: 1.5, py: 1, mb: 1.25 }}>
+                  <Chip size="small" label={info.from} sx={{ fontWeight: 700 }} />
+                  <MotorIcon color="primary" sx={{ fontSize: 28 }} />
+                  <Chip size="small" label={info.to} sx={{ fontWeight: 700 }} />
                 </Stack>
-                <Stack spacing={1}>
+                <Stack spacing={0.6}>
                   {rows.map((r) => (
                     <Stack
                       key={r.label}
                       direction="row"
                       alignItems="center"
-                      spacing={1.5}
-                      sx={{ bgcolor: r.danger ? "error.50" : "action.hover", borderRadius: 2, px: 1.5, py: 1.1, ...(r.danger ? { bgcolor: "#fdecec" } : {}) }}
+                      spacing={1}
+                      sx={{ bgcolor: r.danger ? "error.50" : "action.hover", borderRadius: 1.5, px: 1.25, py: 0.6, ...(r.danger ? { bgcolor: "#fdecec" } : {}) }}
                     >
                       {r.icon}
-                      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 104 }}>{r.label}</Typography>
-                      <Typography fontWeight={800} color={r.danger ? "error" : "text.primary"} sx={{ flex: 1 }}>{r.value}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ minWidth: 92 }}>{r.label}</Typography>
+                      <Typography variant="body2" fontWeight={700} color={r.danger ? "error" : "text.primary"} sx={{ flex: 1 }}>{r.value}</Typography>
                     </Stack>
                   ))}
                 </Stack>
                 <Stack direction="row" alignItems="center" justifyContent="center" spacing={1.5}
-                  sx={{ mt: 2, bgcolor: "#e8f0fe", border: "2px solid #b6ccf5", borderRadius: 3, py: 1.5 }}>
-                  <Typography sx={{ fontSize: 22, fontWeight: 800 }}>أجرتك:</Typography>
-                  <Typography sx={{ fontSize: 48, fontWeight: 900, lineHeight: 1 }} color="primary">{info.fee} ₪</Typography>
+                  sx={{ mt: 1.25, bgcolor: "#e8f0fe", border: "1px solid #b6ccf5", borderRadius: 2, py: 0.9 }}>
+                  <Typography sx={{ fontSize: 15, fontWeight: 700 }}>أجرتك:</Typography>
+                  <Typography sx={{ fontSize: 26, fontWeight: 900, lineHeight: 1 }} color="primary">{info.fee} ₪</Typography>
                 </Stack>
                 {info.cod > 0 && (
-                  <Typography align="center" fontWeight={800} color="warning.main" sx={{ mt: 1 }}>
+                  <Typography variant="body2" align="center" fontWeight={800} color="warning.main" sx={{ mt: 0.75 }}>
                     تحصيل COD: {info.cod} ₪
                   </Typography>
                 )}
-                <Typography align="center" fontWeight={800} sx={{ mt: 1.5, bgcolor: "#e8f0fe", borderRadius: 2, py: 1.2 }}>
+                <Typography variant="caption" display="block" align="center" fontWeight={700} sx={{ mt: 0.75, bgcolor: "#e8f0fe", borderRadius: 1.5, py: 0.6 }}>
                   أول من يوافق يأخذه!
                 </Typography>
                 {info.fragile && (
                   <Stack direction="row" spacing={1} alignItems="center" justifyContent="center"
-                    sx={{ mt: 1.5, bgcolor: "#fdecec", border: "1px solid #f3b4b4", borderRadius: 2, py: 1.2 }}>
-                    <WarnIcon color="error" />
-                    <Typography fontWeight={800} color="error">طلب يحتوي على زجاج (قابل للكسر)</Typography>
+                    sx={{ mt: 0.75, bgcolor: "#fdecec", border: "1px solid #f3b4b4", borderRadius: 1.5, py: 0.6 }}>
+                    <WarnIcon color="error" fontSize="small" />
+                    <Typography variant="caption" fontWeight={800} color="error">طلب يحتوي على زجاج (قابل للكسر)</Typography>
                   </Stack>
                 )}
               </DialogContent>
-              <DialogActions sx={{ p: 2, pt: 0, gap: 1.5 }}>
-                <Button size="large" variant="outlined" startIcon={<BlockIcon />} onClick={() => setOffer(null)} sx={{ flex: 1, py: 1.5, fontWeight: 800, borderRadius: 3 }}>
+              <DialogActions sx={{ px: 2, pb: 1.5, pt: 0.5, gap: 1 }}>
+                <Button variant="outlined" startIcon={<BlockIcon />} onClick={() => setOffer(null)} sx={{ flex: 1, py: 1, fontWeight: 700, borderRadius: 2 }}>
                   تجاهل الطلب
                 </Button>
                 <Button
-                  size="large"
                   variant="contained"
                   startIcon={<CheckIcon />}
                   onClick={() => {
@@ -1851,7 +1850,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     setOffer(null);
                     void handleAcceptOrder(id);
                   }}
-                  sx={{ flex: 1.4, py: 1.5, fontWeight: 900, fontSize: 18, borderRadius: 3 }}
+                  sx={{ flex: 1.4, py: 1, fontWeight: 800, borderRadius: 2 }}
                 >
                   قبول الطلب الآن
                 </Button>
