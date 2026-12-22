@@ -156,11 +156,11 @@ const ORDER_STATUS_AR: Record<
 > = {
   CREATED: { label: "طلب جديد", color: "warning" },
   AWAITING_COURIER_ASSIGNMENT: { label: "بانتظار تعيين مندوب", color: "warning" },
-  COURIER_ASSIGNED: { label: "في الطريق إليك", color: "primary" },
-  PARCEL_PICKED_UP: { label: "تم الاستلام", color: "primary" },
-  PICKED_UP: { label: "تم الاستلام", color: "primary" },
-  OUT_FOR_DELIVERY: { label: "تم الاستلام", color: "primary" },
-  DELIVERED: { label: "تم التوصيل", color: "success" },
+  COURIER_ASSIGNED: { label: "تم قبول الطلب", color: "primary" },
+  PARCEL_PICKED_UP: { label: "استلمت الطرد", color: "primary" },
+  PICKED_UP: { label: "استلمت الطرد", color: "primary" },
+  OUT_FOR_DELIVERY: { label: "استلمت الطرد", color: "primary" },
+  DELIVERED: { label: "تم تسليم الطرد", color: "success" },
   DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
   CANCELLED: { label: "ملغي", color: "error" },
 };
@@ -1020,7 +1020,12 @@ export function CustomerView({
 
             {/* Recent Order Rows (live from /api/b2c/orders) */}
             {recentOrders.map((ord) => {
-              const st = ORDER_STATUS_AR[ord.status] ?? { label: ord.status, color: "primary" as const };
+              const base = ORDER_STATUS_AR[ord.status] ?? { label: ord.status, color: "primary" as const };
+              // The courier is "on the way" only once the courier accepted the assignment.
+              const st =
+                ord.status === "COURIER_ASSIGNED" && ord.courierAccept === "ACCEPTED"
+                  ? { label: "في الطريق إليك", color: "primary" as const }
+                  : base;
               return (
               <Card
                 key={ord.orderId}
@@ -1766,7 +1771,7 @@ export function CustomerView({
                     ? 4
                     : ordData.status === "OUT_FOR_DELIVERY" || ordData.status === "PARCEL_PICKED_UP"
                       ? 3
-                      : ordData.status === "COURIER_ASSIGNED" || ordData.courierAccept === "ACCEPTED"
+                      : ordData.courierAccept === "ACCEPTED"
                         ? 2
                         : ordData.opsStatus === "APPROVED"
                           ? 1
@@ -1774,8 +1779,8 @@ export function CustomerView({
                 const stages = [
                   { step: 1, label: "قبول الطلب" },
                   { step: 2, label: "في الطريق إليك" },
-                  { step: 3, label: "تم الاستلام" },
-                  { step: 4, label: "تم التوصيل" },
+                  { step: 3, label: "استلمت الطرد" },
+                  { step: 4, label: "تم تسليم الطرد" },
                 ];
                 return (
                   <Box
@@ -2090,13 +2095,11 @@ export function CustomerView({
                                   size="small"
                                   label={
                                     ord.status === "DELIVERED"
-                                      ? "تم التوصيل والتسليم"
+                                      ? "تم تسليم الطرد"
                                       : ord.opsStatus === "REJECTED" || ord.status === "CANCELLED"
                                         ? "ملغي / مرفوض"
-                                        : ord.status === "OUT_FOR_DELIVERY"
-                                          ? "في الطريق للتسليم"
-                                          : ord.status === "PARCEL_PICKED_UP"
-                                            ? "تم الاستلام"
+                                        : ord.status === "OUT_FOR_DELIVERY" || ord.status === "PARCEL_PICKED_UP"
+                                          ? "استلمت الطرد"
                                             : ord.courierAccept === "ACCEPTED"
                                               ? "في الطريق إليك"
                                               : ord.opsStatus === "APPROVED"

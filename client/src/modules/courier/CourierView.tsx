@@ -1,5 +1,5 @@
 import { logoutFromPortal } from "../../utils/logout.ts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { compressAvatar } from "../../utils/imageAvatar.ts";
 import {
   Alert,
@@ -26,17 +26,9 @@ import {
 } from "@mui/material";
 import {
   AccountBalanceWalletOutlined as WalletIcon,
-  Block as BlockIcon,
-  Bolt as BoltIcon,
   Close as CloseIcon,
-  LocalBar as GlassIcon,
   NotificationsActive as BellIcon,
-  People as PeopleIcon,
-  Phone as PhoneIcon,
-  Place as PinIcon,
-  Send as SendIcon,
   TwoWheeler as MotorIcon,
-  WarningAmber as WarnIcon,
   ArrowBack as ArrowBackIcon,
   BuildOutlined as MaintIcon,
   CallOutlined as CallIcon,
@@ -1770,94 +1762,84 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         </DialogActions>
       </Dialog>
 
-      {/* Broadcast offer: a large dialog so the courier cannot miss it */}
+      {/* Broadcast offer: compact, fits one screen without scrolling */}
       <Dialog
         open={Boolean(offer)}
         onClose={() => setOffer(null)}
         fullWidth
         maxWidth={false}
-        PaperProps={{ sx: { width: "80vw", maxWidth: 440, borderRadius: 3, m: 1, overflow: "hidden" } }}
+        PaperProps={{ sx: { width: "88vw", maxWidth: 380, borderRadius: 3, m: 1, overflow: "hidden" } }}
       >
         {offer && (() => {
           const info = parseOffer(offer, availableOrders.find((o) => o.orderId === offer.orderId));
-          const rows: Array<{ label: string; value: string; icon: ReactNode; danger?: boolean }> = [
-            { label: "نقطة الاستلام:", value: info.from, icon: <PinIcon color="primary" /> },
-            { label: "الوجهة:", value: info.to, icon: <SendIcon color="primary" /> },
-            { label: "نوع الطلب:", value: info.kind, icon: <PeopleIcon color="primary" /> },
-            { label: "محتويات الطلب:", value: info.contents, icon: <GlassIcon color={info.fragile ? "error" : "primary"} />, danger: info.fragile },
-            ...(info.notes ? [{ label: "تعليمات العميل:", value: info.notes, icon: <PhoneIcon color="primary" /> }] : []),
-            { label: "نوع التوصيل:", value: info.service, icon: <BoltIcon color="primary" /> },
+          const rows: Array<{ label: string; value: string; danger?: boolean }> = [
+            { label: "نوع الطلب", value: info.kind },
+            { label: "المحتويات", value: info.contents, danger: info.fragile },
+            ...(info.notes ? [{ label: "تعليمات العميل", value: info.notes }] : []),
+            { label: "التوصيل", value: info.service },
           ];
           return (
             <>
-              <Box sx={{ position: "relative", textAlign: "center", pt: 1.25, px: 2 }}>
-                <Box sx={{ width: 44, height: 4, borderRadius: 3, bgcolor: "grey.400", mx: "auto", mb: 1 }} />
-                <IconButton onClick={() => setOffer(null)} sx={{ position: "absolute", top: 8, insetInlineEnd: 10, bgcolor: "action.hover" }} size="small">
-                  <CloseIcon />
-                </IconButton>
-                <BellIcon color="primary" sx={{ position: "absolute", top: 14, insetInlineStart: 14, fontSize: 32 }} />
-                <Typography sx={{ fontSize: 19, fontWeight: 900 }}>طلب متاح للجميع</Typography>
-                <Chip size="small" label={info.tracking} sx={{ mt: 0.25, fontWeight: 700, fontSize: 11 }} />
-              </Box>
-              <DialogContent sx={{ pt: 1.5, pb: 1, overflow: "visible" }}>
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ bgcolor: "action.hover", borderRadius: 2, px: 1.5, py: 1, mb: 1.25 }}>
-                  <Chip size="small" label={info.from} sx={{ fontWeight: 700 }} />
-                  <MotorIcon color="primary" sx={{ fontSize: 28 }} />
-                  <Chip size="small" label={info.to} sx={{ fontWeight: 700 }} />
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1.5, pt: 1.25 }}>
+                <Stack direction="row" alignItems="center" spacing={0.75}>
+                  <BellIcon color="primary" fontSize="small" />
+                  <Box>
+                    <Typography sx={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2 }}>طلب متاح للجميع</Typography>
+                    <Typography variant="caption" color="text.secondary">{info.tracking}</Typography>
+                  </Box>
                 </Stack>
-                <Stack spacing={0.6}>
+                <IconButton size="small" onClick={() => setOffer(null)}><CloseIcon fontSize="small" /></IconButton>
+              </Stack>
+              <Box sx={{ px: 1.5, pb: 1.25, pt: 1 }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between"
+                  sx={{ bgcolor: "action.hover", borderRadius: 2, px: 1.25, py: 0.75, mb: 0.75 }}>
+                  <Typography variant="body2" fontWeight={800}>{info.from}</Typography>
+                  <MotorIcon color="primary" fontSize="small" />
+                  <Typography variant="body2" fontWeight={800}>{info.to}</Typography>
+                </Stack>
+                <Stack spacing={0.5}>
                   {rows.map((r) => (
-                    <Stack
-                      key={r.label}
-                      direction="row"
-                      alignItems="center"
-                      spacing={1}
-                      sx={{ bgcolor: r.danger ? "error.50" : "action.hover", borderRadius: 1.5, px: 1.25, py: 0.6, ...(r.danger ? { bgcolor: "#fdecec" } : {}) }}
-                    >
-                      {r.icon}
-                      <Typography variant="caption" color="text.secondary" sx={{ minWidth: 92 }}>{r.label}</Typography>
-                      <Typography variant="body2" fontWeight={700} color={r.danger ? "error" : "text.primary"} sx={{ flex: 1 }}>{r.value}</Typography>
+                    <Stack key={r.label} direction="row" justifyContent="space-between" alignItems="center" spacing={1}
+                      sx={{ bgcolor: r.danger ? "#fdecec" : "action.hover", borderRadius: 1.5, px: 1.25, py: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary">{r.label}</Typography>
+                      <Typography variant="body2" fontWeight={700} color={r.danger ? "error" : "text.primary"}>
+                        {r.value}
+                      </Typography>
                     </Stack>
                   ))}
                 </Stack>
-                <Stack direction="row" alignItems="center" justifyContent="center" spacing={1.5}
-                  sx={{ mt: 1.25, bgcolor: "#e8f0fe", border: "1px solid #b6ccf5", borderRadius: 2, py: 0.9 }}>
-                  <Typography sx={{ fontSize: 15, fontWeight: 700 }}>أجرتك:</Typography>
-                  <Typography sx={{ fontSize: 26, fontWeight: 900, lineHeight: 1 }} color="primary">{info.fee} ₪</Typography>
+                <Stack direction="row" alignItems="center" justifyContent="space-between"
+                  sx={{ mt: 1, bgcolor: "#e8f0fe", border: "1px solid #b6ccf5", borderRadius: 2, px: 1.5, py: 0.6 }}>
+                  <Typography variant="body2" fontWeight={700}>أجرتك</Typography>
+                  <Typography sx={{ fontSize: 22, fontWeight: 900, lineHeight: 1.1 }} color="primary">{info.fee} ₪</Typography>
                 </Stack>
                 {info.cod > 0 && (
-                  <Typography variant="body2" align="center" fontWeight={800} color="warning.main" sx={{ mt: 0.75 }}>
+                  <Typography variant="caption" display="block" align="center" fontWeight={800} color="warning.main" sx={{ mt: 0.5 }}>
                     تحصيل COD: {info.cod} ₪
                   </Typography>
                 )}
-                <Typography variant="caption" display="block" align="center" fontWeight={700} sx={{ mt: 0.75, bgcolor: "#e8f0fe", borderRadius: 1.5, py: 0.6 }}>
+                <Typography variant="caption" display="block" align="center" color="text.secondary" sx={{ mt: 0.5 }}>
                   أول من يوافق يأخذه!
                 </Typography>
-                {info.fragile && (
-                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="center"
-                    sx={{ mt: 0.75, bgcolor: "#fdecec", border: "1px solid #f3b4b4", borderRadius: 1.5, py: 0.6 }}>
-                    <WarnIcon color="error" fontSize="small" />
-                    <Typography variant="caption" fontWeight={800} color="error">طلب يحتوي على زجاج (قابل للكسر)</Typography>
-                  </Stack>
-                )}
-              </DialogContent>
-              <DialogActions sx={{ px: 2, pb: 1.5, pt: 0.5, gap: 1 }}>
-                <Button variant="outlined" startIcon={<BlockIcon />} onClick={() => setOffer(null)} sx={{ flex: 1, py: 1, fontWeight: 700, borderRadius: 2 }}>
-                  تجاهل الطلب
-                </Button>
-                <Button
-                  variant="contained"
-                  startIcon={<CheckIcon />}
-                  onClick={() => {
-                    const id = offer.orderId;
-                    setOffer(null);
-                    void handleAcceptOrder(id);
-                  }}
-                  sx={{ flex: 1.4, py: 1, fontWeight: 800, borderRadius: 2 }}
-                >
-                  قبول الطلب الآن
-                </Button>
-              </DialogActions>
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                  <Button size="small" variant="outlined" onClick={() => setOffer(null)} sx={{ flex: 1, py: 0.9, fontWeight: 700, borderRadius: 2 }}>
+                    تجاهل
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<CheckIcon />}
+                    onClick={() => {
+                      const id = offer.orderId;
+                      setOffer(null);
+                      void handleAcceptOrder(id);
+                    }}
+                    sx={{ flex: 1.6, py: 0.9, fontWeight: 800, borderRadius: 2 }}
+                  >
+                    قبول الطلب
+                  </Button>
+                </Stack>
+              </Box>
             </>
           );
         })()}
