@@ -806,6 +806,39 @@ export class PrismaAdminSupportRepository
     return row?.courierId ?? null;
   }
 
+  /**
+   * Staff cancel an order before pickup after the customer phoned support. `deduction` is the part of the
+   * delivery fee that is kept; the rest goes back to the customer as a refund request.
+   */
+  async staffCancelOrder(orderId: string, deduction: number, note: string) {
+    return prisma.$transaction(async (tx: Tx) => {
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: { in: ALLOWED_FROM.opsReject } },
+        data: { status: "CANCELLED", failureReason: note, cancelRequest: "APPROVED" },
+      });
+      if (count === 0) return null;
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      await tx.orderTimelineEvent.create({ data: { orderId, status: "CANCELLED", note } });
+      await openRefundIfDue(tx, orderId, deduction);
+      return {
+        courierId: order?.courierId ?? null,
+        trackingNumber: order?.trackingNumber ?? orderId,
+        paid: Number(order?.feeAmount ?? 0),
+      };
+    });
+  }
+
+  /** Tracking number and route text, kept with a redirect record. */
+  async orderBrief(orderId: string): Promise<{ trackingNumber: string; route: string } | null> {
+    const row = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { trackingNumber: true, senderAddress: true, recipientAddress: true },
+    });
+    if (!row) return null;
+    const area = (v: unknown) => String((v as { area?: unknown } | null)?.area ?? "—");
+    return { trackingNumber: row.trackingNumber, route: `${area(row.senderAddress)} ← ${area(row.recipientAddress)}` };
+  }
+
   /** Light status of every courier, polled by the dashboards so availability and busy state stay current. */
   async courierLiveStatus() {
     const [couriers, active] = await Promise.all([

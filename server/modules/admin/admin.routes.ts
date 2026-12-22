@@ -61,6 +61,34 @@ import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
 export const adminRouter = catchAsyncErrors(Router());
 
+/** Tells the courier who held the order that it went to someone else, and keeps a record for their app. */
+async function announceRedirect(
+  staffId: string,
+  orderId: string,
+  previousCourierId: string | null,
+  nextCourierId: string | null,
+): Promise<void> {
+  if (!previousCourierId || previousCourierId === nextCourierId || !prismaAdminRepo) return;
+  const brief = await prismaAdminRepo.orderBrief(orderId);
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: staffId,
+    actionType: "ORDER_REDIRECTED",
+    targetEntityId: orderId,
+    beforeState: { courierId: previousCourierId, trackingNumber: brief?.trackingNumber ?? "", route: brief?.route ?? "" },
+    afterState: nextCourierId ? { toCourierId: nextCourierId } : { broadcast: true },
+    occurredAt: new Date(),
+  });
+  publishNotification({
+    channel: "courier",
+    targetId: previousCourierId,
+    eventType: "ORDER_REDIRECTED",
+    titleAr: "تم توجيه الطلب لمندوب ثاني",
+    bodyAr: `الطلب ${brief?.trackingNumber ?? orderId} لم يعد مسنداً إليك، تم توجيهه لمندوب ثاني.`,
+    orderId,
+  });
+}
+
 /** What a courier reads when an assigned order is cancelled, with the support number set in the system. */
 async function courierCancelBody(orderId: string): Promise<string> {
   const phone = (await currentConfig()).paymentSettings.supportPhone;
@@ -448,10 +476,12 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
       return;
     }
   }
+  const previousCourier = prismaAdminRepo ? await prismaAdminRepo.orderCourierId(orderId) : null;
   if (prismaAdminRepo && !(await prismaAdminRepo.assignCourier(orderId, courierId, parsedDriverFee, etaMinutes))) {
     rejectState(res);
     return;
   }
+  await announceRedirect(res.locals.staff.staffId, orderId, previousCourier, courierId);
   const courier = couriers.find((c) => c.courierId === courierId);
   const result = await assignCourierWithAudit(
     {
@@ -530,11 +560,13 @@ adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast)
   } | null = null;
 
   if (prismaAdminRepo) {
+    const previousCourier = await prismaAdminRepo.orderCourierId(orderId);
     summary = await prismaAdminRepo.broadcastOrder(orderId, parsedDriverFee, etaMinutes);
     if (!summary) {
       rejectState(res);
       return;
     }
+    await announceRedirect(res.locals.staff.staffId, orderId, previousCourier, null);
   } else {
     const ord = b2cOrders.find((o) => o.orderId === orderId);
     if (!ord || !canAct("assign", ord.status)) {
@@ -756,6 +788,47 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
 
 adminRouter.get("/cancel-requests", validate(), async (_req, res) => {
   res.json({ ok: true, requests: prismaAdminRepo ? await prismaAdminRepo.listCancelRequests() : [] });
+});
+
+// The customer phoned support after the courier was on the way: staff cancel and decide the deduction.
+adminRouter.post("/orders/:orderId/staff-cancel", validate(adminSchemas.staffCancel), async (req, res) => {
+  const { orderId } = req.params;
+  const deduction = Number(req.body?.deduction ?? 0);
+  const note = (typeof req.body?.note === "string" && req.body.note.trim()) || "أُلغي بطلب الزبون عبر الدعم الفني";
+  const result = prismaAdminRepo ? await prismaAdminRepo.staffCancelOrder(orderId, deduction, note) : null;
+  if (!result) {
+    rejectState(res);
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "STAFF_CANCEL_ORDER",
+    targetEntityId: orderId,
+    beforeState: { courierId: result.courierId },
+    afterState: { deduction, note },
+    occurredAt: new Date(),
+  });
+  if (result.courierId) {
+    publishNotification({
+      channel: "courier",
+      targetId: result.courierId,
+      eventType: "ORDER_CANCELLED",
+      titleAr: "تم إلغاء العملية",
+      bodyAr: await courierCancelBody(result.trackingNumber),
+      orderId,
+    });
+  }
+  await notifyOrderCustomer({
+    eventType: "CANCEL_REQUEST_DECIDED",
+    titleAr: "تم إلغاء طلبك",
+    bodyAr:
+      deduction > 0
+        ? `تم إلغاء الطلب. خُصم ${deduction} ₪ من رسوم التوصيل ويُرجع لك الباقي.`
+        : "تم إلغاء الطلب ويُرجع لك المبلغ كاملاً.",
+    orderId,
+  });
+  res.json({ ok: true, messageAr: "تم إلغاء الطلب وإشعار المندوب والزبون" });
 });
 
 adminRouter.post("/orders/:orderId/cancel-decision", validate(adminSchemas.cancelDecision), async (req, res) => {

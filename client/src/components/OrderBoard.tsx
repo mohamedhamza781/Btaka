@@ -99,6 +99,8 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const [courierId, setCourierId] = useState("");
   const [fee, setFee] = useState("");
   const [rejecting, setRejecting] = useState<BoardOrder | null>(null);
+  const [cancelling, setCancelling] = useState<BoardOrder | null>(null);
+  const [deduction, setDeduction] = useState("0");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -175,17 +177,15 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     );
   }
 
-  /** The customer phoned support after a courier was assigned: staff cancel the order. */
-  function cancelAssigned(order: BoardOrder) {
-    showDialog({
-      kind: "warning",
-      title: "إلغاء الطلب بطلب الزبون",
-      message: `سيتم إلغاء الطلب ${order.trackingNumber} وإشعار المندوب والزبون. هل تريد المتابعة؟`,
-      primaryActionLabel: "نعم، إلغاء الطلب",
-      onPrimaryAction: () =>
-        void send(decisionUrl(order.orderId), { decision: "REJECTED", note: "أُلغي بطلب الزبون عبر الدعم الفني" }, "تم إلغاء الطلب"),
-      closeLabel: "تراجع",
-    });
+  /** The customer phoned support after the courier was on the way: staff cancel and set the deduction. */
+  async function confirmStaffCancel() {
+    if (!cancelling) return;
+    const amount = Number(deduction || 0);
+    if (!Number.isFinite(amount) || amount < 0) return;
+    const order = cancelling;
+    if (await send(`/api/admin/orders/${encodeURIComponent(order.orderId)}/staff-cancel`, { deduction: amount }, "تم إلغاء الطلب وإشعار المندوب والزبون")) {
+      setCancelling(null);
+    }
   }
 
   async function decideCourierReject(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
@@ -263,7 +263,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           </>
         )}
         {canAssign && order.status === "COURIER_ASSIGNED" && order.courierAccept !== "REJECT_PENDING" && (
-          <Button color="error" disabled={busy} onClick={() => cancelAssigned(order)}>
+          <Button color="error" disabled={busy} onClick={() => { setCancelling(order); setDeduction("0"); }}>
             إلغاء الطلب (بطلب الزبون)
           </Button>
         )}
@@ -446,6 +446,23 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           <Button onClick={() => setAssigning(null)}>إلغاء</Button>
           <Button variant="contained" disabled={!courierId || busy} onClick={() => void assign()}>
             تعيين للمندوب
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(cancelling)} onClose={() => setCancelling(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>إلغاء الطلب بطلب الزبون — {cancelling?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            سيُشعَر المندوب على لوحته والزبون. حدّد مبلغ الخصم من رسوم التوصيل (إن كان المندوب قد تحرك)، ويُرجع الباقي للزبون.
+          </Typography>
+          <TextField fullWidth type="number" label="المبلغ المخصوم من رسوم التوصيل (₪)" value={deduction}
+            onChange={(e) => setDeduction(e.target.value)} inputProps={{ min: 0, step: "0.5" }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCancelling(null)}>تراجع</Button>
+          <Button variant="contained" color="error" disabled={busy} onClick={() => void confirmStaffCancel()}>
+            تأكيد الإلغاء
           </Button>
         </DialogActions>
       </Dialog>

@@ -143,6 +143,7 @@ interface DriverDashboardData {
   activeOrders: DriverOrder[];
   availableOrders: DriverOrder[];
   historyOrders: DriverOrder[];
+  redirectedOrders: Array<{ orderId: string; trackingNumber: string; route: string; at: string }>;
   wallet: {
     earningsBalance: number;
     deductedTotal?: number;
@@ -284,6 +285,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           activeOrders: data.activeOrders ?? [],
           availableOrders: data.availableOrders ?? [],
           historyOrders: data.historyOrders ?? [],
+          redirectedOrders: data.redirectedOrders ?? [],
           wallet: data.wallet,
         };
         setDashboard(next);
@@ -320,7 +322,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       if (ev.eventType === "PARCEL_ASSIGNED" || ev.eventType === "BROADCAST_ORDER_OFFER" || ev.eventType === "PAYOUT_SETTLED") {
         triggerOrderAlert();
       }
-      if (ev.eventType === "ORDER_CANCELLED") {
+      if (ev.eventType === "ORDER_REDIRECTED") {
+        setActiveParcel((cur) => (cur && cur.orderId === ev.orderId ? null : cur));
+        showDialog({ kind: "info", title: ev.titleAr, message: ev.bodyAr });
+      } else if (ev.eventType === "ORDER_CANCELLED") {
         setActiveParcel(null);
         showDialog({ kind: "warning", title: ev.titleAr, message: ev.bodyAr });
       } else if (ev.eventType === "COURIER_REJECT_APPROVED" || ev.eventType === "PAYOUT_SETTLED") {
@@ -1052,6 +1057,18 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 />
               ))}
             </Stack>
+
+            {(dashboard?.redirectedOrders ?? []).map((r) => (
+              <Card key={`redirect-${r.orderId}-${r.at}`} variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
+                <CardContent sx={{ p: 2 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Typography fontWeight={800}>{r.trackingNumber || r.orderId}</Typography>
+                    <Chip size="small" color="warning" label="تم توجيه لمندوب ثاني" sx={{ fontWeight: 700 }} />
+                  </Stack>
+                  {r.route && <Typography variant="body2" color="text.secondary">{r.route}</Typography>}
+                </CardContent>
+              </Card>
+            ))}
 
             {filteredHistory.map((ord) => (
               <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2 }}>

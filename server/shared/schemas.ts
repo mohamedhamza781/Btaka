@@ -471,6 +471,10 @@ export const adminSchemas = {
     params: idParams("orderId"),
     body: z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) }),
   },
+  staffCancel: {
+    params: idParams("orderId"),
+    body: z.strictObject({ deduction: amount.optional(), note: text(500).optional() }),
+  },
   refundDecision: {
     params: idParams("refundId"),
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),

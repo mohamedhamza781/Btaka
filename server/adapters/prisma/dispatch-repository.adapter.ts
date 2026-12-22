@@ -347,9 +347,29 @@ export class PrismaDispatchRepository
         ? Math.round((ratings.reduce((sum, r) => sum + (r.courierStars ?? 0), 0) / ratingCount) * 10) / 10
         : null;
     const lastReqMs = courier.lastPayoutRequestAt ? courier.lastPayoutRequestAt.getTime() : null;
+    // Orders staff moved to another courier in the last week, so this courier sees what happened.
+    const redirects = await prisma.auditLog.findMany({
+      where: {
+        actionType: "ORDER_REDIRECTED",
+        beforeState: { path: ["courierId"], equals: courierId },
+        occurredAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
+      },
+      orderBy: { occurredAt: "desc" },
+      take: 20,
+    });
+    const redirectedOrders = redirects.map((e) => {
+      const before = (e.beforeState ?? {}) as { trackingNumber?: string; route?: string };
+      return {
+        orderId: e.targetEntityId,
+        trackingNumber: before.trackingNumber ?? "",
+        route: before.route ?? "",
+        at: e.occurredAt,
+      };
+    });
     const nextPayoutAllowedAt = lastReqMs ? new Date(lastReqMs + 7 * 86_400_000).toISOString() : null;
 
     return {
+      redirectedOrders,
       courier: {
         courierId: courier.id,
         name: courier.name,

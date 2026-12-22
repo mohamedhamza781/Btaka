@@ -1924,9 +1924,12 @@ export function CustomerView({
 
                     {!ordData.cancelRequest &&
                       ordData.opsStatus !== "REJECTED" &&
-                      ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"].includes(ordData.status) && (
+                      (ordData.courierAccept === "ACCEPTED" ||
+                        ["PARCEL_PICKED_UP", "OUT_FOR_DELIVERY"].includes(ordData.status)) &&
+                      ordData.status !== "DELIVERED" &&
+                      ordData.status !== "CANCELLED" && (
                       <Alert severity="info" sx={{ borderRadius: 2, mb: 1 }}>
-                        تم تعيين مندوب لطلبك. للإلغاء اتصل بالدعم الفني:{" "}
+                        المندوب في الطريق إليك. للإلغاء اتصل بالدعم الفني:{" "}
                         {paymentSettings.supportPhone ? (
                           <Box component="a" href={`tel:${paymentSettings.supportPhone}`} dir="ltr" sx={{ fontWeight: 800 }}>
                             {paymentSettings.supportPhone}
@@ -1939,7 +1942,8 @@ export function CustomerView({
 
                     {!ordData.cancelRequest &&
                       ordData.opsStatus !== "REJECTED" &&
-                      ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(ordData.status) && (
+                      ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"].includes(ordData.status) &&
+                      ordData.courierAccept !== "ACCEPTED" && (
                       <Button
                         fullWidth
                         variant="outlined"
