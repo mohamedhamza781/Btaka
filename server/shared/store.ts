@@ -302,6 +302,17 @@ export const zonePairRules: Array<{
   distanceKm: number | null;
 }> = [];
 
+export const sortingHubs: Array<{
+  id: string;
+  name: string;
+  governorate: GazaGovernorate;
+  isActive: boolean;
+}> = [
+  { id: "hub_1", name: "غزة", governorate: "GAZA", isActive: true },
+  { id: "hub_2", name: "خانيونس", governorate: "KHAN_YUNIS", isActive: true },
+  { id: "hub_3", name: "الوسطى", governorate: "MIDDLE_AREA", isActive: true },
+];
+
 export const sharedPorts = {
   operations: {
     async isAcceptingOrders() {

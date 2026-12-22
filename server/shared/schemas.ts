@@ -507,6 +507,14 @@ export const adminSchemas = {
       orderIds: z.array(id).min(1).max(100),
       stage: z.enum(["PICKUP_FOR_SORTING", "IN_SORTING_CENTER", "SORTED_FOR_DELIVERY"]),
       courierId: id.optional(),
+      hubName: text(120).optional(),
     }),
   },
+  createSortingHub: {
+    body: z.strictObject({
+      name: text(120).min(1),
+      governorate: governorate.optional(),
+    }),
+  },
+  deleteSortingHub: { params: idParams("hubId") },
 };

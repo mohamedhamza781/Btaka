@@ -540,6 +540,7 @@ export class PrismaAdminSupportRepository
     orderIds: string[],
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
     courierId?: string,
+    hubName?: string,
   ): Promise<{ updatedIds: string[]; merchantIds: string[]; courierId: string | null }> {
     return prisma.$transaction(async (tx: Tx) => {
       const orders = await tx.order.findMany({
@@ -557,11 +558,13 @@ export class PrismaAdminSupportRepository
         return { updatedIds: [], merchantIds: [], courierId: null };
       }
 
+      const trimmedHub = hubName?.trim() || undefined;
       if (stage === "PICKUP_FOR_SORTING") {
         await tx.order.updateMany({
           where: { id: { in: validIds } },
           data: {
             sortingStage: "PICKUP_FOR_SORTING",
+            ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
             opsStatus: "APPROVED",
             status: "AWAITING_COURIER_ASSIGNMENT",
             ...(courierId ? { courierId } : {}),
@@ -572,6 +575,7 @@ export class PrismaAdminSupportRepository
           where: { id: { in: validIds } },
           data: {
             sortingStage: "IN_SORTING_CENTER",
+            ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
             opsStatus: "APPROVED",
             status: "AWAITING_COURIER_ASSIGNMENT",
             courierId: null,
@@ -583,6 +587,7 @@ export class PrismaAdminSupportRepository
           where: { id: { in: validIds } },
           data: {
             sortingStage: "SORTED_FOR_DELIVERY",
+            ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
             opsStatus: "APPROVED",
             status: "COURIER_ASSIGNED",
             courierId,
@@ -591,10 +596,11 @@ export class PrismaAdminSupportRepository
         });
       }
 
+      const hubSuffix = trimmedHub ? ` (${trimmedHub})` : "";
       const noteMap = {
-        PICKUP_FOR_SORTING: "تم توجيه الطلبات للاستلام من المتجر إلى مركز الفرز",
-        IN_SORTING_CENTER: "وصلت الطلبات إلى مركز الفرز وجاري فرزها حسب المنطقة",
-        SORTED_FOR_DELIVERY: "تم فرز الطلب حسب المنطقة وإسناده لمندوب التوصيل",
+        PICKUP_FOR_SORTING: `تم توجيه الطلبات للاستلام من المتجر إلى نقطة الفرز${hubSuffix}`,
+        IN_SORTING_CENTER: `وصلت الطلبات إلى نقطة الفرز${hubSuffix} وجاري فرزها حسب المنطقة`,
+        SORTED_FOR_DELIVERY: `تم فرز الطلب${hubSuffix} حسب المنطقة وإسناده لمندوب التوصيل`,
       } as const;
 
       await tx.orderTimelineEvent.createMany({
@@ -610,6 +616,40 @@ export class PrismaAdminSupportRepository
       );
       return { updatedIds: validIds, merchantIds, courierId: courierId ?? null };
     });
+  }
+
+  async listSortingHubs() {
+    let hubs = await prisma.sortingHub.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (hubs.length === 0) {
+      await prisma.sortingHub.createMany({
+        data: [
+          { name: "غزة", governorate: "GAZA" },
+          { name: "خانيونس", governorate: "KHAN_YUNIS" },
+          { name: "الوسطى", governorate: "MIDDLE_AREA" },
+        ],
+        skipDuplicates: true,
+      });
+      hubs = await prisma.sortingHub.findMany({
+        where: { isActive: true },
+        orderBy: { createdAt: "asc" },
+      });
+    }
+    return hubs;
+  }
+
+  async createSortingHub(name: string, governorate: "GAZA" | "NORTH_GAZA" | "MIDDLE_AREA" | "KHAN_YUNIS" | "RAFAH") {
+    return prisma.sortingHub.upsert({
+      where: { name },
+      update: { governorate, isActive: true },
+      create: { name, governorate, isActive: true },
+    });
+  }
+
+  async deleteSortingHub(hubId: string) {
+    await prisma.sortingHub.deleteMany({ where: { id: hubId } });
   }
 
   async decideCourierReject(
@@ -1303,6 +1343,7 @@ export class PrismaAdminSupportRepository
         serviceType: row.serviceType,
         status: row.status,
         sortingStage: row.sortingStage ?? null,
+        sortingHub: row.sortingHub ?? null,
         opsStatus: row.opsStatus,
         opsNote: row.opsNote,
         courierAccept: row.courierAccept,
@@ -1357,6 +1398,7 @@ export class PrismaAdminSupportRepository
       staffUsers,
       serviceZones,
       zonePricingRules,
+      sortingHubs,
     ] = await Promise.all([
         this.getOperationsConfig(),
         // Totals are counted by the database, not row by row (AC 23.1).
@@ -1372,6 +1414,7 @@ export class PrismaAdminSupportRepository
         this.listStaffUsers(),
         this.listServiceZones(),
         this.listZonePricingRules(),
+        this.listSortingHubs(),
       ]);
 
     const defaultDriverRatio = (config.driverCommissionPct ?? 75) / 100;
@@ -1455,6 +1498,7 @@ export class PrismaAdminSupportRepository
       staffUsers,
       serviceZones,
       zonePricingRules,
+      sortingHubs,
     };
   }
 }

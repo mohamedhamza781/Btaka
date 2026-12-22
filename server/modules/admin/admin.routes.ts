@@ -35,6 +35,7 @@ import {
   operationsState,
   ratings,
   serviceZones,
+  sortingHubs,
   zonePairRules,
 } from "../../shared/store.ts";
 import { PrismaLedger } from "../../adapters/prisma/ledger.adapter.ts";
@@ -185,7 +186,7 @@ async function currentConfig(): Promise<typeof operationsState> {
 const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/couriers\/[^/]+\/shift$/, "dispatch:assign"],
   [/^\/(staff|couriers|merchants)(\/|$)/, "rbac:manage"],
-  [/^\/(dispatch|orders|intake|courier-requests|discounts|sorting)(\/|$)/, "dispatch:assign"],
+  [/^\/(dispatch|orders|intake|courier-requests|discounts|sorting|sorting-hubs)(\/|$)/, "dispatch:assign"],
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
   [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
@@ -400,6 +401,7 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
     auditEntries,
     ads: inMemoryAds,
     serviceZones,
+    sortingHubs,
     zonePricingRules: zonePairRules,
   });
 });
@@ -1485,10 +1487,11 @@ adminRouter.post(
 );
 
 adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, res) => {
-  const { orderIds, stage, courierId } = req.body as {
+  const { orderIds, stage, courierId, hubName } = req.body as {
     orderIds: string[];
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY";
     courierId?: string;
+    hubName?: string;
   };
   if (stage === "SORTED_FOR_DELIVERY" && !courierId) {
     res.status(400).json({ ok: false, messageAr: "يرجى اختيار مندوب التوصيل لإسناد طلبات الفرز" });
@@ -1498,17 +1501,18 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
   let updatedIds: string[] = [];
   let merchantIds: string[] = [];
   if (prismaAdminRepo) {
-    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId);
+    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId, hubName);
     updatedIds = out.updatedIds;
     merchantIds = out.merchantIds;
   } else {
     const courier = courierId ? couriers.find((c) => c.courierId === courierId) : undefined;
     for (const id of orderIds) {
       const ord = b2bOrders.find((o) => o.orderId === id) as
-        | ((typeof b2bOrders)[number] & { sortingStage?: string | null })
+        | ((typeof b2bOrders)[number] & { sortingStage?: string | null; sortingHub?: string | null })
         | undefined;
       if (!ord || ord.serviceType !== "STANDARD") continue;
       ord.sortingStage = stage;
+      if (hubName?.trim()) ord.sortingHub = hubName.trim();
       if (stage === "SORTED_FOR_DELIVERY" && courier) {
         ord.status = "COURIER_ASSIGNED";
         ord.assignedCourier = { name: courier.name, phone: courier.phone };
@@ -1537,7 +1541,7 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
     actionType: "B2B_SORTING_STAGE",
     targetEntityId: updatedIds[0],
     beforeState: { count: updatedIds.length },
-    afterState: { stage, courierId: courierId ?? null, orderIds: updatedIds },
+    afterState: { stage, hubName: hubName ?? null, courierId: courierId ?? null, orderIds: updatedIds },
     occurredAt: new Date(),
   });
 
@@ -1548,11 +1552,11 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
       eventType: "PARCEL_ASSIGNED",
       titleAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `استلام ${updatedIds.length} طلب من المتجر للفرز`
-          : `إسناد ${updatedIds.length} طلب للتوصيل من الفرز`,
+          ? `استلام ${updatedIds.length} طلب من المتجر للفرز${hubName ? ` (${hubName})` : ""}`
+          : `إسناد ${updatedIds.length} طلب للتوصيل من الفرز${hubName ? ` (${hubName})` : ""}`,
       bodyAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى مركز الفرز.`
+          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.`
           : `تم فرز ${updatedIds.length} طلب وإسنادها إليك للتوصيل للزبائن.`,
       orderId: updatedIds[0],
     });
@@ -1566,9 +1570,9 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
       titleAr: "تحديث مرحلة الفرز لطلباتك",
       bodyAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `تم توجيه ${updatedIds.length} طلب للاستلام من متجرك إلى مركز الفرز.`
+          ? `تم توجيه ${updatedIds.length} طلب للاستلام من متجرك إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.`
           : stage === "IN_SORTING_CENTER"
-            ? `وصلت ${updatedIds.length} طلب إلى مركز الفرز وجاري فرزها حسب المنطقة.`
+            ? `وصلت ${updatedIds.length} طلب إلى نقطة الفرز${hubName ? ` (${hubName})` : ""} وجاري فرزها حسب المنطقة.`
             : `تم فرز ${updatedIds.length} طلب وإسنادها لمندوب التوصيل.`,
     });
   }
@@ -1577,13 +1581,53 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
     ok: true,
     updatedIds,
     stage,
+    hubName: hubName ?? null,
     messageAr:
       stage === "PICKUP_FOR_SORTING"
-        ? `تم تحويل ${updatedIds.length} طلب لمرحلة الاستلام إلى الفرز`
+        ? `تم تحويل ${updatedIds.length} طلب لمرحلة الاستلام إلى الفرز${hubName ? ` (${hubName})` : ""}`
         : stage === "IN_SORTING_CENTER"
-          ? `تم استلام ${updatedIds.length} طلب في مركز الفرز`
+          ? `تم استلام ${updatedIds.length} طلب في نقطة الفرز${hubName ? ` (${hubName})` : ""}`
           : `تم فرز وإسناد ${updatedIds.length} طلب لمندوب التوصيل`,
   });
+});
+
+adminRouter.post("/sorting-hubs", validate(adminSchemas.createSortingHub), async (req, res) => {
+  const name = String(req.body?.name ?? "").trim();
+  const governorate = (req.body?.governorate ?? "GAZA") as
+    | "GAZA"
+    | "NORTH_GAZA"
+    | "MIDDLE_AREA"
+    | "KHAN_YUNIS"
+    | "RAFAH";
+  if (!name) {
+    res.status(400).json({ ok: false, messageAr: "يرجى كتابة اسم نقطة الفرز" });
+    return;
+  }
+  if (prismaAdminRepo) {
+    const hub = await prismaAdminRepo.createSortingHub(name, governorate);
+    res.status(201).json({ ok: true, hub });
+    return;
+  }
+  const existing = sortingHubs.find((h) => h.name === name);
+  if (existing) {
+    existing.governorate = governorate;
+    existing.isActive = true;
+    res.status(201).json({ ok: true, hub: existing });
+    return;
+  }
+  const hub = { id: nextId("hub"), name, governorate, isActive: true };
+  sortingHubs.push(hub);
+  res.status(201).json({ ok: true, hub });
+});
+
+adminRouter.delete("/sorting-hubs/:hubId", validate(adminSchemas.deleteSortingHub), async (req, res) => {
+  if (prismaAdminRepo) {
+    await prismaAdminRepo.deleteSortingHub(req.params.hubId);
+  } else {
+    const idx = sortingHubs.findIndex((h) => h.id === req.params.hubId);
+    if (idx >= 0) sortingHubs.splice(idx, 1);
+  }
+  res.json({ ok: true });
 });
 
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {

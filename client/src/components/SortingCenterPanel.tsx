@@ -7,33 +7,72 @@ import {
   Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import type { BoardCourier, BoardOrder } from "./OrderBoard.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
 
+export interface SortingHubItem {
+  id: string;
+  name: string;
+  governorate: string;
+  isActive: boolean;
+}
+
 interface SortingCenterPanelProps {
   orders: BoardOrder[];
   couriers: BoardCourier[];
+  sortingHubs?: SortingHubItem[];
   canAssign: boolean;
   onChanged: () => Promise<void> | void;
+}
+
+const GOV_OPTIONS = [
+  { value: "GAZA", label: "غزة" },
+  { value: "NORTH_GAZA", label: "شمال غزة" },
+  { value: "MIDDLE_AREA", label: "الوسطى" },
+  { value: "KHAN_YUNIS", label: "خانيونس" },
+  { value: "RAFAH", label: "رفح" },
+] as const;
+
+const DEFAULT_HUBS: SortingHubItem[] = [
+  { id: "hub_1", name: "غزة", governorate: "GAZA", isActive: true },
+  { id: "hub_2", name: "خانيونس", governorate: "KHAN_YUNIS", isActive: true },
+  { id: "hub_3", name: "الوسطى", governorate: "MIDDLE_AREA", isActive: true },
+];
+
+/** Matches a courier's zone against a hub or area name (e.g. "خانيونس — البلد" matches "خانيونس"). */
+function courierMatchesArea(courierZone: string, areaOrHub: string): boolean {
+  const cz = courierZone.trim();
+  const target = areaOrHub.trim();
+  if (!cz || !target) return true;
+  return cz.includes(target) || target.includes(cz);
 }
 
 export function SortingCenterPanel({
   orders,
   couriers,
+  sortingHubs,
   canAssign,
   onChanged,
 }: SortingCenterPanelProps) {
   const { showToast } = useNotify();
+  const hubs = sortingHubs && sortingHubs.length > 0 ? sortingHubs : DEFAULT_HUBS;
+
+  const [newHubName, setNewHubName] = useState("");
+  const [newHubGov, setNewHubGov] = useState("GAZA");
+  const [selectedHub, setSelectedHub] = useState<string>(hubs[0]?.name ?? "غزة");
   const [selectedForPickup, setSelectedForPickup] = useState<string[]>([]);
   const [pickupCourierId, setPickupCourierId] = useState("");
-  const [deliveryCourierByArea, setDeliveryCourierByArea] = useState<Record<string, string>>({});
-  const [selectedByArea, setSelectedByArea] = useState<Record<string, string[]>>({});
+  const [deliveryCourierByGroup, setDeliveryCourierByGroup] = useState<Record<string, string>>({});
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
+  const [strictZoneMatch, setStrictZoneMatch] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
@@ -54,22 +93,69 @@ export function SortingCenterPanel({
     (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER",
   );
 
-  if (readyToSort.length === 0 && inSorting.length === 0) {
-    return null;
+  // Group in-sorting orders by (sortingHub / pickupArea -> deliveryArea)
+  const routeGroups = new Map<string, { hub: string; toArea: string; orders: BoardOrder[] }>();
+  for (const ord of inSorting) {
+    const hub = ord.sortingHub?.trim() || ord.senderAddress?.area?.trim() || "غير محدد";
+    const toArea = ord.recipient?.address?.area?.trim() || "غير محدد";
+    const key = `${hub}__${toArea}`;
+    const existing = routeGroups.get(key);
+    if (existing) {
+      existing.orders.push(ord);
+    } else {
+      routeGroups.set(key, { hub, toArea, orders: [ord] });
+    }
   }
 
-  const areaGroups = new Map<string, BoardOrder[]>();
-  for (const ord of inSorting) {
-    const area = ord.recipient?.address?.area?.trim() || "غير محدد";
-    const list = areaGroups.get(area) ?? [];
-    list.push(ord);
-    areaGroups.set(area, list);
+  async function handleAddHub() {
+    const name = newHubName.trim();
+    if (!name) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/sorting-hubs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, governorate: newHubGov }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        showToast(data.messageAr ?? "تعذر إضافة نقطة الفرز", "error");
+        return;
+      }
+      setNewHubName("");
+      setSelectedHub(data.hub?.name ?? name);
+      showToast(`تمت إضافة نقطة الفرز: ${name}`, "success");
+      await onChanged();
+    } catch {
+      showToast("تعذر الاتصال بالخادم", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteHub(hubId: string, name: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/sorting-hubs/${encodeURIComponent(hubId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showToast(`تم حذف نقطة الفرز: ${name}`, "info");
+        await onChanged();
+      }
+    } catch {
+      showToast("تعذر الاتصال بالخادم", "error");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submitSorting(
     orderIds: string[],
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
     courierId?: string,
+    hubName?: string,
   ) {
     if (orderIds.length === 0) return;
     setBusy(true);
@@ -81,6 +167,7 @@ export function SortingCenterPanel({
           orderIds,
           stage,
           ...(courierId ? { courierId } : {}),
+          ...(hubName ? { hubName } : {}),
         }),
       });
       const data = await res.json();
@@ -90,7 +177,7 @@ export function SortingCenterPanel({
       }
       showToast(data.messageAr ?? "تم تحديث مرحلة الفرز", "success");
       setSelectedForPickup([]);
-      setSelectedByArea({});
+      setSelectedByGroup({});
       await onChanged();
     } catch {
       showToast("تعذر الاتصال بالخادم", "error");
@@ -102,26 +189,143 @@ export function SortingCenterPanel({
   return (
     <Card sx={{ borderRadius: 2 }}>
       <CardContent sx={{ p: 3 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          sx={{ mb: 2 }}
+          flexWrap="wrap"
+          useFlexGap
+        >
           <Box>
             <Typography variant="h6" fontWeight={800}>
-              مركز الفرز وتوزيع طلبات المتاجر حسب المنطقة
+              نقاط الفرز وتوجيه المناديب حسب المنطقة
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              الطلبات العادية من المتاجر تمر بمرحلة الفرز ثم تُوزع حسب منطقة التسليم على سائق أو أكثر (التوصيل السريع يتجاوز الفرز).
+              الطلبات العادية من المتاجر تُنقل إلى نقطة الفرز ثم تُوزع حسب المنطقة على مناديب نفس المنطقة فقط (التوصيل السريع يتجاوز الفرز).
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
-            <Chip size="small" color="info" label={`بانتظار النقل للفرز: ${readyToSort.length}`} />
+            <Chip size="small" color="info" label={`بانتظار الفرز: ${readyToSort.length}`} />
             <Chip size="small" color="warning" label={`في الفرز: ${inSorting.length}`} />
           </Stack>
         </Stack>
 
+        {/* Sorting Hubs Management */}
+        <Box sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0", mb: 2 }}>
+          <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
+            نقاط الفرز المعتمدة
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: canAssign ? 1.5 : 0 }}>
+            {hubs.map((hub) => (
+              <Chip
+                key={hub.id}
+                label={hub.name}
+                color={selectedHub === hub.name ? "primary" : "default"}
+                variant={selectedHub === hub.name ? "filled" : "outlined"}
+                onClick={() => setSelectedHub(hub.name)}
+                onDelete={
+                  canAssign && hubs.length > 1
+                    ? () => void handleDeleteHub(hub.id, hub.name)
+                    : undefined
+                }
+              />
+            ))}
+          </Stack>
+
+          {canAssign && (
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="center">
+              <TextField
+                size="small"
+                label="إضافة نقطة فرز جديدة"
+                placeholder="مثال: شمال غزة، رفح..."
+                value={newHubName}
+                onChange={(e) => setNewHubName(e.target.value)}
+                sx={{ minWidth: 200 }}
+              />
+              <FormControl size="small" sx={{ minWidth: 140 }}>
+                <InputLabel>المحافظة</InputLabel>
+                <Select
+                  label="المحافظة"
+                  value={newHubGov}
+                  onChange={(e) => setNewHubGov(e.target.value)}
+                >
+                  {GOV_OPTIONS.map((g) => (
+                    <MenuItem key={g.value} value={g.value}>
+                      {g.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Button
+                variant="outlined"
+                disabled={busy || !newHubName.trim()}
+                onClick={() => void handleAddHub()}
+              >
+                إضافة نقطة فرز
+              </Button>
+            </Stack>
+          )}
+        </Box>
+
+        {/* Couriers by Zone Overview */}
+        <Box sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0", mb: 2 }}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            sx={{ mb: 1 }}
+            flexWrap="wrap"
+            useFlexGap
+          >
+            <Typography variant="subtitle2" fontWeight={800}>
+              مناطق المناديب المتاحين ({activeCouriers.length})
+            </Typography>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={strictZoneMatch}
+                  onChange={(e) => setStrictZoneMatch(e.target.checked)}
+                />
+              }
+              label={
+                <Typography variant="caption" fontWeight={700}>
+                  توجيه مناديب نفس المنطقة فقط
+                </Typography>
+              }
+            />
+          </Stack>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {activeCouriers.map((c) => (
+              <Chip
+                key={c.courierId}
+                size="small"
+                variant="outlined"
+                color={c.isAvailable !== false ? "success" : "warning"}
+                label={`${c.name} — ${c.zone}`}
+              />
+            ))}
+            {activeCouriers.length === 0 && (
+              <Typography variant="caption" color="text.secondary">
+                لا يوجد مناديب مفعّلون حالياً.
+              </Typography>
+            )}
+          </Stack>
+        </Box>
+
         {readyToSort.length > 0 && (
           <Box sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0", mb: 2.5 }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              sx={{ mb: 1.5 }}
+              flexWrap="wrap"
+              useFlexGap
+            >
               <Typography variant="subtitle2" fontWeight={800}>
-                1. استلام طلبات المتاجر إلى مركز الفرز ({readyToSort.length})
+                1. استلام طلبات المتاجر إلى نقطة الفرز ({readyToSort.length})
               </Typography>
               <Button
                 size="small"
@@ -170,7 +374,22 @@ export function SortingCenterPanel({
             </Stack>
 
             {canAssign && (
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems="center">
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                <FormControl size="small" sx={{ minWidth: 180 }}>
+                  <InputLabel>نقطة الفرز المستلمة</InputLabel>
+                  <Select
+                    label="نقطة الفرز المستلمة"
+                    value={selectedHub}
+                    onChange={(e) => setSelectedHub(e.target.value)}
+                  >
+                    {hubs.map((h) => (
+                      <MenuItem key={h.id} value={h.name}>
+                        {h.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+
                 <FormControl size="small" sx={{ minWidth: 220 }}>
                   <InputLabel>مندوب الاستلام للفرز (اختياري)</InputLabel>
                   <Select
@@ -179,21 +398,29 @@ export function SortingCenterPanel({
                     onChange={(e) => setPickupCourierId(e.target.value)}
                   >
                     <MenuItem value="">بدون تحديد مندوب الآن</MenuItem>
-                    {activeCouriers.map((c) => (
-                      <MenuItem key={c.courierId} value={c.courierId}>
-                        {c.name} ({c.zone})
-                      </MenuItem>
-                    ))}
+                    {activeCouriers
+                      .filter((c) => !strictZoneMatch || courierMatchesArea(c.zone, selectedHub))
+                      .map((c) => (
+                        <MenuItem key={c.courierId} value={c.courierId}>
+                          {c.name} — {c.zone}
+                        </MenuItem>
+                      ))}
                   </Select>
                 </FormControl>
+
                 <Button
                   variant="contained"
                   disabled={busy || selectedForPickup.length === 0}
                   onClick={() =>
-                    void submitSorting(selectedForPickup, "PICKUP_FOR_SORTING", pickupCourierId || undefined)
+                    void submitSorting(
+                      selectedForPickup,
+                      "PICKUP_FOR_SORTING",
+                      pickupCourierId || undefined,
+                      selectedHub,
+                    )
                   }
                 >
-                  تحويل لمرحلة الفرز ({selectedForPickup.length})
+                  تحويل لنقطة فرز {selectedHub} ({selectedForPickup.length})
                 </Button>
               </Stack>
             )}
@@ -203,18 +430,22 @@ export function SortingCenterPanel({
         {inSorting.length > 0 && (
           <Stack spacing={2}>
             <Typography variant="subtitle2" fontWeight={800}>
-              2. الفرز حسب المنطقة وتعيين مناديب التوصيل النهائي
+              2. الفرز حسب النقطة والمنطقة وتعيين مناديب التوصيل
             </Typography>
-            {Array.from(areaGroups.entries()).map(([area, groupOrders]) => {
-              const awaitingArrivalIds = groupOrders
+            {Array.from(routeGroups.entries()).map(([groupKey, group]) => {
+              const awaitingArrivalIds = group.orders
                 .filter((o) => o.sortingStage === "PICKUP_FOR_SORTING")
                 .map((o) => o.orderId);
-              const selectedIds = selectedByArea[area] ?? groupOrders.map((o) => o.orderId);
-              const chosenCourier = deliveryCourierByArea[area] ?? "";
+              const selectedIds = selectedByGroup[groupKey] ?? group.orders.map((o) => o.orderId);
+              const chosenCourier = deliveryCourierByGroup[groupKey] ?? "";
+
+              const matchedCouriers = activeCouriers.filter(
+                (c) => !strictZoneMatch || courierMatchesArea(c.zone, group.hub),
+              );
 
               return (
                 <Box
-                  key={area}
+                  key={groupKey}
                   sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}
                 >
                   <Stack
@@ -227,24 +458,26 @@ export function SortingCenterPanel({
                   >
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Typography variant="subtitle2" fontWeight={800} color="primary">
-                        منطقة التسليم: {area}
+                        نقطة الفرز: {group.hub} ← منطقة التسليم: {group.toArea}
                       </Typography>
-                      <Chip size="small" label={`${groupOrders.length} طلب`} color="primary" variant="outlined" />
+                      <Chip size="small" label={`${group.orders.length} طلب`} color="primary" variant="outlined" />
                     </Stack>
                     {canAssign && awaitingArrivalIds.length > 0 && (
                       <Button
                         size="small"
                         variant="outlined"
                         disabled={busy}
-                        onClick={() => void submitSorting(awaitingArrivalIds, "IN_SORTING_CENTER")}
+                        onClick={() =>
+                          void submitSorting(awaitingArrivalIds, "IN_SORTING_CENTER", undefined, group.hub)
+                        }
                       >
-                        تأكيد وصولها لمركز الفرز ({awaitingArrivalIds.length})
+                        تأكيد وصولها لنقطة الفرز ({awaitingArrivalIds.length})
                       </Button>
                     )}
                   </Stack>
 
                   <Stack spacing={0.75} sx={{ mb: 1.5 }}>
-                    {groupOrders.map((ord) => {
+                    {group.orders.map((ord) => {
                       const isChecked = selectedIds.includes(ord.orderId);
                       return (
                         <Stack
@@ -259,11 +492,11 @@ export function SortingCenterPanel({
                               size="small"
                               checked={isChecked}
                               onChange={() =>
-                                setSelectedByArea((prev) => {
-                                  const curr = prev[area] ?? groupOrders.map((o) => o.orderId);
+                                setSelectedByGroup((prev) => {
+                                  const curr = prev[groupKey] ?? group.orders.map((o) => o.orderId);
                                   return {
                                     ...prev,
-                                    [area]: curr.includes(ord.orderId)
+                                    [groupKey]: curr.includes(ord.orderId)
                                       ? curr.filter((id) => id !== ord.orderId)
                                       : [...curr, ord.orderId],
                                   };
@@ -280,7 +513,7 @@ export function SortingCenterPanel({
                           <Chip
                             size="small"
                             color={ord.sortingStage === "IN_SORTING_CENTER" ? "warning" : "info"}
-                            label={ord.sortingStage === "IN_SORTING_CENTER" ? "في مركز الفرز" : "جاري الاستلام للفرز"}
+                            label={ord.sortingStage === "IN_SORTING_CENTER" ? "في نقطة الفرز" : "جاري الاستلام للفرز"}
                           />
                         </Stack>
                       );
@@ -289,20 +522,25 @@ export function SortingCenterPanel({
 
                   {canAssign && (
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems="center">
-                      <FormControl size="small" sx={{ minWidth: 220 }}>
-                        <InputLabel>مندوب التوصيل لمنطقة {area}</InputLabel>
+                      <FormControl size="small" sx={{ minWidth: 240 }}>
+                        <InputLabel>مندوب التوصيل (منطقة {group.hub})</InputLabel>
                         <Select
-                          label={`مندوب التوصيل لمنطقة ${area}`}
+                          label={`مندوب التوصيل (منطقة ${group.hub})`}
                           value={chosenCourier}
                           onChange={(e) =>
-                            setDeliveryCourierByArea((prev) => ({ ...prev, [area]: e.target.value }))
+                            setDeliveryCourierByGroup((prev) => ({ ...prev, [groupKey]: e.target.value }))
                           }
                         >
-                          {activeCouriers.map((c) => (
+                          {matchedCouriers.map((c) => (
                             <MenuItem key={c.courierId} value={c.courierId}>
-                              {c.name} ({c.zone})
+                              {c.name} — {c.zone}
                             </MenuItem>
                           ))}
+                          {matchedCouriers.length === 0 && (
+                            <MenuItem disabled value="">
+                              لا يوجد مندوب في منطقة {group.hub}
+                            </MenuItem>
+                          )}
                         </Select>
                       </FormControl>
                       <Button
@@ -310,7 +548,7 @@ export function SortingCenterPanel({
                         color="primary"
                         disabled={busy || !chosenCourier || selectedIds.length === 0}
                         onClick={() =>
-                          void submitSorting(selectedIds, "SORTED_FOR_DELIVERY", chosenCourier)
+                          void submitSorting(selectedIds, "SORTED_FOR_DELIVERY", chosenCourier, group.hub)
                         }
                       >
                         إسناد للتوصيل من الفرز ({selectedIds.length})

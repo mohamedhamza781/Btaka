@@ -69,7 +69,7 @@ import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
-import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
+import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 
@@ -263,6 +263,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [serviceZones, setServiceZones] = useState<
     Array<{ id: string; name: string; governorate: string; isActive: boolean }>
   >([]);
+  const [sortingHubs, setSortingHubs] = useState<SortingHubItem[]>([]);
   const [zonePricingRules, setZonePricingRules] = useState<
     Array<{ id: string; fromZone: string; toZone: string; fixedFee: number; expressFee?: number | null }>
   >([]);
@@ -332,6 +333,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         setComplaints(data.complaints ?? []);
         setAds(data.ads ?? []);
         setServiceZones(data.serviceZones ?? []);
+        setSortingHubs(data.sortingHubs ?? []);
         setZonePricingRules(data.zonePricingRules ?? []);
         if (typeof data.acceptingOrders === "boolean") setAcceptingOrders(data.acceptingOrders);
         if (typeof data.currentlyAcceptingOrders === "boolean") {
@@ -664,6 +666,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
               <SortingCenterPanel
                 orders={orders}
                 couriers={couriers}
+                sortingHubs={sortingHubs}
                 canAssign={canAssign}
                 onChanged={() => loadData(true)}
               />

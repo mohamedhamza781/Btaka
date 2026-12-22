@@ -68,7 +68,7 @@ import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
-import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
+import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -98,6 +98,7 @@ interface AdminOverview {
     isActive: boolean;
     deliveryFee?: number | null;
   }>;
+  sortingHubs?: SortingHubItem[];
   zonePricingRules?: Array<{
     id: string;
     fromZone: string;
@@ -668,6 +669,7 @@ export function AdminView() {
           <SortingCenterPanel
             orders={older.orders}
             couriers={overview.couriers}
+            sortingHubs={overview.sortingHubs}
             canAssign
             onChanged={() => loadOverview(true)}
           />

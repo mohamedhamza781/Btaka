@@ -72,15 +72,26 @@ describe("B2B Sorting Center & Express Bypass", () => {
     const orderIds = (batchBody.orders as Array<{ orderId: string }>).map((o) => o.orderId);
     assert.equal(orderIds.length, 2);
 
-    // 1. Move to PICKUP_FOR_SORTING with pickup courier drv_1
+    // 0. Default hubs exist in overview and staff can add a new sorting hub
+    const ov = await (await req("GET", "/api/admin/overview")).json();
+    assert.equal(ov.sortingHubs.some((h: { name: string }) => h.name === "غزة"), true);
+    assert.equal(ov.sortingHubs.some((h: { name: string }) => h.name === "خانيونس"), true);
+    assert.equal(ov.sortingHubs.some((h: { name: string }) => h.name === "الوسطى"), true);
+
+    const newHub = await req("POST", "/api/admin/sorting-hubs", { name: "شمال غزة", governorate: "NORTH_GAZA" });
+    assert.equal(newHub.status, 201);
+
+    // 1. Move to PICKUP_FOR_SORTING with hubName & pickup courier drv_1
     const s1 = await req("POST", "/api/admin/sorting", {
       orderIds,
       stage: "PICKUP_FOR_SORTING",
       courierId: "drv_1",
+      hubName: "خانيونس",
     });
     assert.equal(s1.status, 200);
     const s1Body = await s1.json();
     assert.equal(s1Body.stage, "PICKUP_FOR_SORTING");
+    assert.equal(s1Body.hubName, "خانيونس");
     assert.equal(s1Body.updatedIds.length, 2);
 
     // 2. Confirm arrival at sorting center

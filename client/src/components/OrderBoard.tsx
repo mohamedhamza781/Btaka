@@ -14,6 +14,7 @@ export interface BoardOrder {
   orderType?: string;
   serviceType?: string;
   sortingStage?: string | null;
+  sortingHub?: string | null;
   merchantName?: string | null;
   senderName?: string;
   senderAddress?: { area?: string } | null;
