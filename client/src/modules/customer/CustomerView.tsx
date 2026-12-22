@@ -230,7 +230,9 @@ export function CustomerView({
   const [receiptFileName, setReceiptFileName] = useState<string>("");
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string>("");
 
-  const [quoteFee, setQuoteFee] = useState<number>(20);
+  const [quoteFee, setQuoteFee] = useState<number | null>(null);
+  const [quoteDistanceKm, setQuoteDistanceKm] = useState<number | null>(null);
+  const [quoteFixedZonePricing, setQuoteFixedZonePricing] = useState<boolean>(false);
   // A discount code the server accepted; the price already includes it (Story 37).
   const [discount, setDiscount] = useState<{ code: string; amount: number; originalFee: number } | null>(null);
   const [discountInput, setDiscountInput] = useState("");
@@ -316,6 +318,9 @@ export function CustomerView({
     requestIdRef.current = null;
     setPickupArea(null);
     setDeliveryArea(null);
+    setQuoteFee(null);
+    setQuoteDistanceKm(null);
+    setQuoteFixedZonePricing(false);
     setPickupDetails("");
     setDeliveryDetails("");
     setParcelBrief("");
@@ -493,16 +498,22 @@ export function CustomerView({
 
   /** Asks for the price; with a code, the server also decides whether the code applies. */
   async function fetchQuote(code: string | null = discount?.code ?? null, keepError = false) {
-    const from = pickupArea ?? GAZA_AREAS[7];
-    const to = deliveryArea ?? GAZA_AREAS[8];
+    if (!pickupArea || !deliveryArea) {
+      setQuoteFee(null);
+      setQuoteDistanceKm(null);
+      setQuoteFixedZonePricing(false);
+      return;
+    }
+    const from = pickupArea;
+    const to = deliveryArea;
     try {
     const res = await fetch("/api/b2c/quote", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sender: {
-          name: senderName,
-          phone: senderPhone,
+          name: senderName || "عميل بتكه",
+          phone: senderPhone || "0599000000",
           address: {
             governorate: from.governorate,
             city: "غزة",
@@ -512,8 +523,8 @@ export function CustomerView({
           },
         },
         recipient: {
-          name: recipientName,
-          phone: recipientPhone,
+          name: recipientName || "مستلم",
+          phone: recipientPhone || "0599000000",
           address: {
             governorate: to.governorate,
             city: "غزة",
@@ -531,6 +542,10 @@ export function CustomerView({
     const data = await res.json();
     if (data.ok) {
       setQuoteFee(data.quote.feeAmount);
+      setQuoteDistanceKm(
+        typeof data.quote.distanceKm === "number" && data.quote.distanceKm > 0 ? data.quote.distanceKm : null,
+      );
+      setQuoteFixedZonePricing(Boolean(data.quote.fixedZonePricing));
       if (!keepError) setDiscountError("");
       setDiscount(
         data.quote.discountCode
@@ -547,9 +562,27 @@ export function CustomerView({
     }
   }
 
+  useEffect(() => {
+    if (!pickupArea || !deliveryArea) {
+      setQuoteFee(null);
+      setQuoteDistanceKm(null);
+      setQuoteFixedZonePricing(false);
+      return;
+    }
+    void fetchQuote();
+  }, [pickupArea?.label, deliveryArea?.label]);
+
   async function handleConfirmAndPay() {
-    const from = pickupArea ?? GAZA_AREAS[7];
-    const to = deliveryArea ?? GAZA_AREAS[8];
+    if (!pickupArea || !deliveryArea) {
+      showDialog({
+        kind: "error",
+        title: "بيانات غير مكتملة",
+        message: "يرجى اختيار منطقتي الاستلام والتسليم أولاً.",
+      });
+      return;
+    }
+    const from = pickupArea;
+    const to = deliveryArea;
     const body = {
         customerId: customer?.customerId ?? null,
         isGuest: !customer,
@@ -1366,9 +1399,24 @@ export function CustomerView({
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
                       <Typography fontWeight={700}>رسوم التوصيل:</Typography>
                       <Typography fontWeight={800} color="primary">
-                        {quoteFee} ₪
+                        {quoteFee !== null ? `${quoteFee} ₪` : "—"}
                       </Typography>
                     </Stack>
+                    {quoteDistanceKm !== null && (
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 0.75 }}>
+                        <Typography variant="body2" color="text.secondary" fontWeight={600}>
+                          المسافة التقريبية:
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" fontWeight={700}>
+                          {quoteDistanceKm} كم تقريباً
+                        </Typography>
+                      </Stack>
+                    )}
+                    {quoteFee !== null && !quoteFixedZonePricing && (
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.75, display: "block" }}>
+                        لم تُسجّل تسعيرة مخصصة لهذا المسار بعد — تم تطبيق التعرفة الأساسية.
+                      </Typography>
+                    )}
                     {discount && (
                       <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.75 }}>
                         <Typography variant="body2" color="success.main" fontWeight={700}>
@@ -1499,7 +1547,7 @@ export function CustomerView({
                       </Typography>
                       <Box component="img" src={paymentSettings.paymentQr} alt="رمز QR للدفع" sx={{ width: 180, maxWidth: "100%", objectFit: "contain" }} />
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                        المبلغ المطلوب: {quoteFee} ₪
+                        المبلغ المطلوب: {quoteFee !== null ? `${quoteFee} ₪` : "—"}
                       </Typography>
                     </Box>
                   )}
@@ -1570,11 +1618,13 @@ export function CustomerView({
                     size="large"
                     variant="contained"
                     color="primary"
-                    disabled={!intakeStatus.accepting}
+                    disabled={!intakeStatus.accepting || quoteFee === null || !pickupArea || !deliveryArea}
                     onClick={() => void handleConfirmAndPay()}
                     sx={{ py: 1.4, borderRadius: 999, fontWeight: 800 }}
                   >
-                    تأكيد الطلب وإرسال الإشعار ({quoteFee} ₪)
+                    {quoteFee !== null
+                      ? `تأكيد الطلب وإرسال الإشعار (${quoteFee} ₪)`
+                      : "اختر منطقتي الاستلام والتسليم أولاً"}
                   </Button>
                 </CardContent>
               </Card>

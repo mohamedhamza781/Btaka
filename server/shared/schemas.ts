@@ -469,6 +469,7 @@ export const adminSchemas = {
       toZone: text(120).optional(),
       fixedFee: amount.optional(),
       expressFee: amount.nullish(),
+      distanceKm: amount.nullish(),
     }),
   },
   merchantReply: {

@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
-import { resolveZoneFee } from "../../server/modules/pricing/zone-fee.ts";
+import { resolveZoneDistance, resolveZoneFee } from "../../server/modules/pricing/zone-fee.ts";
 
 process.env.DATABASE_URL = ""; // in-memory mode
 
@@ -74,5 +74,41 @@ describe("Story 11: zone delivery pricing", () => {
 
   it("ac_11_4: anonymous callers cannot change zone fees", async () => {
     assert.equal((await send("PATCH", "/api/admin/zones/z1", { deliveryFee: 1 }, "")).status, 401);
+  });
+
+  it("ac_11_5: stores and reflects pair price and approximate distanceKm in both directions", async () => {
+    const rules = [{ fromZone: "السرايا", toZone: "الجندي", fixedFee: 10, distanceKm: 2.5 }];
+    assert.equal(resolveZoneDistance(rules, "الجندي", "السرايا"), 2.5);
+    assert.equal(resolveZoneDistance(rules, "الرمال", "السرايا"), null);
+
+    const res1 = await send("POST", "/api/admin/zone-pricing", {
+      fromZone: "السرايا",
+      toZone: "الجندي",
+      fixedFee: 10,
+      distanceKm: 2.5,
+    });
+    assert.equal(res1.status, 201);
+
+    const res2 = await send("POST", "/api/admin/zone-pricing", {
+      fromZone: "السرايا",
+      toZone: "تل الهوا - مخبز اليازجي",
+      fixedFee: 12,
+      distanceKm: 4.2,
+    });
+    assert.equal(res2.status, 201);
+
+    const at = (area: string) => ({ governorate: "GAZA", city: "غزة", area, neighborhood: area, details: "d" });
+    const qRes = await send("POST", "/api/b2c/quote", {
+      sender: { name: "A", phone: "0599111222", address: at("السرايا") },
+      recipient: { name: "B", phone: "0599333444", address: at("تل الهوا - مخبز اليازجي") },
+      parcelBrief: "طرد",
+      serviceType: "STANDARD",
+      scheduleType: "IMMEDIATE",
+    });
+    const qData = await qRes.json();
+    assert.equal(qData.ok, true);
+    assert.equal(qData.quote.feeAmount, 12);
+    assert.equal(qData.quote.distanceKm, 4.2);
+    assert.equal(qData.quote.fixedZonePricing, true);
   });
 });

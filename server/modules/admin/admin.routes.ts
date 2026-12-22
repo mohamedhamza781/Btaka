@@ -1503,6 +1503,11 @@ adminRouter.post("/zone-pricing", validate(adminSchemas.zonePricing), async (req
   const toZone = String(req.body?.toZone ?? "").trim();
   const fixedFee = Number(req.body?.fixedFee ?? 0);
   const expressFee = req.body?.expressFee ? Number(req.body.expressFee) : null;
+  const rawDistance = req.body?.distanceKm;
+  const distanceKm =
+    rawDistance !== undefined && rawDistance !== null && rawDistance !== "" && Number(rawDistance) > 0
+      ? Number(rawDistance)
+      : null;
   if (!fromZone || !toZone || fixedFee <= 0) {
     res.status(400).json({ ok: false, messageAr: "يرجى تحديد المنطقتين والسعر الثابت" });
     return;
@@ -1513,11 +1518,12 @@ adminRouter.post("/zone-pricing", validate(adminSchemas.zonePricing), async (req
       toZone,
       fixedFee,
       expressFee,
+      distanceKm,
     });
     res.status(201).json({ ok: true, rule });
     return;
   }
-  const rule = { id: nextId("rule"), fromZone, toZone, fixedFee, expressFee };
+  const rule = { id: nextId("rule"), fromZone, toZone, fixedFee, expressFee, distanceKm };
   const index = zonePairRules.findIndex((r) => r.fromZone === fromZone && r.toZone === toZone);
   if (index >= 0) zonePairRules[index] = { ...rule, id: zonePairRules[index].id };
   else zonePairRules.push(rule);

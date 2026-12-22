@@ -59,6 +59,8 @@ async function getLiveB2CPorts() {
     zonePricing: {
       findFixedFee: (from: string, to: string, serviceType: "STANDARD" | "EXPRESS") =>
         prismaConfigRepo.findFixedZoneFee(from, to, serviceType),
+      findPairDistanceKm: (from: string, to: string) =>
+        prismaConfigRepo.findPairDistanceKm(from, to),
     },
     operations: {
       async isAcceptingOrders() {

@@ -874,6 +874,7 @@ export class PrismaAdminSupportRepository
     toZone: string;
     fixedFee: number;
     expressFee?: number | null;
+    distanceKm?: number | null;
   }) {
     return prisma.zonePricingRule.upsert({
       where: {
@@ -882,6 +883,7 @@ export class PrismaAdminSupportRepository
       update: {
         fixedFee: input.fixedFee,
         expressFee: input.expressFee ?? null,
+        distanceKm: input.distanceKm ?? null,
         isActive: true,
       },
       create: {
@@ -889,9 +891,26 @@ export class PrismaAdminSupportRepository
         toZone: input.toZone,
         fixedFee: input.fixedFee,
         expressFee: input.expressFee ?? null,
+        distanceKm: input.distanceKm ?? null,
         isActive: true,
       },
     });
+  }
+
+  async findPairDistanceKm(fromZone: string, toZone: string): Promise<number | null> {
+    if (!fromZone || !toZone) return null;
+    const rule = await prisma.zonePricingRule.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { fromZone, toZone },
+          { fromZone: toZone, toZone: fromZone },
+        ],
+      },
+    });
+    if (!rule || rule.distanceKm == null) return null;
+    const km = Number(rule.distanceKm);
+    return Number.isFinite(km) && km > 0 ? km : null;
   }
 
   async deleteZonePricingRule(ruleId: string) {
@@ -916,7 +935,13 @@ export class PrismaAdminSupportRepository
         },
       }),
     ]);
-    return resolveZoneFee(zones, rules, fromZone, toZone, serviceType);
+    return resolveZoneFee(
+      zones,
+      rules.map((r) => ({ ...r, distanceKm: r.distanceKm != null ? Number(r.distanceKm) : null })),
+      fromZone,
+      toZone,
+      serviceType,
+    );
   }
 
   /** Every unfinished order plus one page of finished ones, or an older page. */

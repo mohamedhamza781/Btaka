@@ -102,6 +102,7 @@ interface AdminOverview {
     toZone: string;
     fixedFee: number;
     expressFee?: number | null;
+    distanceKm?: number | null;
   }>;
   b2cCount: number;
   b2bCount: number;
@@ -300,8 +301,9 @@ export function AdminView() {
   const [eWalletEnabled, setEWalletEnabled] = useState(true);
   const [zoneFrom, setZoneFrom] = useState("");
   const [zoneTo, setZoneTo] = useState("");
-  const [zoneFixedFee, setZoneFixedFee] = useState(15);
-  const [zoneExpressFee, setZoneExpressFee] = useState(22);
+  const [zoneFixedFee, setZoneFixedFee] = useState("");
+  const [zoneExpressFee, setZoneExpressFee] = useState("");
+  const [zoneDistanceKm, setZoneDistanceKm] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<AdminOverview["orders"][number] | null>(null);
   const { showDialog, showConfirm, showToast } = useNotify();
   const [payoutTarget, setPayoutTarget] = useState<PayoutTarget | null>(null);
@@ -1588,21 +1590,40 @@ export function AdminView() {
                     size="small"
                     type="number"
                     label="السعر القياسي (₪)"
+                    placeholder="مثال: 10"
                     value={zoneFixedFee}
-                    onChange={(e) => setZoneFixedFee(Number(e.target.value))}
+                    onChange={(e) => setZoneFixedFee(e.target.value)}
                     sx={{ width: 150 }}
                   />
                   <TextField
                     size="small"
                     type="number"
                     label="السعر السريع (₪)"
+                    placeholder="اختياري"
                     value={zoneExpressFee}
-                    onChange={(e) => setZoneExpressFee(Number(e.target.value))}
+                    onChange={(e) => setZoneExpressFee(e.target.value)}
                     sx={{ width: 150 }}
+                  />
+                  <TextField
+                    size="small"
+                    type="number"
+                    inputProps={{ step: "0.1", min: 0 }}
+                    label="المسافة التقريبية (كم)"
+                    placeholder="مثال: 3.5"
+                    value={zoneDistanceKm}
+                    onChange={(e) => setZoneDistanceKm(e.target.value)}
+                    sx={{ width: 165 }}
                   />
                   <Button
                     variant="contained"
                     onClick={() => {
+                      const fixedFee = Number(zoneFixedFee);
+                      if (!zoneFrom || !zoneTo || !Number.isFinite(fixedFee) || fixedFee <= 0) {
+                        showToast("يرجى اختيار المنطقتين وإدخال السعر القياسي", "error");
+                        return;
+                      }
+                      const expressFee = zoneExpressFee !== "" ? Number(zoneExpressFee) : null;
+                      const distanceKm = zoneDistanceKm !== "" ? Number(zoneDistanceKm) : null;
                       void (async () => {
                         const r = await fetch("/api/admin/zone-pricing", {
                           method: "POST",
@@ -1610,14 +1631,20 @@ export function AdminView() {
                           body: JSON.stringify({
                             fromZone: zoneFrom,
                             toZone: zoneTo,
-                            fixedFee: zoneFixedFee,
-                            expressFee: zoneExpressFee,
+                            fixedFee,
+                            expressFee,
+                            distanceKm,
                           }),
                         });
                         const d = await r.json();
                         if (d.ok) {
+                          setZoneFixedFee("");
+                          setZoneExpressFee("");
+                          setZoneDistanceKm("");
                           setFeedback({ severity: "success", text: "تم حفظ تسعيرة المنطقة الثابتة" });
                           await loadOverview();
+                        } else {
+                          showToast(d.messageAr ?? "تعذر حفظ التسعيرة", "error");
                         }
                       })();
                     }}
@@ -1627,18 +1654,20 @@ export function AdminView() {
                 </Stack>
 
                 <TableContainer>
-                  <Table sx={{ minWidth: 540 }}>
+                  <Table sx={{ minWidth: 620 }}>
                     <colgroup>
-                      <col style={{ width: "42%" }} />
-                      <col style={{ width: "20%" }} />
-                      <col style={{ width: "20%" }} />
+                      <col style={{ width: "36%" }} />
+                      <col style={{ width: "16%" }} />
+                      <col style={{ width: "16%" }} />
                       <col style={{ width: "18%" }} />
+                      <col style={{ width: "14%" }} />
                     </colgroup>
                     <TableHead>
                       <TableRow>
                         <TableCell>المسار بين المنطقتين</TableCell>
                         <TableCell>القياسي (₪)</TableCell>
                         <TableCell>السريع (₪)</TableCell>
+                        <TableCell>المسافة التقريبية</TableCell>
                         <TableCell align="left">حذف</TableCell>
                       </TableRow>
                     </TableHead>
@@ -1653,6 +1682,11 @@ export function AdminView() {
                           </TableCell>
                           <TableCell>
                             <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
+                          </TableCell>
+                          <TableCell>
+                            {rule.distanceKm != null && Number(rule.distanceKm) > 0
+                              ? `${Number(rule.distanceKm)} كم`
+                              : "—"}
                           </TableCell>
                           <TableActionsCell align="left">
                             <Button
@@ -1679,7 +1713,7 @@ export function AdminView() {
                       ))}
                       {(!overview.zonePricingRules || overview.zonePricingRules.length === 0) && (
                         <TableRow>
-                          <TableCell colSpan={4} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                          <TableCell colSpan={5} align="center" sx={{ py: 3, color: "text.secondary" }}>
                             لا توجد تسعيرات ثابتة مضافة بعد.
                           </TableCell>
                         </TableRow>

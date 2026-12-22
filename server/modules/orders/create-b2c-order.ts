@@ -31,6 +31,7 @@ export interface B2COrderDeps {
   /** Admin-defined flat fee between two areas; overrides the distance price. */
   zonePricing?: {
     findFixedFee(fromArea: string, toArea: string, serviceType: ServiceType): Promise<number | null>;
+    findPairDistanceKm?(fromArea: string, toArea: string): Promise<number | null>;
   };
   /** Discount codes; absent when none are offered. */
   discounts?: DiscountRepository;
@@ -216,10 +217,15 @@ export async function quoteB2COrder(
     input.recipient.address.area,
     input.serviceType,
   );
-  const priced: PricingQuote =
-    fixed !== undefined && fixed !== null
-      ? { ...quoteRes.quote, feeAmount: fixed, fixedZonePricing: true }
-      : quoteRes.quote;
+  const pairDistanceKm = await deps.zonePricing?.findPairDistanceKm?.(
+    input.sender.address.area,
+    input.recipient.address.area,
+  );
+  const priced: PricingQuote = {
+    ...quoteRes.quote,
+    ...(fixed !== undefined && fixed !== null ? { feeAmount: fixed, fixedZonePricing: true } : {}),
+    ...(typeof pairDistanceKm === "number" && pairDistanceKm > 0 ? { distanceKm: pairDistanceKm } : {}),
+  };
   const discounted = await withDiscount(deps, input, priced);
   return discounted.ok ? discounted : invalidDiscount(discounted.messageAr);
 }

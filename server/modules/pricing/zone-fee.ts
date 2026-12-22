@@ -10,6 +10,7 @@ export interface ZonePairRule {
   toZone: string;
   fixedFee: number;
   expressFee?: number | null;
+  distanceKm?: number | null;
 }
 
 const EXPRESS_MULTIPLIER = 1.5;
@@ -41,4 +42,22 @@ export function resolveZoneFee(
   if (fees.length === 0) return null;
   const fee = Math.max(...fees);
   return express ? Math.round(fee * EXPRESS_MULTIPLIER) : fee;
+}
+
+/**
+ * Returns the Admin-configured approximate distance (km) for a zone pair,
+ * or null when no distance was recorded for the route.
+ */
+export function resolveZoneDistance(
+  rules: readonly ZonePairRule[],
+  from: string,
+  to: string,
+): number | null {
+  const rule = rules.find(
+    (r) => (r.fromZone === from && r.toZone === to) || (r.fromZone === to && r.toZone === from),
+  );
+  if (!rule || typeof rule.distanceKm !== "number" || !Number.isFinite(rule.distanceKm) || rule.distanceKm <= 0) {
+    return null;
+  }
+  return rule.distanceKm;
 }

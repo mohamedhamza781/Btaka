@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Address, B2COrder, GazaGovernorate, ServiceType } from "./types.ts";
-import { resolveZoneFee } from "../modules/pricing/zone-fee.ts";
+import { resolveZoneDistance, resolveZoneFee } from "../modules/pricing/zone-fee.ts";
 import type { B2BOrder, MerchantAgreement } from "../modules/merchants/types.ts";
 import type {
   CourierAccount,
@@ -299,6 +299,7 @@ export const zonePairRules: Array<{
   toZone: string;
   fixedFee: number;
   expressFee: number | null;
+  distanceKm: number | null;
 }> = [];
 
 export const sharedPorts = {
@@ -316,6 +317,9 @@ export const sharedPorts = {
   zonePricing: {
     async findFixedFee(from: string, to: string, serviceType: ServiceType) {
       return resolveZoneFee(serviceZones, zonePairRules, from, to, serviceType);
+    },
+    async findPairDistanceKm(from: string, to: string) {
+      return resolveZoneDistance(zonePairRules, from, to);
     },
   },
   pricingRules: {
