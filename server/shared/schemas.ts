@@ -220,6 +220,9 @@ export const courierSchemas = {
       walletNumber: text(40).optional(),
     }),
   },
+  handover: {
+    body: z.strictObject({ courierId: legacyId, orderId: id }),
+  },
   respond: {
     body: z.strictObject({
       courierId: legacyId,
@@ -513,6 +516,7 @@ export const adminSchemas = {
     params: idParams("requestId"),
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]) }),
   },
+  courierProfile: { params: idParams("courierId") },
   courierPerformance: {
     query: z.strictObject({
       period: z.enum(["day", "month", "year"]),

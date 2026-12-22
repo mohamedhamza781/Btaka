@@ -31,7 +31,23 @@ interface CourierRow {
   ratingCount: number;
   serviceRating: number | null;
   comments: Array<{ stars: number | null; text: string }>;
+  /** Everything the courier ever did; null without a database. */
+  overall?: {
+    rating: number | null; ratingCount: number; serviceRating: number | null;
+    delivered: number; failed: number; complaints: number;
+  } | null;
 }
+
+interface CourierProfile {
+  courier: { courierId: string; name: string; phone: string; zone: string; avatarUrl?: string | null; vehicleName: string; isActive: boolean };
+  lifetime: NonNullable<CourierRow["overall"]>;
+  ratings: Array<{ trackingNumber: string; courierStars: number | null; serviceStars: number | null; comment: string; at: string }>;
+  complaints: Array<{ trackingNumber: string; customer: string; message: string; status: string; at: string }>;
+}
+
+const COMPLAINT_STATUS: Record<string, string> = {
+  NEW: "جديدة", IN_PROGRESS: "قيد المعالجة", AWAITING_CUSTOMER: "بانتظار الزبون", CLOSED: "مغلقة",
+};
 
 const VEHICLES: Record<string, string> = { BICYCLE: "دراجة", CAR: "سيارة", VAN: "فان", PICKUP_TRUCK: "بيك أب" };
 
@@ -44,6 +60,20 @@ export function CouriersSection({ balances = [] }: {
   const [rows, setRows] = useState<CourierRow[]>([]);
   const [error, setError] = useState("");
   const [commentsOf, setCommentsOf] = useState<CourierRow | null>(null);
+  const [profile, setProfile] = useState<CourierProfile | null>(null);
+  const [profileError, setProfileError] = useState("");
+
+  async function openProfile(id: string) {
+    setProfile(null);
+    setProfileError("");
+    try {
+      const data = await (await fetch(`/api/admin/couriers/${encodeURIComponent(id)}/profile`)).json();
+      if (data.ok) setProfile(data);
+      else setProfileError(data.messageAr ?? "تعذر تحميل ملف المندوب");
+    } catch {
+      setProfileError("تعذر الاتصال بالخادم");
+    }
+  }
   const [vehicleOf, setVehicleOf] = useState<CourierRow | null>(null);
   const [vehicleText, setVehicleText] = useState("");
 
@@ -128,13 +158,15 @@ export function CouriersSection({ balances = [] }: {
             <Table size="small" sx={{ minWidth: 760 }}>
               <TableHead>
                 <TableRow>
-                  {["#", "المندوب", "الحالة", "تقييمه", "تم التسليم", "تعذر", "طرود معه الآن", "أجرته (₪)", "مستحق له (₪)"].map((h) => (
+                  {["#", "المندوب", "الحالة", "التقييم الإجمالي", "تم التسليم", "تعذر", "طرود معه الآن", "أجرته (₪)", "مستحق له (₪)"].map((h) => (
                     <TableCell key={h}>{h}</TableCell>
                   ))}
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.map((r, index) => (
+                {[...rows]
+                  .sort((a, b) => (b.overall?.rating ?? b.rating ?? 0) - (a.overall?.rating ?? a.rating ?? 0))
+                  .map((r, index) => (
                   <TableRow key={r.courierId} hover>
                     <TableCell>{index + 1}</TableCell>
                     <TableCell>
@@ -164,14 +196,21 @@ export function CouriersSection({ balances = [] }: {
                         color={!r.isActive ? "error" : !r.isAvailable ? "default" : r.activeTaskCount > 0 ? "warning" : "success"} />
                     </TableCell>
                     <TableCell>
-                      {r.rating === null ? "—" : (
-                        <>
-                          <Rating size="small" readOnly precision={0.5} value={r.rating} />
-                          <Typography variant="caption" display="block">
-                            {r.rating} ({r.ratingCount}){r.serviceRating ? ` · الخدمة ${r.serviceRating}` : ""}
-                          </Typography>
-                        </>
-                      )}
+                      {(() => {
+                        // Overall: every delivery the courier ever made (falls back to the chosen period without a database).
+                        const stars = r.overall ? r.overall.rating : r.rating;
+                        const count = r.overall ? r.overall.ratingCount : r.ratingCount;
+                        const service = r.overall ? r.overall.serviceRating : r.serviceRating;
+                        return stars === null ? "—" : (
+                          <>
+                            <Rating size="small" readOnly precision={0.5} value={stars} />
+                            <Typography variant="caption" display="block">
+                              {stars} ({count}){service ? ` · الخدمة ${service}` : ""}
+                            </Typography>
+                          </>
+                        );
+                      })()}
+                      <Button size="small" onClick={() => void openProfile(r.courierId)}>الملف الشامل</Button>
                       {r.comments.length > 0 && (
                         <Button size="small" onClick={() => setCommentsOf(r)}>الملاحظات ({r.comments.length})</Button>
                       )}
@@ -207,6 +246,76 @@ export function CouriersSection({ balances = [] }: {
         <DialogActions>
           <Button onClick={() => setVehicleOf(null)}>إلغاء</Button>
           <Button variant="contained" onClick={() => void saveVehicle()}>حفظ</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(profile) || Boolean(profileError)} onClose={() => { setProfile(null); setProfileError(""); }} fullWidth maxWidth="sm">
+        <DialogTitle fontWeight={800}>ملف المندوب{profile ? ` — ${profile.courier.name}` : ""}</DialogTitle>
+        <DialogContent>
+          {profileError && <Alert severity="error">{profileError}</Alert>}
+          {profile && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={1.5} alignItems="center">
+                <Avatar src={profile.courier.avatarUrl || undefined} sx={{ width: 56, height: 56 }}>{profile.courier.name.slice(0, 1)}</Avatar>
+                <Box>
+                  <Typography fontWeight={800}>{profile.courier.name}</Typography>
+                  <Typography variant="body2" color="text.secondary" dir="ltr" sx={{ textAlign: "right" }}>{profile.courier.phone}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {profile.courier.zone} · {profile.courier.vehicleName || "المركبة غير محددة"}
+                  </Typography>
+                </Box>
+              </Stack>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Chip label={`تم التسليم: ${profile.lifetime.delivered}`} color="success" />
+                <Chip label={`تعذر: ${profile.lifetime.failed}`} color={profile.lifetime.failed ? "warning" : "default"} />
+                <Chip label={`شكاوى عليه: ${profile.lifetime.complaints}`} color={profile.lifetime.complaints ? "error" : "default"} />
+              </Stack>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="body2" fontWeight={700}>التقييم الإجمالي:</Typography>
+                {profile.lifetime.rating === null ? (
+                  <Typography variant="caption" color="text.secondary">لا توجد تقييمات بعد</Typography>
+                ) : (
+                  <>
+                    <Rating size="small" readOnly precision={0.5} value={profile.lifetime.rating} />
+                    <Typography variant="caption">
+                      {profile.lifetime.rating} ({profile.lifetime.ratingCount} تقييم)
+                      {profile.lifetime.serviceRating ? ` · الخدمة ${profile.lifetime.serviceRating}` : ""}
+                    </Typography>
+                  </>
+                )}
+              </Stack>
+              <Box>
+                <Typography fontWeight={800} sx={{ mb: 0.5 }}>الشكاوى عليه ({profile.complaints.length})</Typography>
+                {profile.complaints.length === 0 && <Typography variant="body2" color="text.secondary">لا توجد شكاوى.</Typography>}
+                {profile.complaints.map((x, i) => (
+                  <Box key={i} sx={{ p: 1, mb: 0.75, borderRadius: 1.5, bgcolor: "#FEF2F2", border: "1px solid #FECACA" }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {x.trackingNumber} · {x.customer} · {COMPLAINT_STATUS[x.status] ?? x.status} · {new Date(x.at).toLocaleDateString("ar-EG")}
+                    </Typography>
+                    <Typography variant="body2">{x.message}</Typography>
+                  </Box>
+                ))}
+              </Box>
+              <Box>
+                <Typography fontWeight={800} sx={{ mb: 0.5 }}>تقييمات الزبائن ({profile.ratings.length})</Typography>
+                {profile.ratings.length === 0 && <Typography variant="body2" color="text.secondary">لا توجد تقييمات.</Typography>}
+                {profile.ratings.map((x, i) => (
+                  <Box key={i} sx={{ p: 1, mb: 0.75, borderRadius: 1.5, bgcolor: "action.hover" }}>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      {x.courierStars ? <Rating size="small" readOnly value={x.courierStars} /> : null}
+                      <Typography variant="caption" color="text.secondary">
+                        {x.trackingNumber} · {new Date(x.at).toLocaleDateString("ar-EG")}
+                      </Typography>
+                    </Stack>
+                    {x.comment && <Typography variant="body2">{x.comment}</Typography>}
+                  </Box>
+                ))}
+              </Box>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => { setProfile(null); setProfileError(""); }}>إغلاق</Button>
         </DialogActions>
       </Dialog>
 

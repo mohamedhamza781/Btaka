@@ -65,6 +65,7 @@ import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
 import { CustomersSection } from "../../components/CustomersSection.tsx";
+import { StageUpdateDialog, type StageOrder } from "../../components/StageUpdateDialog.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { mergeCourierLive, useCourierLive } from "../../hooks/useCourierLive.ts";
@@ -273,6 +274,7 @@ async function compressImageToWebP(file: File): Promise<string> {
 
 export function AdminView() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [stageOrder, setStageOrder] = useState<StageOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
     "overview" | "sorting" | "customers" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit"
@@ -693,8 +695,10 @@ export function AdminView() {
             canAssign
             onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             onChanged={() => loadOverview(true)}
+            onStage={(id) => setStageOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             footer={<LoadOlderButton {...older} />}
           />
+          <StageUpdateDialog order={stageOrder} onClose={() => setStageOrder(null)} onDone={() => loadOverview(true)} />
         </Stack>
       )}
 

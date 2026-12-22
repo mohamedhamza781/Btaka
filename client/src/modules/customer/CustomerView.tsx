@@ -150,6 +150,74 @@ interface TrackedOrder {
   timeline: Array<{ status: string; note?: string; occurredAt: string }>;
 }
 
+/** A pill-shaped yes/no switch: the knob slides to the chosen side and the label shows the answer. */
+function PillToggle({ checked, onChange, onLabel, offLabel, label }: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  onLabel: string;
+  offLabel: string;
+  label: string;
+}) {
+  return (
+    <Box
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      tabIndex={0}
+      onClick={() => onChange(!checked)}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          onChange(!checked);
+        }
+      }}
+      sx={{
+        position: "relative",
+        width: 92,
+        height: 38,
+        flexShrink: 0,
+        borderRadius: 999,
+        cursor: "pointer",
+        userSelect: "none",
+        bgcolor: checked ? "#D97706" : "#E2E8F0",
+        transition: "background-color .2s",
+        outlineOffset: 2,
+        "&:focus-visible": { outline: "2px solid #1241B0" },
+      }}
+    >
+      <Box
+        sx={{
+          position: "absolute",
+          top: 4,
+          insetInlineStart: checked ? "calc(100% - 34px)" : 4,
+          width: 30,
+          height: 30,
+          borderRadius: "50%",
+          bgcolor: "#FFFFFF",
+          boxShadow: "0 1px 4px rgba(15,23,42,.3)",
+          transition: "inset-inline-start .2s",
+        }}
+      />
+      <Typography
+        sx={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          fontWeight: 800,
+          fontSize: 13,
+          color: checked ? "#FFFFFF" : "#475569",
+          insetInlineStart: checked ? 14 : "auto",
+          insetInlineEnd: checked ? "auto" : 14,
+        }}
+      >
+        {checked ? onLabel : offLabel}
+      </Typography>
+    </Box>
+  );
+}
+
 const ORDER_STATUS_AR: Record<
   string,
   { label: string; color: "primary" | "success" | "warning" | "error" }
@@ -1344,7 +1412,7 @@ export function CustomerView({
                       </Typography>
                     </Box>
                   </Stack>
-                  <Switch checked={isFragile} onChange={(e) => setIsFragile(e.target.checked)} />
+                  <PillToggle checked={isFragile} onChange={setIsFragile} onLabel="نعم" offLabel="لا" label="هل الطرد قابل للكسر؟" />
                 </Stack>
 
                 {/* Optional Notes */}

@@ -73,6 +73,9 @@ interface DriverOrder {
   courierAccept?: "NONE" | "PENDING" | "ACCEPTED" | "REJECTED" | "REJECT_PENDING";
   parcelBrief: string;
   serviceType: string;
+  /** Set when a store's non-urgent parcel goes to the sorting centre instead of a customer. */
+  sortingStage?: string | null;
+  sortingHub?: string | null;
   driverFee: number;
   feePayer: string;
   codAmount: number;
@@ -404,6 +407,22 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     setTab("home");
   }
 
+  async function handleHandoverSorting(orderId: string) {
+    const data = await postCourier("handover-sorting", { orderId });
+    if (!data) return;
+    if (data.ok) {
+      setActiveParcel(null);
+      showDialog({
+        kind: "success",
+        title: "تم التسليم للفرز",
+        message: "سلّمت الطلب لنقطة الفرز. ستوجّه العمليات مندوب التوصيل حسب المنطقة.",
+      });
+    } else {
+      showDialog({ kind: "warning", title: "تعذر التسليم للفرز", message: data.messageAr ?? "تغيرت حالة الطلب." });
+    }
+    await loadDashboard();
+  }
+
   async function handleLifecycleStep(
     orderId: string,
     targetStatus: StageUpdate["targetStatus"],
@@ -580,7 +599,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       px: 1.5,
                       borderRadius: 2,
                       bgcolor: "#D97706",
-                      color: "#FFFFFF",
+                      color: "#FFFFFF !important",
+                      "& *": { color: "#FFFFFF !important" },
                       textAlign: "center",
                       fontWeight: 800,
                       fontSize: "0.85rem",
@@ -1662,6 +1682,12 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 </>
               ) : (
                 <>
+                  {activeParcel.sortingStage === "PICKUP_FOR_SORTING" && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      طلب غير مستعجل من متجر: استلمه وسلّمه لنقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""}،
+                      ثم توجّه العمليات مندوب التوصيل حسب المنطقة.
+                    </Alert>
+                  )}
                   {activeParcel.status === "COURIER_ASSIGNED" && (
                     <Button
                       fullWidth
@@ -1670,10 +1696,23 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      1. تم الاستلام من المُرسِل
+                      {activeParcel.sortingStage === "PICKUP_FOR_SORTING" ? "1. تم الاستلام من المتجر" : "1. تم الاستلام من المُرسِل"}
                     </Button>
                   )}
-                  {activeParcel.status === "PARCEL_PICKED_UP" && (
+                  {activeParcel.sortingStage === "PICKUP_FOR_SORTING" && activeParcel.status === "PARCEL_PICKED_UP" && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      color="success"
+                      startIcon={<CheckIcon />}
+                      onClick={() => void handleHandoverSorting(activeParcel.orderId)}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      2. تم التسليم للفرز
+                    </Button>
+                  )}
+                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" && activeParcel.status === "PARCEL_PICKED_UP" && (
                     <Button
                       fullWidth
                       size="large"
@@ -1684,7 +1723,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       2. في الطريق للتسليم
                     </Button>
                   )}
-                  {activeParcel.status === "OUT_FOR_DELIVERY" && (
+                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" && activeParcel.status === "OUT_FOR_DELIVERY" && (
                     <Button
                       fullWidth
                       size="large"

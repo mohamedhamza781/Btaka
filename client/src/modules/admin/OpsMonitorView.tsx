@@ -65,6 +65,7 @@ import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
 import { CouriersSection } from "../../components/CouriersSection.tsx";
 import { CustomersSection } from "../../components/CustomersSection.tsx";
+import { StageUpdateDialog } from "../../components/StageUpdateDialog.tsx";
 import { ReturnTrackingPanel } from "../../components/ReturnTrackingPanel.tsx";
 import { type OrderRatingView } from "../../components/OrderRatingSummary.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
@@ -212,13 +213,6 @@ interface OpsMonitorViewProps {
 }
 
 /** Stages staff may record for a courier without a connection, in order. */
-function nextStages(status: string): string[] {
-  const flow = ["COURIER_ASSIGNED", "PARCEL_PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"];
-  const current = flow.indexOf(status);
-  if (current < 0 || status === "DELIVERED") return [];
-  return [...flow.slice(current + 1), "DELIVERY_FAILED"];
-}
-
 const VEHICLE_LABELS: Record<string, string> = {
   BICYCLE: "دراجة",
   CAR: "سيارة",
@@ -292,8 +286,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [issueOrder, setIssueOrder] = useState<MonitorOrder | null>(null);
   const [issueDetails, setIssueDetails] = useState("");
   const [stageOrder, setStageOrder] = useState<MonitorOrder | null>(null);
-  const [stage, setStage] = useState("");
-  const [stageNote, setStageNote] = useState("");
 
   const { showDialog, showToast } = useNotify();
   const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
@@ -411,25 +403,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       });
       await loadData();
     }
-  }
-
-  async function handleSetStage() {
-    if (!stageOrder || !stage) return;
-    const res = await fetch(`/api/admin/orders/${encodeURIComponent(stageOrder.orderId)}/stage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage, note: stageNote.trim() || undefined }),
-    });
-    const data = await res.json();
-    if (data.ok) setStageOrder(null);
-    showDialog({
-      kind: data.ok ? "success" : "error",
-      title: data.ok ? "تم تحديث المرحلة" : "تعذر تحديث المرحلة",
-      message: data.messageAr ?? "تعذر تنفيذ الإجراء على الطلب.",
-      referenceLabel: "رقم التتبع",
-      referenceValue: stageOrder.trackingNumber,
-    });
-    await loadData(true);
   }
 
   async function handleReturnToSender(orderId: string) {
@@ -671,8 +644,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                 onChanged={() => loadData(true)}
                 onStage={(id) => {
                   setStageOrder(orders.find((o) => o.orderId === id) ?? null);
-                  setStage("");
-                  setStageNote("");
                 }}
                 footer={<LoadOlderButton {...older} />}
               />
@@ -1391,57 +1362,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         onError={(message) => showToast(message, "error")}
       />
 
-      {/* Manual stage update when the courier has no connection */}
-      <Dialog open={Boolean(stageOrder)} onClose={() => setStageOrder(null)} fullWidth maxWidth="xs">
-        <DialogTitle fontWeight={800}>تحديث مرحلة الطرد — {stageOrder?.trackingNumber}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            تأكد من السائق {stageOrder?.assignedCourierName} أولاً. يصل الزبون إشعار بالمرحلة الجديدة.
-          </Typography>
-          {stageOrder?.assignedCourierPhone && (
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<CallIcon />}
-              href={`tel:${stageOrder.assignedCourierPhone}`}
-              sx={{ mb: 2 }}
-            >
-              اتصال بالسائق
-            </Button>
-          )}
-          <TextField select fullWidth label="وصل الطرد إلى مرحلة" value={stage} onChange={(e) => setStage(e.target.value)}>
-            {nextStages(stageOrder?.status ?? "").map((s) => (
-              <MenuItem key={s} value={s}>
-                {translateTimelineStatus(s)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            fullWidth
-            multiline
-            rows={2}
-            label={stage === "DELIVERY_FAILED" ? "سبب التعذر (مطلوب)" : "ملاحظة (اختيارية، تظهر في السجل)"}
-            value={stageNote}
-            onChange={(e) => setStageNote(e.target.value)}
-            sx={{ mt: 2 }}
-          />
-          {stage === "DELIVERED" && (
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              هذا يغلق الطلب نهائياً ولا يمكن التراجع عنه.
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setStageOrder(null)}>إلغاء</Button>
-          <Button
-            variant="contained"
-            disabled={!stage || (stage === "DELIVERY_FAILED" && !stageNote.trim())}
-            onClick={() => void handleSetStage()}
-          >
-            تأكيد المرحلة
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <StageUpdateDialog order={stageOrder} onClose={() => setStageOrder(null)} onDone={() => loadData(true)} />
 
       {/* Resolve Address / Delay Issue Dialog */}
       <Dialog open={Boolean(issueOrder)} onClose={() => setIssueOrder(null)} fullWidth maxWidth="xs">

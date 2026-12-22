@@ -409,6 +409,28 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  /** Staff confirm the courier accepted (no connection on the courier's side). Returns the courier, or null if refused. */
+  async acceptOnBehalfOfCourier(orderId: string): Promise<{ courierId: string } | null> {
+    return prisma.$transaction(async (tx: Tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order?.courierId || order.opsStatus !== "APPROVED") return null;
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          courierId: order.courierId,
+          status: { in: ALLOWED_FROM.courierRespond },
+          courierAccept: { not: "ACCEPTED" },
+        },
+        data: { courierAccept: "ACCEPTED" },
+      });
+      if (count === 0) return null;
+      await tx.orderTimelineEvent.create({
+        data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted on behalf of the courier by Operations" },
+      });
+      return { courierId: order.courierId };
+    });
+  }
+
   /** Records a stage reported to staff. Returns the previous status, or null if refused. */
   async setStage(
     orderId: string,
@@ -555,7 +577,8 @@ export class PrismaAdminSupportRepository
           isB2B: true,
           serviceType: "STANDARD",
           opsStatus: { not: "REJECTED" },
-          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"] },
+          // PARCEL_PICKED_UP: the courier collected it from the store but has not marked the hand-over yet.
+          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED", "PARCEL_PICKED_UP"] },
         },
         select: { id: true, merchantId: true },
       });
@@ -572,8 +595,9 @@ export class PrismaAdminSupportRepository
             sortingStage: "PICKUP_FOR_SORTING",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
             opsStatus: "APPROVED",
-            status: "AWAITING_COURIER_ASSIGNMENT",
-            ...(courierId ? { courierId } : {}),
+            // With a courier the parcel follows the normal accept → pickup flow, ending at the sorting centre.
+            status: courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
+            ...(courierId ? { courierId, courierAccept: "PENDING" as const } : {}),
           },
         });
       } else if (stage === "IN_SORTING_CENTER") {
@@ -612,7 +636,7 @@ export class PrismaAdminSupportRepository
       await tx.orderTimelineEvent.createMany({
         data: validIds.map((orderId) => ({
           orderId,
-          status: stage === "SORTED_FOR_DELIVERY" && courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
+          status: courierId && stage !== "IN_SORTING_CENTER" ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
           note: noteMap[stage],
         })),
       });
@@ -826,6 +850,104 @@ export class PrismaAdminSupportRepository
         paid: Number(order?.feeAmount ?? 0),
       };
     });
+  }
+
+  /** All-time results of every courier: ratings over all their deliveries, counts and complaints against them. */
+  async courierLifetime() {
+    const [ratings, finished, complaints] = await Promise.all([
+      prisma.orderRating.findMany({ select: { orderId: true, stars: true, courierStars: true } }),
+      prisma.order.groupBy({
+        by: ["courierId", "status"],
+        where: { courierId: { not: null }, status: { in: ["DELIVERED", "DELIVERY_FAILED"] } },
+        _count: { _all: true },
+      }),
+      prisma.complaint.findMany({
+        where: { order: { courierId: { not: null } } },
+        select: { order: { select: { courierId: true } } },
+      }),
+    ]);
+    const owners = await prisma.order.findMany({
+      where: { id: { in: ratings.map((r) => r.orderId) }, courierId: { not: null } },
+      select: { id: true, courierId: true },
+    });
+    const ownerOf = new Map(owners.map((o) => [o.id, o.courierId as string]));
+    const out: Record<string, {
+      rating: number | null; ratingCount: number; serviceRating: number | null;
+      delivered: number; failed: number; complaints: number;
+    }> = {};
+    const slot = (id: string) =>
+      (out[id] ??= { rating: null, ratingCount: 0, serviceRating: null, delivered: 0, failed: 0, complaints: 0 });
+    const sums: Record<string, { c: number; cs: number; s: number; sn: number }> = {};
+    for (const r of ratings) {
+      const id = ownerOf.get(r.orderId);
+      if (!id) continue;
+      const t = (sums[id] ??= { c: 0, cs: 0, s: 0, sn: 0 });
+      if (r.courierStars) { t.c += 1; t.cs += r.courierStars; }
+      if (r.stars) { t.s += r.stars; t.sn += 1; }
+    }
+    for (const [id, t] of Object.entries(sums)) {
+      const row = slot(id);
+      row.ratingCount = t.c;
+      row.rating = t.c ? Math.round((t.cs / t.c) * 10) / 10 : null;
+      row.serviceRating = t.sn ? Math.round((t.s / t.sn) * 10) / 10 : null;
+    }
+    for (const f of finished) {
+      const row = slot(f.courierId as string);
+      if (f.status === "DELIVERED") row.delivered += f._count._all;
+      else row.failed += f._count._all;
+    }
+    for (const c of complaints) if (c.order?.courierId) slot(c.order.courierId).complaints += 1;
+    return out;
+  }
+
+  /** One courier's full file for Operations: ratings with comments and the complaints filed on their orders. */
+  async courierProfile(courierId: string) {
+    const courier = await prisma.courier.findUnique({ where: { id: courierId } });
+    if (!courier) return null;
+    const lifetime = (await this.courierLifetime())[courierId] ?? {
+      rating: null, ratingCount: 0, serviceRating: null, delivered: 0, failed: 0, complaints: 0,
+    };
+    const orders = await prisma.order.findMany({ where: { courierId }, select: { id: true, trackingNumber: true } });
+    const track = new Map(orders.map((o) => [o.id, o.trackingNumber]));
+    const [ratings, complaints] = await Promise.all([
+      prisma.orderRating.findMany({
+        where: { orderId: { in: [...track.keys()] } },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.complaint.findMany({
+        where: { order: { courierId } },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: { order: { select: { trackingNumber: true } }, customer: { select: { name: true, phone: true } } },
+      }),
+    ]);
+    return {
+      courier: {
+        courierId: courier.id,
+        name: courier.name,
+        phone: courier.phone,
+        zone: courier.zone,
+        avatarUrl: presentImage(courier.avatarUrl ?? null),
+        vehicleName: courier.vehicleName ?? "",
+        isActive: courier.isActive,
+      },
+      lifetime,
+      ratings: ratings.map((r) => ({
+        trackingNumber: track.get(r.orderId) ?? "",
+        courierStars: r.courierStars,
+        serviceStars: r.stars,
+        comment: r.comment,
+        at: r.createdAt,
+      })),
+      complaints: complaints.map((c) => ({
+        trackingNumber: c.order?.trackingNumber ?? "",
+        customer: c.customer?.name || c.customer?.phone || "",
+        message: c.message,
+        status: c.status,
+        at: c.createdAt,
+      })),
+    };
   }
 
   /** Tracking number and route text, kept with a redirect record. */

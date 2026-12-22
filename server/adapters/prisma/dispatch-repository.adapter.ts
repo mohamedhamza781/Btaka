@@ -294,6 +294,8 @@ export class PrismaDispatchRepository
         courierAccept: row.courierAccept,
         parcelBrief: row.parcelBrief,
         serviceType: row.serviceType,
+        sortingStage: row.sortingStage ?? null,
+        sortingHub: row.sortingHub ?? null,
         driverFee,
         feePayer: row.feePayer,
         // The delivery fee is always paid in advance (AC 14.4); a store that settles by
@@ -421,6 +423,45 @@ export class PrismaDispatchRepository
         todayDeliveredCount: todayDelivered.length,
       },
     };
+  }
+
+  /**
+   * The courier delivers a store's non-urgent parcel to the sorting centre. The parcel waits there for
+   * Operations to route a delivery courier by area, and this courier is released from it.
+   */
+  async handoverToSorting(courierId: string, orderId: string) {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          courierId,
+          isB2B: true,
+          sortingStage: "PICKUP_FOR_SORTING",
+          courierAccept: "ACCEPTED",
+          status: { in: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP"] },
+        },
+        data: {
+          sortingStage: "IN_SORTING_CENTER",
+          status: "AWAITING_COURIER_ASSIGNMENT",
+          courierId: null,
+          courierAccept: "NONE",
+        },
+      });
+      if (count === 0) return null;
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: "AWAITING_COURIER_ASSIGNMENT",
+          note: `Handed to the sorting centre${order?.sortingHub ? ` (${order.sortingHub})` : ""} by the courier`,
+        },
+      });
+      return {
+        trackingNumber: order?.trackingNumber ?? orderId,
+        merchantId: order?.merchantId ?? null,
+        hub: order?.sortingHub ?? null,
+      };
+    });
   }
 
   async acceptOrder(courierId: string, orderId: string) {

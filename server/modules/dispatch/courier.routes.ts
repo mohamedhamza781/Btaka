@@ -576,6 +576,40 @@ courierRouter.post("/bank", validate(courierSchemas.bank), async (req, res) => {
   res.json({ ok: true, bankName, bankAccountNumber, walletNumber, messageAr: "تم حفظ بيانات الحساب البنكي والمحفظة" });
 });
 
+// A store's non-urgent parcel reaches the sorting centre; Operations then route a delivery courier by area.
+courierRouter.post("/handover-sorting", validate(courierSchemas.handover), async (req, res) => {
+  const courierId = String(res.locals.userId);
+  const orderId = String(req.body?.orderId ?? "");
+  const out = prismaDispatch ? await prismaDispatch.handoverToSorting(courierId, orderId) : null;
+  if (!out) {
+    res.status(409).json({ ok: false, messageAr: "لا يمكن تسليم هذا الطلب للفرز في حالته الحالية" });
+    return;
+  }
+  const where = out.hub ? ` (${out.hub})` : "";
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "SORTING_ARRIVED",
+      titleAr: "وصل طلب إلى نقطة الفرز",
+      bodyAr: `سلّم المندوب الطلب ${out.trackingNumber} إلى نقطة الفرز${where} — جاهز لتوجيه مندوب التوصيل.`,
+      orderId,
+      trackingNumber: out.trackingNumber,
+    });
+  }
+  if (out.merchantId) {
+    publishNotification({
+      channel: "merchant",
+      targetId: out.merchantId,
+      eventType: "SORTING_ARRIVED",
+      titleAr: "وصل طلبك إلى نقطة الفرز",
+      bodyAr: `الطلب ${out.trackingNumber} الآن في نقطة الفرز${where} وسيُوجَّه لمندوب التوصيل حسب المنطقة.`,
+      orderId,
+      trackingNumber: out.trackingNumber,
+    });
+  }
+  res.json({ ok: true, messageAr: "تم تسليم الطلب لنقطة الفرز" });
+});
+
 courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res) => {
   const courierId = String(res.locals.userId);
   const orderId = String(req.body?.orderId ?? "");

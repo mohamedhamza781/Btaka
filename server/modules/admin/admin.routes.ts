@@ -340,7 +340,26 @@ adminRouter.get("/courier-performance", validate(adminSchemas.courierPerformance
   const data = courierRequests
     ? await courierRequests.courierPerformanceData(from, to)
     : memoryPerformanceData(from, to);
-  res.json({ ok: true, couriers: summarizeCouriers(data.couriers, data.deliveries, data.ratings) });
+  const lifetime = prismaAdminRepo ? await prismaAdminRepo.courierLifetime() : {};
+  const couriers = summarizeCouriers(data.couriers, data.deliveries, data.ratings).map((c) => ({
+    ...c,
+    // The overall rating covers every delivery the courier ever made, not just the chosen period.
+    overall: (lifetime as Record<string, unknown>)[c.courierId] ?? null,
+  }));
+  res.json({ ok: true, couriers });
+});
+
+adminRouter.get("/couriers/:courierId/profile", validate(adminSchemas.courierProfile), async (req, res) => {
+  if (!prismaAdminRepo) {
+    res.status(503).json({ ok: false, messageAr: "ملف المندوب يتطلب الاتصال بقاعدة البيانات" });
+    return;
+  }
+  const profile = await prismaAdminRepo.courierProfile(req.params.courierId);
+  if (!profile) {
+    res.status(404).json({ ok: false, messageAr: "المندوب غير موجود" });
+    return;
+  }
+  res.json({ ok: true, ...profile });
 });
 
 adminRouter.get("/courier-requests", validate(), async (_req, res) => {
@@ -1481,9 +1500,9 @@ adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orde
 });
 
 const STAGE_MESSAGES: Record<StaffStage, string> = {
-  PARCEL_PICKED_UP: "تم استلام طردك من المُرسِل.",
-  OUT_FOR_DELIVERY: "طردك الآن في الطريق للتسليم.",
-  DELIVERED: "تم تسليم طردك بنجاح!",
+  PARCEL_PICKED_UP: "استلمت الطرد من المُرسِل.",
+  OUT_FOR_DELIVERY: "استلمت الطرد وهو في الطريق للتسليم.",
+  DELIVERED: "تم تسليم الطرد للمستلم.",
   DELIVERY_FAILED: "تعذر تسليم طردك — ستتواصل معك العمليات.",
 };
 
@@ -1547,6 +1566,40 @@ adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), as
     orderId,
   });
   res.json({ ok: true, status: stage, messageAr: "تم تحديث مرحلة الطرد وإشعار الزبون" });
+});
+
+// For a courier without a connection: staff confirm the courier accepted, so the customer sees "on the way".
+adminRouter.post("/orders/:orderId/courier-accepted", validate(adminSchemas.orderOnly), async (req, res) => {
+  const { orderId } = req.params;
+  const applied = prismaAdminRepo ? await prismaAdminRepo.acceptOnBehalfOfCourier(orderId) : null;
+  if (!applied) {
+    rejectState(res);
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "COURIER_ACCEPT_ON_BEHALF",
+    targetEntityId: orderId,
+    beforeState: { courierAccept: "PENDING" },
+    afterState: { courierAccept: "ACCEPTED" },
+    occurredAt: new Date(),
+  });
+  publishNotification({
+    channel: "courier",
+    targetId: applied.courierId,
+    eventType: "DELIVERY_STAGE_UPDATED",
+    titleAr: "حدّثت العمليات حالة الطرد",
+    bodyAr: "سجّلت العمليات قبولك للطرد.",
+    orderId,
+  });
+  await notifyOrderCustomer({
+    eventType: "DELIVERY_STAGE_UPDATED",
+    titleAr: "تحديث حالة طردك",
+    bodyAr: "المندوب في الطريق إليك.",
+    orderId,
+  });
+  res.json({ ok: true, messageAr: "تم تسجيل قبول المندوب وإشعار الزبون" });
 });
 
 adminRouter.patch("/orders/:orderId/address", validate(adminSchemas.updateOrderAddress), async (req, res) => {
