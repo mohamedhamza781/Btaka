@@ -55,6 +55,14 @@ function courierMatchesArea(courierZone: string, areaOrHub: string): boolean {
   return cz.includes(target) || target.includes(cz);
 }
 
+/** Couriers of the area come first; the rest stay selectable unless the strict filter is on. */
+function orderedCouriers<T extends { zone: string }>(list: T[], area: string, strict: boolean): Array<T & { sameArea: boolean }> {
+  const tagged = list.map((c) => ({ ...c, sameArea: courierMatchesArea(c.zone, area) }));
+  return tagged
+    .filter((c) => !strict || c.sameArea)
+    .sort((a, b) => Number(b.sameArea) - Number(a.sameArea));
+}
+
 export function SortingCenterPanel({
   orders,
   couriers,
@@ -72,7 +80,7 @@ export function SortingCenterPanel({
   const [pickupCourierId, setPickupCourierId] = useState("");
   const [deliveryCourierByGroup, setDeliveryCourierByGroup] = useState<Record<string, string>>({});
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
-  const [strictZoneMatch, setStrictZoneMatch] = useState(true);
+  const [strictZoneMatch, setStrictZoneMatch] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
@@ -290,7 +298,7 @@ export function SortingCenterPanel({
               }
               label={
                 <Typography variant="caption" fontWeight={700}>
-                  توجيه مناديب نفس المنطقة فقط
+                  إظهار مناديب نفس المنطقة فقط (افتراضيًا تظهر كل المناديب)
                 </Typography>
               }
             />
@@ -397,13 +405,11 @@ export function SortingCenterPanel({
                     onChange={(e) => setPickupCourierId(e.target.value)}
                   >
                     <MenuItem value="">بدون تحديد مندوب الآن</MenuItem>
-                    {activeCouriers
-                      .filter((c) => !strictZoneMatch || courierMatchesArea(c.zone, selectedHub))
-                      .map((c) => (
-                        <MenuItem key={c.courierId} value={c.courierId}>
-                          {c.name} — {c.zone}
-                        </MenuItem>
-                      ))}
+                    {orderedCouriers(activeCouriers, selectedHub, strictZoneMatch).map((c) => (
+                      <MenuItem key={c.courierId} value={c.courierId}>
+                        {c.name} — {c.zone}{c.sameArea ? "" : " (خارج المنطقة)"}
+                      </MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
 
@@ -438,9 +444,7 @@ export function SortingCenterPanel({
               const selectedIds = selectedByGroup[groupKey] ?? group.orders.map((o) => o.orderId);
               const chosenCourier = deliveryCourierByGroup[groupKey] ?? "";
 
-              const matchedCouriers = activeCouriers.filter(
-                (c) => !strictZoneMatch || courierMatchesArea(c.zone, group.hub),
-              );
+              const matchedCouriers = orderedCouriers(activeCouriers, group.hub, strictZoneMatch);
 
               return (
                 <Box
@@ -532,12 +536,12 @@ export function SortingCenterPanel({
                         >
                           {matchedCouriers.map((c) => (
                             <MenuItem key={c.courierId} value={c.courierId}>
-                              {c.name} — {c.zone}
+                              {c.name} — {c.zone}{c.sameArea ? "" : " (خارج المنطقة)"}
                             </MenuItem>
                           ))}
                           {matchedCouriers.length === 0 && (
                             <MenuItem disabled value="">
-                              لا يوجد مندوب في منطقة {group.hub}
+                              لا يوجد مندوب متاح
                             </MenuItem>
                           )}
                         </Select>
