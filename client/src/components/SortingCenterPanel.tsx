@@ -79,7 +79,6 @@ export function SortingCenterPanel({
 
   const b2bStandard = orders.filter(
     (o) =>
-      o.orderType === "B2B" &&
       o.serviceType !== "EXPRESS" &&
       o.opsStatus === "APPROVED" &&
       !["DELIVERED", "CANCELLED", "DELIVERY_FAILED", "RETURNED_TO_SENDER"].includes(o.status),

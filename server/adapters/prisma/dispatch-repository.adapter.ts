@@ -437,7 +437,6 @@ export class PrismaDispatchRepository
         where: {
           id: orderId,
           courierId,
-          isB2B: true,
           sortingStage: "PICKUP_FOR_SORTING",
           courierAccept: "ACCEPTED",
           status: { in: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP"] },

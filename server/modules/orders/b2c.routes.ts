@@ -239,6 +239,7 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
       courierAccept: meta?.courierAccept ?? "NONE",
       failureReason: meta?.failureReason ?? null,
       cancelRequest: meta?.cancelRequest ?? null,
+      sortingStage: meta?.sortingStage ?? null,
       etaMinutes: result.order.etaMinutes ?? null,
       etaSetAt: result.order.etaSetAt ?? null,
     },

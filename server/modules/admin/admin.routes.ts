@@ -1561,7 +1561,7 @@ adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), as
       titleAr: "تحديث حالة طردك",
       bodyAr: STAGE_MESSAGES[stage],
       orderId,
-    });
+    }, { skipWhenSortingStage: stage === "PARCEL_PICKED_UP" ? ["SORTED_FOR_DELIVERY"] : [] });
   }
   res.json({ ok: true, status: stage, messageAr: "تم تحديث مرحلة الطرد وإشعار الزبون" });
 });
@@ -1596,7 +1596,7 @@ adminRouter.post("/orders/:orderId/courier-accepted", validate(adminSchemas.orde
     titleAr: "تحديث حالة طردك",
     bodyAr: "المندوب في الطريق إليك.",
     orderId,
-  });
+  }, { skipWhenSortingStage: ["PICKUP_FOR_SORTING"] });
   res.json({ ok: true, messageAr: "تم تسجيل قبول المندوب وإشعار الزبون" });
 });
 

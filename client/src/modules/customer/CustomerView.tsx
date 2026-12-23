@@ -136,6 +136,7 @@ interface TrackedOrder {
   courierPhone?: string | null;
   courierAvatar?: string | null;
   courierVehicle?: string | null;
+  sortingStage?: string | null;
   feeAmount?: number;
   opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
   opsNote?: string | null;
@@ -148,6 +149,42 @@ interface TrackedOrder {
   recipient?: { name?: string; address?: { governorate?: string; area?: string; details?: string } };
   createdAt?: string;
   timeline: Array<{ status: string; note?: string; occurredAt: string }>;
+}
+
+const DIRECT_STAGE_LABELS = ["قبول الطلب", "في الطريق إليك", "استلمت الطرد", "تم تسليم الطرد"];
+const SORTED_STAGE_LABELS = [
+  "قبول الطلب",
+  "استلمنا الطرد من المُرسِل",
+  "وصل إلى مركز الفرز",
+  "في الطريق إليك",
+  "تم تسليم الطرد",
+];
+
+/**
+ * Customer-facing progress. An urgent order goes straight to the recipient (four stages); a non-urgent order
+ * passes the sorting centre first (five stages). Operations' internal steps never appear here.
+ */
+function customerStageInfo(o: {
+  status: string;
+  opsStatus?: string;
+  courierAccept?: string;
+  sortingStage?: string | null;
+}): { index: number; labels: string[]; chip: string } {
+  const sorted = Boolean(o.sortingStage);
+  const labels = sorted ? SORTED_STAGE_LABELS : DIRECT_STAGE_LABELS;
+  const pickedUp = o.status === "PARCEL_PICKED_UP" || o.status === "OUT_FOR_DELIVERY";
+  let index = 0;
+  if (o.status === "DELIVERED") index = labels.length;
+  else if (sorted) {
+    if (o.sortingStage === "SORTED_FOR_DELIVERY" && (o.courierAccept === "ACCEPTED" || pickedUp)) index = 4;
+    else if (o.sortingStage === "IN_SORTING_CENTER" || o.sortingStage === "SORTED_FOR_DELIVERY") index = 3;
+    else if (o.sortingStage === "PICKUP_FOR_SORTING" && pickedUp) index = 2;
+    else if (o.opsStatus === "APPROVED") index = 1;
+  } else if (pickedUp) index = 3;
+  else if (o.courierAccept === "ACCEPTED") index = 2;
+  else if (o.opsStatus === "APPROVED") index = 1;
+  const chip = index === 0 ? "بانتظار الموافقة" : index === 1 ? "تم قبول الطلب" : labels[index - 1];
+  return { index, labels, chip };
 }
 
 /** A pill-shaped yes/no switch: the knob slides to the chosen side and the label shows the answer. */
@@ -353,6 +390,7 @@ export function CustomerView({
       assignedCourierName?: string | null;
       assignedCourierAvatar?: string | null;
       assignedCourierVehicle?: string | null;
+      sortingStage?: string | null;
       assignedCourierPhone?: string | null;
       quote?: { feeAmount: number };
       opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
@@ -1089,10 +1127,12 @@ export function CustomerView({
             {/* Recent Order Rows (live from /api/b2c/orders) */}
             {recentOrders.map((ord) => {
               const base = ORDER_STATUS_AR[ord.status] ?? { label: ord.status, color: "primary" as const };
-              // The courier is "on the way" only once the courier accepted the assignment.
+              // Active orders show the customer-facing stage; terminal states keep their own wording.
+              const stageNow = customerStageInfo(ord);
               const st =
-                ord.status === "COURIER_ASSIGNED" && ord.courierAccept === "ACCEPTED"
-                  ? { label: "في الطريق إليك", color: "primary" as const }
+                ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED", "PARCEL_PICKED_UP", "PICKED_UP", "OUT_FOR_DELIVERY"].includes(ord.status) &&
+                ord.opsStatus !== "REJECTED"
+                  ? { label: stageNow.chip, color: stageNow.index === 0 ? ("warning" as const) : ("primary" as const) }
                   : base;
               return (
               <Card
@@ -1107,6 +1147,7 @@ export function CustomerView({
                     courierPhone: ord.assignedCourierPhone ?? null,
                     courierAvatar: ord.assignedCourierAvatar ?? null,
                     courierVehicle: ord.assignedCourierVehicle ?? null,
+                    sortingStage: ord.sortingStage ?? null,
                     feeAmount: ord.quote?.feeAmount,
                     opsStatus: ord.opsStatus ?? "PENDING",
                     opsNote: ord.opsNote ?? null,
@@ -1834,22 +1875,9 @@ export function CustomerView({
             {(() => {
               const renderOrderDetailsBody = (ordData: TrackedOrder) => {
                 // Four stages: order accepted, courier assigned and on the way, picked up from the sender, delivered.
-                const stageIndex =
-                  ordData.status === "DELIVERED"
-                    ? 4
-                    : ordData.status === "OUT_FOR_DELIVERY" || ordData.status === "PARCEL_PICKED_UP"
-                      ? 3
-                      : ordData.courierAccept === "ACCEPTED"
-                        ? 2
-                        : ordData.opsStatus === "APPROVED"
-                          ? 1
-                          : 0;
-                const stages = [
-                  { step: 1, label: "قبول الطلب" },
-                  { step: 2, label: "في الطريق إليك" },
-                  { step: 3, label: "استلمت الطرد" },
-                  { step: 4, label: "تم تسليم الطرد" },
-                ];
+                const stageInfo = customerStageInfo(ordData);
+                const stageIndex = stageInfo.index;
+                const stages = stageInfo.labels.map((label, i) => ({ step: i + 1, label }));
                 return (
                   <Box
                     onClick={(e) => e.stopPropagation()}
@@ -2137,6 +2165,7 @@ export function CustomerView({
                                   courierPhone: ord.assignedCourierPhone ?? null,
                     courierAvatar: ord.assignedCourierAvatar ?? null,
                     courierVehicle: ord.assignedCourierVehicle ?? null,
+                    sortingStage: ord.sortingStage ?? null,
                                   feeAmount: ord.quote?.feeAmount,
                                   opsStatus: ord.opsStatus ?? "PENDING",
                                   opsNote: ord.opsNote ?? null,
@@ -2166,17 +2195,9 @@ export function CustomerView({
                                 <Chip
                                   size="small"
                                   label={
-                                    ord.status === "DELIVERED"
-                                      ? "تم تسليم الطرد"
-                                      : ord.opsStatus === "REJECTED" || ord.status === "CANCELLED"
-                                        ? "ملغي / مرفوض"
-                                        : ord.status === "OUT_FOR_DELIVERY" || ord.status === "PARCEL_PICKED_UP"
-                                          ? "استلمت الطرد"
-                                            : ord.courierAccept === "ACCEPTED"
-                                              ? "في الطريق إليك"
-                                              : ord.opsStatus === "APPROVED"
-                                                ? "تم قبول الطلب"
-                                                : "بانتظار الموافقة"
+                                    ord.opsStatus === "REJECTED" || ord.status === "CANCELLED"
+                                      ? "ملغي / مرفوض"
+                                      : customerStageInfo(ord).chip
                                   }
                                   color={
                                     ord.status === "DELIVERED"

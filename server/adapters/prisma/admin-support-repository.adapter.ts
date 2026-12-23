@@ -574,7 +574,6 @@ export class PrismaAdminSupportRepository
       const orders = await tx.order.findMany({
         where: {
           id: { in: orderIds },
-          isB2B: true,
           serviceType: "STANDARD",
           opsStatus: { not: "REJECTED" },
           // PARCEL_PICKED_UP: the courier collected it from the store but has not marked the hand-over yet.

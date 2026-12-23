@@ -92,6 +92,8 @@ export interface B2COrder {
   assignedCourierPhone?: string | null;
   assignedCourierAvatar?: string | null;
   assignedCourierVehicle?: string | null;
+  /** Sorting-centre stage of a non-urgent order; null for orders delivered directly. */
+  sortingStage?: string | null;
   receipt: PaymentReceipt | null;
   /** Delivery time Operations set when approving or assigning (Story 16). */
   etaMinutes?: number | null;

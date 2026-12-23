@@ -145,6 +145,9 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
         titleAr: "تحديث حالة طردك",
         bodyAr: last.targetStatus === "DELIVERED" ? "تم تسليم الطرد للمستلم." : "استلمت الطرد من المُرسِل.",
         orderId: last.orderId,
+      }, {
+        // Collecting the parcel from the sorting centre is not "picked up from the sender" again.
+        skipWhenSortingStage: last.targetStatus === "DELIVERED" ? [] : ["SORTED_FOR_DELIVERY"],
       });
     }
   }
@@ -360,7 +363,7 @@ courierRouter.post("/accept", validate(courierSchemas.accept), async (req, res) 
       titleAr: "تم قبول طلبك — السائق في الطريق إليك",
       bodyAr: "وافق السائق على طلبك وهو الآن في الطريق إليك لاستلام الطرد.",
       orderId,
-    });
+    }, { skipWhenSortingStage: ["PICKUP_FOR_SORTING"] });
     res.json({ ok: true, order: out.order });
     return;
   }
@@ -605,6 +608,12 @@ courierRouter.post("/handover-sorting", validate(courierSchemas.handover), async
       trackingNumber: out.trackingNumber,
     });
   }
+  await notifyOrderCustomer({
+    eventType: "DELIVERY_STAGE_UPDATED",
+    titleAr: "تحديث حالة طردك",
+    bodyAr: "وصل الطرد إلى مركز الفرز.",
+    orderId,
+  }, { customerOnly: true });
   res.json({ ok: true, messageAr: "تم تسليم الطلب لنقطة الفرز" });
 });
 
@@ -658,7 +667,7 @@ courierRouter.post("/respond", validate(courierSchemas.respond), async (req, res
       titleAr: "تم قبول طلبك — السائق في الطريق إليك",
       bodyAr: "قبل السائق طلبك وهو الآن في الطريق إليك لاستلام الطرد.",
       orderId,
-    });
+    }, { skipWhenSortingStage: ["PICKUP_FOR_SORTING"] });
   }
   res.json({
     ok: true,

@@ -234,6 +234,7 @@ export class PrismaOrderRepository implements OrderRepository {
       courierAccept: row.courierAccept,
       failureReason: row.failureReason,
       cancelRequest: row.cancelRequest,
+      sortingStage: row.sortingStage ?? null,
       createdAt: row.createdAt,
     }));
   }
@@ -247,6 +248,7 @@ export class PrismaOrderRepository implements OrderRepository {
         courierAccept: true,
         failureReason: true,
         cancelRequest: true,
+        sortingStage: true,
         courier: { select: { phone: true } },
       },
     });
@@ -257,6 +259,7 @@ export class PrismaOrderRepository implements OrderRepository {
           courierAccept: row.courierAccept,
           failureReason: row.failureReason,
           cancelRequest: row.cancelRequest,
+          sortingStage: row.sortingStage ?? null,
           courierPhone: row.courier?.phone ?? null,
         }
       : {
@@ -265,6 +268,7 @@ export class PrismaOrderRepository implements OrderRepository {
           courierAccept: "NONE",
           failureReason: null,
           cancelRequest: null,
+          sortingStage: null,
           courierPhone: null,
         };
   }
