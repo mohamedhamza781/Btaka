@@ -87,7 +87,9 @@ export function useRealtimeNotifications(
         setUnreadCount((c) => c + 1);
         onEvent(parsed);
 
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        // While the app is open the in-app notice already shows; a system banner as well would be a repeat.
+        const appVisible = typeof document !== "undefined" && document.visibilityState === "visible";
+        if (!appVisible && typeof Notification !== "undefined" && Notification.permission === "granted") {
           if ("serviceWorker" in navigator) {
             void navigator.serviceWorker.ready.then((reg) => {
               void reg.showNotification(parsed.titleAr, {

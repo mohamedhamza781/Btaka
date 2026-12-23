@@ -102,12 +102,28 @@ export function registerNotificationStream(
   });
 }
 
+/** An identical notice for the same order and audience inside this window is a repeat, not news. */
+const REPEAT_WINDOW_MS = 8_000;
+const recentNotices = new Map<string, number>();
+
+function isRepeatedNotice(input: Omit<RealtimeNotificationEvent, "id" | "createdAt">): boolean {
+  const now = Date.now();
+  for (const [key, at] of recentNotices) {
+    if (now - at > REPEAT_WINDOW_MS) recentNotices.delete(key);
+  }
+  const key = [input.channel, input.targetId ?? "", input.eventType, input.orderId ?? "", input.titleAr, input.bodyAr].join("|");
+  if (recentNotices.has(key)) return true;
+  recentNotices.set(key, now);
+  return false;
+}
+
 /**
  * Broadcasts a real-time notification event to matching connected SSE subscribers.
  */
 export function publishNotification(
   input: Omit<RealtimeNotificationEvent, "id" | "createdAt">,
 ): void {
+  if (isRepeatedNotice(input)) return;
   const event: RealtimeNotificationEvent = {
     ...input,
     // The random part keeps ids unique across restarts and instances.
