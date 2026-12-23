@@ -137,6 +137,7 @@ interface TrackedOrder {
   courierAvatar?: string | null;
   courierVehicle?: string | null;
   sortingStage?: string | null;
+  serviceType?: string;
   feeAmount?: number;
   opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
   opsNote?: string | null;
@@ -169,8 +170,10 @@ function customerStageInfo(o: {
   opsStatus?: string;
   courierAccept?: string;
   sortingStage?: string | null;
+  serviceType?: string;
 }): { index: number; labels: string[]; chip: string } {
-  const sorted = Boolean(o.sortingStage);
+  // Every non-urgent order follows the sorting route, even before Operations route it to the sorting centre.
+  const sorted = Boolean(o.sortingStage) || o.serviceType === "STANDARD";
   const labels = sorted ? SORTED_STAGE_LABELS : DIRECT_STAGE_LABELS;
   const pickedUp = o.status === "PARCEL_PICKED_UP" || o.status === "OUT_FOR_DELIVERY";
   let index = 0;
@@ -178,7 +181,7 @@ function customerStageInfo(o: {
   else if (sorted) {
     if (o.sortingStage === "SORTED_FOR_DELIVERY" && (o.courierAccept === "ACCEPTED" || pickedUp)) index = 4;
     else if (o.sortingStage === "IN_SORTING_CENTER" || o.sortingStage === "SORTED_FOR_DELIVERY") index = 3;
-    else if (o.sortingStage === "PICKUP_FOR_SORTING" && pickedUp) index = 2;
+    else if ((!o.sortingStage || o.sortingStage === "PICKUP_FOR_SORTING") && pickedUp) index = 2;
     else if (o.opsStatus === "APPROVED") index = 1;
   } else if (pickedUp) index = 3;
   else if (o.courierAccept === "ACCEPTED") index = 2;
@@ -391,6 +394,7 @@ export function CustomerView({
       assignedCourierAvatar?: string | null;
       assignedCourierVehicle?: string | null;
       sortingStage?: string | null;
+      serviceType?: string;
       assignedCourierPhone?: string | null;
       quote?: { feeAmount: number };
       opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
@@ -1148,6 +1152,7 @@ export function CustomerView({
                     courierAvatar: ord.assignedCourierAvatar ?? null,
                     courierVehicle: ord.assignedCourierVehicle ?? null,
                     sortingStage: ord.sortingStage ?? null,
+                    serviceType: ord.serviceType,
                     feeAmount: ord.quote?.feeAmount,
                     opsStatus: ord.opsStatus ?? "PENDING",
                     opsNote: ord.opsNote ?? null,
@@ -2166,6 +2171,7 @@ export function CustomerView({
                     courierAvatar: ord.assignedCourierAvatar ?? null,
                     courierVehicle: ord.assignedCourierVehicle ?? null,
                     sortingStage: ord.sortingStage ?? null,
+                    serviceType: ord.serviceType,
                                   feeAmount: ord.quote?.feeAmount,
                                   opsStatus: ord.opsStatus ?? "PENDING",
                                   opsNote: ord.opsNote ?? null,
