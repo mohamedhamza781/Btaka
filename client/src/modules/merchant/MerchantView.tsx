@@ -7,6 +7,7 @@ import {
   CardContent,
   Chip,
   FormControl,
+  FormHelperText,
   Grid2,
   InputAdornment,
   InputLabel,
@@ -35,7 +36,7 @@ import {
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
-import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
+import { CurrencyText } from "../../components/TablePrimitives.tsx";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
@@ -76,17 +77,6 @@ interface ChatMessage {
   hasAttachment?: boolean;
 }
 
-/** One more person in the same order (Story 30). */
-interface ExtraParcel {
-  key: string;
-  value: string;
-  name: string;
-  phone: string;
-  area: string;
-  details: string;
-  brief: string;
-}
-
 export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null } = {}) {
   const merchantId = merchant?.userId || "merch_1";
   const [orders, setOrders] = useState<MerchantOrderItem[]>([]);
@@ -94,7 +84,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"orders" | "create" | "chat">("orders");
   const [orderSearch, setOrderSearch] = useState("");
-  const [readinessFilter, setReadinessFilter] = useState("ALL");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [parcelBrief, setParcelBrief] = useState("");
@@ -103,9 +92,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [pickupDetails, setPickupDetails] = useState("");
   const [deliveryArea, setDeliveryArea] = useState("");
   const [deliveryDetails, setDeliveryDetails] = useState("");
-  const [readinessStatus, setReadinessStatus] = useState<
-    "READY_FOR_PICKUP" | "NEEDS_PREPARATION"
-  >("NEEDS_PREPARATION");
   const [serviceType, setServiceType] = useState<"STANDARD" | "EXPRESS">("STANDARD");
   const [paymentMethod, setPaymentMethod] = useState<"BANK_CARD" | "E_WALLET">("BANK_CARD");
   const [receiptFileName, setReceiptFileName] = useState("");
@@ -113,7 +99,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [intakeStatus, setIntakeStatus] = useState<{ accepting: boolean; pauseMessageAr?: string }>({
     accepting: true,
   });
-  const [extras, setExtras] = useState<ExtraParcel[]>([]);
   const storePhoneKey = `batka_store_phone_${merchantId}`;
   const [storePhone, setStorePhone] = useState(() => localStorage.getItem(storePhoneKey) ?? "");
   const [total, setTotal] = useState<number | null>(null);
@@ -199,11 +184,8 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     parcelBrief: brief,
     parcelValue: Number(value) > 0 ? Number(value) : 0,
   });
-  const setExtra = (key: string, patch: Partial<ExtraParcel>) =>
-    setExtras((list) => list.map((x) => (x.key === key ? { ...x, ...patch } : x)));
-
   // The amount to transfer, once every area is chosen.
-  const deliveryAreas = [deliveryArea, ...extras.map((x) => x.area)];
+  const deliveryAreas = [deliveryArea];
   const quoteKey = [pickupArea, serviceType, ...deliveryAreas].join("|");
   useEffect(() => {
     setTotal(null);
@@ -235,21 +217,16 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       pickupAddress: addressOf(pickupArea, pickupDetails),
 
       serviceType,
-      readinessStatus,
-      expectedReadyAt:
-        readinessStatus === "NEEDS_PREPARATION"
-          ? new Date(Date.now() + 3600_000).toISOString()
-          : null,
+      readinessStatus: "READY_FOR_PICKUP" as const,
+      expectedReadyAt: null,
       paymentMethod,
       receiptUrl: receiptPreviewUrl || null,
       pickupPhone: storePhone.trim(),
     };
     localStorage.setItem(storePhoneKey, storePhone.trim());
-    const url = extras.length ? "/api/b2b/orders/batch" : "/api/b2b/orders";
-    const body = extras.length
-      ? { ...shared, parcels: [first, ...extras.map((x) => person(x.name, x.phone, x.area, x.details, x.brief, x.value))] }
-      : { ...shared, ...first, merchantId };
-    const summary = `${pickupArea} ← ${deliveryAreas.join("، ")} — ${extras.length ? `${extras.length + 1} طرود` : parcelBrief || "طرد"}`;
+    const url = "/api/b2b/orders";
+    const body = { ...shared, ...first, merchantId };
+    const summary = `${pickupArea} ← ${deliveryArea} — ${parcelBrief || "طرد"}`;
     const requestId = (requestIdRef.current ??= crypto.randomUUID());
     const result = await sendOrder({ url, body, requestId });
     if (result.state === "retry") {
@@ -268,8 +245,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       requestIdRef.current = null;
       setReceiptFileName("");
       setReceiptPreviewUrl("");
-      setExtras([]);
-    setParcelValue("");
+      setParcelValue("");
       setTab("orders");
       showDialog({
         kind: "warning",
@@ -295,7 +271,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     requestIdRef.current = null;
     setReceiptFileName("");
     setReceiptPreviewUrl("");
-    setExtras([]);
     setParcelValue("");
     setTab("orders");
     await loadOrders();
@@ -308,19 +283,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       primaryActionLabel: "عرض قائمة الطلبات",
       onPrimaryAction: () => setTab("orders"),
     });
-  }
-
-  async function handleMarkReady(orderId: string) {
-    const res = await fetch(`/api/b2b/orders/${orderId}/ready`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ merchantId }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      showToast("تم تأكيد جاهزية الطرد وإشعار الإدارة للتعيين", "success");
-      await loadOrders();
-    }
   }
 
   async function handleSendChat(e: FormEvent) {
@@ -341,22 +303,20 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     }
   }
 
-  const readyCount = orders.filter((o) => o.readinessStatus === "READY_FOR_PICKUP").length;
-  const prepCount = orders.filter((o) => o.readinessStatus === "NEEDS_PREPARATION").length;
+  const expressCount = orders.filter((o) => o.serviceType === "EXPRESS").length;
+  const standardCount = orders.length - expressCount;
   const filteredOrders = orders.filter((o) => {
     const matchesSearch =
       o.trackingNumber.toLowerCase().includes(orderSearch.trim().toLowerCase()) ||
       o.customer.name.includes(orderSearch.trim());
-    const matchesReadiness =
-      readinessFilter === "ALL" || o.readinessStatus === readinessFilter;
-    return matchesSearch && matchesReadiness;
+    return matchesSearch;
   });
 
   return (
     <DashboardShell
       portalTitle="لوحة المتجر"
       pageTitle="بوابة المتاجر والمنشآت (B2B)"
-      pageSubtitle="إدارة طلبات الزبائن وحالة الجاهزية وفق اتفاقية المتجر"
+      pageSubtitle="إدارة طلبات الزبائن وفق اتفاقية المتجر"
       navItems={[
         { id: "orders", label: "طلباتي الحالية", icon: <Inventory2Icon fontSize="small" /> },
         { id: "create", label: "إنشاء طلب توصيل", icon: <AddCircleOutlineIcon fontSize="small" /> },
@@ -392,14 +352,14 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             icon={<ShippingIcon color="primary" />}
           />
           <KpiStatCard
-            title="جاهز للاستلام"
-            value={readyCount}
+            title="توصيل سريع فوري"
+            value={expressCount}
             valueColor="success.main"
             icon={<ReadyIcon color="success" />}
           />
           <KpiStatCard
-            title="بانتظار التجهيز"
-            value={prepCount}
+            title="توصيل عادي (عبر الفرز)"
+            value={standardCount}
             valueColor="warning.main"
             icon={<PendingIcon color="warning" />}
           />
@@ -521,68 +481,10 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     required
                   />
                 </Grid2>
-                {extras.map((x, index) => (
-                  <Grid2 key={x.key} size={{ xs: 12 }}>
-                    <Box sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 2 }}>
-                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
-                        <Typography fontWeight={800}>الطرد رقم {index + 2}</Typography>
-                        <Button size="small" color="error" onClick={() => setExtras((l) => l.filter((o) => o.key !== x.key))}>
-                          حذف
-                        </Button>
-                      </Box>
-                      <Grid2 container spacing={2}>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField fullWidth required label="اسم الزبون" value={x.name}
-                            onChange={(e) => setExtra(x.key, { name: e.target.value })} />
-                        </Grid2>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField fullWidth required label="هاتف الزبون" value={x.phone}
-                            onChange={(e) => setExtra(x.key, { phone: e.target.value })} />
-                        </Grid2>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField select fullWidth required label="منطقة التسليم" value={x.area}
-                            onChange={(e) => setExtra(x.key, { area: e.target.value })}>
-                            {zones.map((z) => (
-                              <MenuItem key={z.name} value={z.name}>{z.name}</MenuItem>
-                            ))}
-                          </TextField>
-                        </Grid2>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField fullWidth required label="تفاصيل عنوان التسليم" value={x.details}
-                            onChange={(e) => setExtra(x.key, { details: e.target.value })} />
-                        </Grid2>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField fullWidth required label="وصف الطرد" value={x.brief}
-                            onChange={(e) => setExtra(x.key, { brief: e.target.value })} />
-                        </Grid2>
-                        <Grid2 size={{ xs: 12, sm: 6 }}>
-                          <TextField fullWidth type="number" label="قيمة الطرد (₪)" value={x.value}
-                            onChange={(e) => setExtra(x.key, { value: e.target.value })} />
-                        </Grid2>
-                      </Grid2>
-                    </Box>
-                  </Grid2>
-                ))}
-                <Grid2 size={{ xs: 12 }}>
-                  <Button
-                    fullWidth
-                    variant="outlined"
-                    disabled={extras.length >= 19}
-                    onClick={() =>
-                      setExtras((l) => [
-                        ...l,
-                        { key: crypto.randomUUID(), name: "", phone: "", area: "", details: "", brief: "", value: "" },
-                      ])
-                    }
-                  >
-                    + إضافة طرد لشخص آخر
-                  </Button>
-                </Grid2>
                 {total !== null && (
                   <Grid2 size={{ xs: 12 }}>
                     <Alert severity="info" sx={{ borderRadius: 2 }}>
                       المبلغ المطلوب تحويله: <strong>{total} ₪</strong>
-                      {extras.length > 0 && ` عن ${extras.length + 1} طرود — بتحويل واحد وإشعار واحد`}
                     </Alert>
                   </Grid2>
                 )}
@@ -597,23 +499,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <MenuItem value="STANDARD">توصيل عادي (يمر بمركز الفرز حسب المنطقة)</MenuItem>
                       <MenuItem value="EXPRESS">توصيل سريع فوري (بدون فرز — تكلفة مختلفة)</MenuItem>
                     </Select>
-                  </FormControl>
-                </Grid2>
-                <Grid2 size={{ xs: 12, sm: 6 }}>
-                  <FormControl fullWidth>
-                    <InputLabel>حالة الجاهزية</InputLabel>
-                    <Select
-                      label="حالة الجاهزية"
-                      value={readinessStatus}
-                      onChange={(e) =>
-                        setReadinessStatus(
-                          e.target.value as "READY_FOR_PICKUP" | "NEEDS_PREPARATION",
-                        )
-                      }
-                    >
-                      <MenuItem value="READY_FOR_PICKUP">جاهز للاستلام الآن</MenuItem>
-                      <MenuItem value="NEEDS_PREPARATION">يحتاج إلى تجهيز</MenuItem>
-                    </Select>
+                    <FormHelperText>
+                      {serviceType === "EXPRESS"
+                        ? "يُسند مباشرة لمندوب توصيل يستلمه من المتجر ويوصله للزبون دون المرور بالفرز."
+                        : "يستلمه المندوب من المتجر إلى مركز الفرز، ثم يُوجَّه مندوب توصيل حسب منطقة الزبون."}
+                    </FormHelperText>
                   </FormControl>
                 </Grid2>
                 <Grid2 size={{ xs: 12, sm: 6 }}>
@@ -729,41 +619,25 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     ),
                   }}
                 />
-                <FormControl size="small" sx={{ minWidth: 160 }}>
-                  <InputLabel>الجاهزية</InputLabel>
-                  <Select
-                    label="الجاهزية"
-                    value={readinessFilter}
-                    onChange={(e) => setReadinessFilter(e.target.value)}
-                  >
-                    <MenuItem value="ALL">الكل</MenuItem>
-                    <MenuItem value="READY_FOR_PICKUP">جاهز للاستلام</MenuItem>
-                    <MenuItem value="NEEDS_PREPARATION">يحتاج تجهيز</MenuItem>
-                  </Select>
-                </FormControl>
               </Stack>
             </Stack>
 
             <TableContainer>
               <Table sx={{ minWidth: 780 }}>
                 <colgroup>
-                  <col style={{ width: "13%" }} />
                   <col style={{ width: "16%" }} />
-                  <col style={{ width: "18%" }} />
-                  <col style={{ width: "15%" }} />
-                  <col style={{ width: "16%" }} />
-                  <col style={{ width: "10%" }} />
-                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "22%" }} />
+                  <col style={{ width: "26%" }} />
+                  <col style={{ width: "22%" }} />
+                  <col style={{ width: "14%" }} />
                 </colgroup>
                 <TableHead>
                   <TableRow>
                     <TableCell>رقم التتبع</TableCell>
                     <TableCell>الزبون</TableCell>
                     <TableCell>الحالة الحالية</TableCell>
-                    <TableCell>الجاهزية</TableCell>
                     <TableCell>المندوب المعين</TableCell>
                     <TableCell>الرسوم</TableCell>
-                    <TableCell align="left">إجراء</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -838,7 +712,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                           />
                         )}
                       </TableCell>
-                      <TableCell>{o.readinessStatus}</TableCell>
                       <TableCell>
                         {o.assignedCourier
                           ? `${o.assignedCourier.name} · ${o.assignedCourier.phone}`
@@ -847,26 +720,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell>
                         <CurrencyText amount={o.feeAmount} />
                       </TableCell>
-                      <TableActionsCell align="left">
-                        {o.readinessStatus === "NEEDS_PREPARATION" ? (
-                          <Button
-                            variant="contained"
-                            color="primary"
-                            size="small"
-                            onClick={() => void handleMarkReady(o.orderId)}
-                            sx={{ borderRadius: 999, fontWeight: 700 }}
-                          >
-                            جاهز للاستلام
-                          </Button>
-                        ) : (
-                          <Chip label="جاهز" size="small" color="success" />
-                        )}
-                      </TableActionsCell>
                     </TableRow>
                   ))}
                   {filteredOrders.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                      <TableCell colSpan={5} align="center" sx={{ py: 4, color: "text.secondary" }}>
                         لا توجد طلبات مطابقة للبحث.
                       </TableCell>
                     </TableRow>
