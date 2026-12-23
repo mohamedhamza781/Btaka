@@ -179,11 +179,13 @@ b2bRouter.post("/orders/batch", validate(b2bSchemas.createBatch), async (req, re
 
 b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
   const merchantId = String(res.locals.userId);
-  if (!isUploadedReceipt(req.body?.receiptUrl)) {
+  // A store order carries no transfer: the store settles later and Operations set the delivery fee.
+  const prepaid = Boolean(req.body?.paymentMethod);
+  if (prepaid && !isUploadedReceipt(req.body?.receiptUrl)) {
     res.status(400).json(RECEIPT_REQUIRED);
     return;
   }
-  if (prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), req.body.paymentMethod)) {
+  if (prepaid && prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), req.body.paymentMethod)) {
     res.status(503).json(PAYMENT_NOT_CONFIGURED);
     return;
   }
@@ -207,9 +209,11 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
     }
   }
   try {
-    const receiptUrl = prismaMerchant
-      ? await storeImage(req.body.receiptUrl, "receipts")
-      : req.body.receiptUrl;
+    const receiptUrl = !prepaid
+      ? null
+      : prismaMerchant
+        ? await storeImage(req.body.receiptUrl, "receipts")
+        : req.body.receiptUrl;
     const cfg = prismaConfigRepo ? await prismaConfigRepo.getOperationsConfig() : null;
     const result = await createB2BOrder(
       {
@@ -258,7 +262,9 @@ b2bRouter.post("/orders", validate(b2bSchemas.create), async (req, res) => {
         channel,
         eventType: "NEW_B2B_ORDER",
         titleAr: "طلب جديد من متجر",
-        bodyAr: `وصل طلب (${result.order.trackingNumber}) مع إشعار الدفع بانتظار المراجعة.`,
+        bodyAr: prepaid
+          ? `وصل طلب (${result.order.trackingNumber}) مع إشعار الدفع بانتظار المراجعة.`
+          : `وصل طلب (${result.order.trackingNumber}) بانتظار تحديد سعر التوصيل والموافقة.`,
         orderId: result.order.orderId,
         trackingNumber: result.order.trackingNumber,
       });

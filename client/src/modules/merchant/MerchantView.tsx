@@ -28,7 +28,6 @@ import {
   AddCircleOutline as AddCircleOutlineIcon,
   ChatBubbleOutline as ChatIcon,
   CheckCircleOutline as ReadyIcon,
-  CloudUploadOutlined as UploadIcon,
   Inventory2Outlined as Inventory2Icon,
   LocalShippingOutlined as ShippingIcon,
   Schedule as PendingIcon,
@@ -40,7 +39,6 @@ import { CurrencyText } from "../../components/TablePrimitives.tsx";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
-import { TransferDetails } from "../../components/TransferDetails.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { orderStatusLabel } from "../../utils/labels.ts";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
@@ -93,15 +91,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [deliveryArea, setDeliveryArea] = useState("");
   const [deliveryDetails, setDeliveryDetails] = useState("");
   const [serviceType, setServiceType] = useState<"STANDARD" | "EXPRESS">("STANDARD");
-  const [paymentMethod, setPaymentMethod] = useState<"BANK_CARD" | "E_WALLET">("BANK_CARD");
-  const [receiptFileName, setReceiptFileName] = useState("");
-  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
   const [intakeStatus, setIntakeStatus] = useState<{ accepting: boolean; pauseMessageAr?: string }>({
     accepting: true,
   });
   const storePhoneKey = `batka_store_phone_${merchantId}`;
   const [storePhone, setStorePhone] = useState(() => localStorage.getItem(storePhoneKey) ?? "");
-  const [total, setTotal] = useState<number | null>(null);
   const { showDialog, showToast } = useNotify();
   const [chatInput, setChatInput] = useState("");
   const [chatPhoto, setChatPhoto] = useState("");
@@ -184,32 +178,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     parcelBrief: brief,
     parcelValue: Number(value) > 0 ? Number(value) : 0,
   });
-  // The amount to transfer, once every area is chosen.
-  const deliveryAreas = [deliveryArea];
-  const quoteKey = [pickupArea, serviceType, ...deliveryAreas].join("|");
-  useEffect(() => {
-    setTotal(null);
-    if (!pickupArea || deliveryAreas.some((a) => !a)) return;
-    let stale = false;
-    void fetch("/api/b2b/quote", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pickupAddress: addressOf(pickupArea, "-"),
-        serviceType,
-        deliveries: deliveryAreas.map((a) => addressOf(a, "-")),
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!stale && data.ok) setTotal(data.total);
-      })
-      .catch(() => { });
-    return () => {
-      stale = true;
-    };
-  }, [quoteKey, zones]);
-
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     const first = person(customerName, customerPhone, deliveryArea, deliveryDetails, parcelBrief, parcelValue);
@@ -219,8 +187,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       serviceType,
       readinessStatus: "READY_FOR_PICKUP" as const,
       expectedReadyAt: null,
-      paymentMethod,
-      receiptUrl: receiptPreviewUrl || null,
       pickupPhone: storePhone.trim(),
     };
     localStorage.setItem(storePhoneKey, storePhone.trim());
@@ -243,8 +209,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
         return;
       }
       requestIdRef.current = null;
-      setReceiptFileName("");
-      setReceiptPreviewUrl("");
       setParcelValue("");
       setTab("orders");
       showDialog({
@@ -269,8 +233,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
       return;
     }
     requestIdRef.current = null;
-    setReceiptFileName("");
-    setReceiptPreviewUrl("");
     setParcelValue("");
     setTab("orders");
     await loadOrders();
@@ -481,13 +443,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     required
                   />
                 </Grid2>
-                {total !== null && (
-                  <Grid2 size={{ xs: 12 }}>
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>
-                      المبلغ المطلوب تحويله: <strong>{total} ₪</strong>
-                    </Alert>
-                  </Grid2>
-                )}
                 <Grid2 size={{ xs: 12, sm: 6 }}>
                   <FormControl fullWidth>
                     <InputLabel>نوع التوصيل</InputLabel>
@@ -506,79 +461,15 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     </FormHelperText>
                   </FormControl>
                 </Grid2>
-                <Grid2 size={{ xs: 12, sm: 6 }}>
-                  <FormControl fullWidth>
-                    <InputLabel>طريقة الدفع</InputLabel>
-                    <Select
-                      label="طريقة الدفع"
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value as "BANK_CARD" | "E_WALLET")}
-                    >
-                      <MenuItem value="BANK_CARD">تحويل بنكي / بطاقة</MenuItem>
-                      <MenuItem value="E_WALLET">محفظة إلكترونية</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Grid2>
                 <Grid2 size={{ xs: 12 }}>
-                  <TransferDetails method={paymentMethod} />
-                </Grid2>
-                <Grid2 size={{ xs: 12, sm: 6 }}>
-                  <Box
-                    component="label"
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 1.5,
-                      p: 1.5,
-                      borderRadius: 2,
-                      border: "1px dashed #1241B0",
-                      bgcolor: "#F8FAFC",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="file"
-                      accept="image/*"
-                      hidden
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          setReceiptFileName(file.name);
-                          try {
-                            const dataUrl = await readReceiptFileAsDataUrl(file);
-                            setReceiptPreviewUrl(dataUrl);
-                          } catch {
-                            showDialog({
-                              kind: "error",
-                              title: "ملف غير صالح",
-                              message: "يرجى اختيار صورة صالحة لإشعار التحويل.",
-                            });
-                          }
-                        }
-                      }}
-                    />
-                    <UploadIcon color="primary" />
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="body2" fontWeight={700} color="primary" noWrap>
-                        {receiptFileName ? `تم إرفاق: ${receiptFileName}` : "إرفاق صورة إشعار التحويل"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        تظهر للعمليات والإدارة للتحقق من الدفع
-                      </Typography>
-                    </Box>
-                    {receiptPreviewUrl && (
-                      <Box
-                        component="img"
-                        src={receiptPreviewUrl}
-                        alt="إشعار التحويل"
-                        sx={{ width: 44, height: 44, objectFit: "cover", borderRadius: 1, border: "1px solid #E2E8F0" }}
-                      />
-                    )}
-                  </Box>
+                  <Alert severity="info" sx={{ borderRadius: 2 }}>
+                    سعر التوصيل تحدده العمليات لكل طلب ويُحاسَب على المتجر لاحقًا، ولا يُطلب منك تحويل أو إيصال الآن.
+                    الزبون يحاسب المتجر مباشرة، وقيمة الطرد للعلم فقط ولا تُحصَّل منه عبر المنصة.
+                  </Alert>
                 </Grid2>
               </Grid2>
               <Button type="submit" variant="contained" disabled={!intakeStatus.accepting} sx={{ mt: 3 }}>
-                تأكيد الطلب والدفع الإلكتروني
+                إرسال الطلب
               </Button>
             </Box>
           </CardContent>
@@ -718,7 +609,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                           : "—"}
                       </TableCell>
                       <TableCell>
-                        <CurrencyText amount={o.feeAmount} />
+                        {o.feeAmount > 0 ? <CurrencyText amount={o.feeAmount} /> : <Typography variant="caption" color="text.secondary">تحدده العمليات</Typography>}
                       </TableCell>
                     </TableRow>
                   ))}

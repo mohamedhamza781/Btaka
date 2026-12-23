@@ -175,23 +175,23 @@ export async function createB2BOrder(
     };
   }
 
-  const feeAmount = await priceParcel(
-    deps,
-    agreement,
-    input.pickupAddress,
-    input.recipient.address,
-    input.serviceType,
-  );
+  // A store order without a payment method is settled later: Operations set its delivery fee (0 until then).
+  const settledLater = !input.paymentMethod;
+  const feeAmount = settledLater
+    ? 0
+    : await priceParcel(deps, agreement, input.pickupAddress, input.recipient.address, input.serviceType);
 
   const orderId = deps.ids.nextId("b2b");
-  const charge = await deps.paymentGateway.charge({
-    orderId,
-    amount: feeAmount,
-    currency: "ILS",
-    method: input.paymentMethod,
-  });
+  const charge = settledLater
+    ? null
+    : await deps.paymentGateway.charge({
+        orderId,
+        amount: feeAmount,
+        currency: "ILS",
+        method: input.paymentMethod!,
+      });
 
-  if (!charge.ok) {
+  if (charge && !charge.ok) {
     return {
       ok: false,
       error: "PaymentFailed",
@@ -223,15 +223,18 @@ export async function createB2BOrder(
     currency: "ILS",
     status: "AWAITING_COURIER_ASSIGNMENT",
     assignedCourier: null,
-    receipt: {
-      transactionId: charge.transactionId,
-      amount: feeAmount,
-      currency: "ILS",
-      method: input.paymentMethod,
-      receiptUrl: sanitizeReceiptUrl(input.receiptUrl),
-      paidAt: charge.paidAt,
-      status: "PENDING_REVIEW",
-    },
+    receipt:
+      charge && charge.ok
+        ? {
+            transactionId: charge.transactionId,
+            amount: feeAmount,
+            currency: "ILS",
+            method: input.paymentMethod!,
+            receiptUrl: sanitizeReceiptUrl(input.receiptUrl),
+            paidAt: charge.paidAt,
+            status: "PENDING_REVIEW",
+          }
+        : null,
     createdAt: now,
   };
 

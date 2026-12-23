@@ -100,6 +100,8 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const [fee, setFee] = useState("");
   const [rejecting, setRejecting] = useState<BoardOrder | null>(null);
   const [cancelling, setCancelling] = useState<BoardOrder | null>(null);
+  const [pricing, setPricing] = useState<BoardOrder | null>(null);
+  const [price, setPrice] = useState("");
   const [deduction, setDeduction] = useState("0");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,6 +179,17 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     );
   }
 
+  /** A store order arrives without a price: Operations set what the store will be charged. */
+  async function confirmPrice() {
+    if (!pricing) return;
+    const amount = Number(price);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const order = pricing;
+    if (await send(`/api/admin/orders/${encodeURIComponent(order.orderId)}/delivery-fee`, { feeAmount: amount }, "تم تحديد سعر التوصيل على المتجر")) {
+      setPricing(null);
+    }
+  }
+
   /** The customer phoned support after the courier was on the way: staff cancel and set the deduction. */
   async function confirmStaffCancel() {
     if (!cancelling) return;
@@ -209,9 +222,16 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   function actions(order: BoardOrder) {
     const current = stageOf(order);
     const unpaid = order.payment?.status === "PENDING_REVIEW";
+    // A store order has no fee until Operations set one.
+    const unpriced = order.orderType === "B2B" && (order.quote?.feeAmount ?? 0) <= 0;
     return (
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-        {canAssign && current === "approve" && (
+        {canAssign && current === "approve" && unpriced && (
+          <Button variant="contained" color="warning" disabled={busy} onClick={() => { setPricing(order); setPrice(""); }}>
+            تحديد سعر التوصيل على المتجر
+          </Button>
+        )}
+        {canAssign && current === "approve" && !unpriced && (
           <>
             {unpaid ? (
               <Button variant="contained" color="warning" onClick={() => onOpen(order.orderId)}>
@@ -344,7 +364,9 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                   <Box sx={{ minWidth: 220 }}>
                     <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                       <Typography fontWeight={800}>{order.trackingNumber}</Typography>
-                      {order.quote && <Chip size="small" label={`${order.quote.feeAmount} ₪`} />}
+                      {order.quote && (order.orderType === "B2B" && order.quote.feeAmount <= 0
+                        ? <Chip size="small" color="warning" label="بانتظار تحديد السعر" />
+                        : <Chip size="small" label={`${order.quote.feeAmount} ₪`} />)}
                       <PaymentReceiptBadge payment={order.payment} onInspect={() => onOpen(order.orderId)} />
                     </Stack>
                     <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>
@@ -446,6 +468,24 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           <Button onClick={() => setAssigning(null)}>إلغاء</Button>
           <Button variant="contained" disabled={!courierId || busy} onClick={() => void assign()}>
             تعيين للمندوب
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(pricing)} onClose={() => setPricing(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>سعر التوصيل — {pricing?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {pricing?.merchantName ? `يُحاسَب المتجر (${pricing.merchantName}) على هذا السعر لاحقًا. ` : "يُحاسَب المتجر على هذا السعر لاحقًا. "}
+            لا يُحصَّل أي مبلغ من الزبون عبر المنصة.
+          </Typography>
+          <TextField fullWidth type="number" label="سعر التوصيل (₪)" value={price}
+            onChange={(e) => setPrice(e.target.value)} inputProps={{ min: 0, step: "0.5" }} autoFocus />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPricing(null)}>تراجع</Button>
+          <Button variant="contained" disabled={busy || !(Number(price) > 0)} onClick={() => void confirmPrice()}>
+            حفظ السعر
           </Button>
         </DialogActions>
       </Dialog>

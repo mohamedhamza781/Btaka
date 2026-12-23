@@ -244,6 +244,30 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  /** A store order is approved only once Operations have set its delivery fee. */
+  async needsDeliveryFee(orderId: string): Promise<boolean> {
+    const row = await prisma.order.findUnique({ where: { id: orderId }, select: { isB2B: true, feeAmount: true } });
+    return Boolean(row?.isB2B && row.feeAmount <= 0);
+  }
+
+  /** Sets the delivery fee of an open store order; returns what the store should be told, or null. */
+  async setDeliveryFee(orderId: string, feeAmount: number) {
+    const { count } = await prisma.order.updateMany({
+      where: {
+        id: orderId,
+        isB2B: true,
+        status: { notIn: ["DELIVERED", "CANCELLED", "DELIVERY_FAILED"] },
+      },
+      data: { feeAmount },
+    });
+    if (count === 0) return null;
+    const row = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { merchantId: true, trackingNumber: true },
+    });
+    return { merchantId: row?.merchantId ?? null, trackingNumber: row?.trackingNumber ?? orderId };
+  }
+
   async hasUnconfirmedPayment(orderId: string): Promise<boolean> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },

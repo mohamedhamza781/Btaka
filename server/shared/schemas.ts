@@ -125,8 +125,8 @@ export const b2bSchemas = {
       serviceType,
       readinessStatus: z.enum(["READY_FOR_PICKUP", "NEEDS_PREPARATION"]),
       expectedReadyAt: dateTime.nullish(),
-      paymentMethod,
-      receiptUrl,
+      paymentMethod: paymentMethod.optional(),
+      receiptUrl: receiptUrl.optional(),
       requestId: id.optional(),
       pickupPhone: phone.optional(),
       parcelValue: amount.optional(),
@@ -473,6 +473,10 @@ export const adminSchemas = {
   cancelDecision: {
     params: idParams("orderId"),
     body: z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) }),
+  },
+  deliveryFee: {
+    params: idParams("orderId"),
+    body: z.strictObject({ feeAmount: amount }),
   },
   staffCancel: {
     params: idParams("orderId"),

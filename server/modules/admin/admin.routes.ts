@@ -1955,10 +1955,68 @@ adminRouter.delete("/sorting-hubs/:hubId", validate(adminSchemas.deleteSortingHu
   res.json({ ok: true });
 });
 
+/** Operations set the delivery fee of a store order; the store pays it later, not at order time. */
+adminRouter.post("/orders/:orderId/delivery-fee", validate(adminSchemas.deliveryFee), async (req, res) => {
+  const orderId = req.params.orderId;
+  const feeAmount = Math.round(Number(req.body.feeAmount) * 100) / 100;
+  if (!(feeAmount > 0)) {
+    res.status(400).json({ ok: false, messageAr: "أدخل سعر توصيل أكبر من صفر" });
+    return;
+  }
+  let merchantId: string | null = null;
+  let trackingNumber = orderId;
+  if (prismaAdminRepo) {
+    const out = await prismaAdminRepo.setDeliveryFee(orderId, feeAmount);
+    if (!out) {
+      res.status(409).json({ ok: false, messageAr: "لا يمكن تحديد سعر هذا الطلب (ليس طلب متجر مفتوحًا)" });
+      return;
+    }
+    merchantId = out.merchantId;
+    trackingNumber = out.trackingNumber;
+  } else {
+    const order = b2bOrders.find((o) => o.orderId === orderId);
+    if (!order) {
+      res.status(409).json({ ok: false, messageAr: "لا يمكن تحديد سعر هذا الطلب (ليس طلب متجر مفتوحًا)" });
+      return;
+    }
+    order.feeAmount = feeAmount;
+    merchantId = order.merchantId ?? null;
+    trackingNumber = order.trackingNumber;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "ORDER_FEE_SET",
+    targetEntityId: orderId,
+    beforeState: {},
+    afterState: { feeAmount },
+    occurredAt: new Date(),
+  });
+  if (merchantId) {
+    publishNotification({
+      channel: "merchant",
+      targetId: merchantId,
+      eventType: "DELIVERY_FEE_SET",
+      titleAr: "تم تحديد سعر التوصيل",
+      bodyAr: `سعر توصيل الطلب ${trackingNumber}: ${feeAmount} ₪ (يُحاسَب على المتجر).`,
+      orderId,
+      trackingNumber,
+    });
+  }
+  res.json({ ok: true, feeAmount, messageAr: "تم تحديد سعر التوصيل على المتجر" });
+});
+
 adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecision), async (req, res) => {
   const decision = req.body?.decision === "REJECTED" ? "REJECTED" : "APPROVED";
   const note = typeof req.body?.note === "string" ? req.body.note.trim() : undefined;
   if (decision === "APPROVED") {
+    const unpriced = prismaAdminRepo
+      ? await prismaAdminRepo.needsDeliveryFee(req.params.orderId)
+      : (b2bOrders.find((o) => o.orderId === req.params.orderId)?.feeAmount ?? 1) <= 0;
+    if (unpriced) {
+      res.status(409).json({ ok: false, messageAr: "حدّد سعر التوصيل على المتجر أولًا ثم وافق على الطلب" });
+      return;
+    }
     const unpaid = prismaAdminRepo
       ? await prismaAdminRepo.hasUnconfirmedPayment(req.params.orderId)
       : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === req.params.orderId)?.receipt);

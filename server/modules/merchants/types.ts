@@ -85,7 +85,8 @@ export interface CreateB2BOrderInput {
   serviceType: ServiceType;
   readinessStatus: ReadinessStatus;
   expectedReadyAt?: Date | null;
-  paymentMethod: ElectronicPaymentMethod;
+  /** Absent for a store order: the store settles delivery fees with the platform later. */
+  paymentMethod?: ElectronicPaymentMethod;
   receiptUrl?: string | null;
   /** The number the courier calls at pickup. */
   pickupPhone?: string;
