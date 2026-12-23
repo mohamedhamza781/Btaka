@@ -226,6 +226,8 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
       status: result.order.status,
       courierDisplayName: result.order.assignedCourierName,
       courierPhone: meta?.courierPhone ?? null,
+      courierAvatar: result.order.assignedCourierAvatar ?? null,
+      courierVehicle: result.order.assignedCourierVehicle ?? null,
       timeline: result.order.timeline,
       feeAmount: result.order.quote.feeAmount,
       receipt: withoutReceiptImage(result.order).receipt,

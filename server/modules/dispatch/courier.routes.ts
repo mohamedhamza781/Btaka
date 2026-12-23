@@ -138,17 +138,15 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
         orderId: last.orderId,
       });
     }
-    await notifyOrderCustomer({
-      eventType: "DELIVERY_STAGE_UPDATED",
-      titleAr: "تحديث حالة طردك",
-      bodyAr:
-        last.targetStatus === "DELIVERED"
-          ? "تم التوصيل والتسليم بنجاح!"
-          : last.targetStatus === "OUT_FOR_DELIVERY"
-            ? "طردك الآن في الطريق للتسليم."
-            : "تم الاستلام من المُرسِل.",
-      orderId: last.orderId,
-    });
+    // The customer follows four stages only: accepted, on the way, picked up, delivered.
+    if (last.targetStatus !== "OUT_FOR_DELIVERY") {
+      await notifyOrderCustomer({
+        eventType: "DELIVERY_STAGE_UPDATED",
+        titleAr: "تحديث حالة طردك",
+        bodyAr: last.targetStatus === "DELIVERED" ? "تم تسليم الطرد للمستلم." : "استلمت الطرد من المُرسِل.",
+        orderId: last.orderId,
+      });
+    }
   }
   res.json(result);
 });

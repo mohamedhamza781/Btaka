@@ -541,12 +541,7 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
     orderId,
     trackingNumber: ordSummary?.trackingNumber,
   });
-  await notifyOrderCustomer({
-    eventType: "COURIER_ASSIGNED",
-    titleAr: "تم ترشيح سائق لطلبك",
-    bodyAr: "تم تعيين سائق لتوصيل طردك وبانتظار تأكيده.",
-    orderId,
-  });
+  // Assigning a courier is an Operations step: the customer is told only once the courier accepts.
   res.json(result);
 });
 
@@ -1501,7 +1496,7 @@ adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orde
 
 const STAGE_MESSAGES: Record<StaffStage, string> = {
   PARCEL_PICKED_UP: "استلمت الطرد من المُرسِل.",
-  OUT_FOR_DELIVERY: "استلمت الطرد وهو في الطريق للتسليم.",
+  OUT_FOR_DELIVERY: "استلمت الطرد.",
   DELIVERED: "تم تسليم الطرد للمستلم.",
   DELIVERY_FAILED: "تعذر تسليم طردك — ستتواصل معك العمليات.",
 };
@@ -1559,12 +1554,15 @@ adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), as
       orderId,
     });
   }
-  await notifyOrderCustomer({
-    eventType: stage === "DELIVERY_FAILED" ? "DELIVERY_FAILED" : "DELIVERY_STAGE_UPDATED",
-    titleAr: "تحديث حالة طردك",
-    bodyAr: STAGE_MESSAGES[stage],
-    orderId,
-  });
+  // "Out for delivery" is not a customer stage; the other stages are told as the courier would have.
+  if (stage !== "OUT_FOR_DELIVERY") {
+    await notifyOrderCustomer({
+      eventType: stage === "DELIVERY_FAILED" ? "DELIVERY_FAILED" : "DELIVERY_STAGE_UPDATED",
+      titleAr: "تحديث حالة طردك",
+      bodyAr: STAGE_MESSAGES[stage],
+      orderId,
+    });
+  }
   res.json({ ok: true, status: stage, messageAr: "تم تحديث مرحلة الطرد وإشعار الزبون" });
 });
 
@@ -1799,15 +1797,6 @@ adminRouter.post(
             : "رفضت الإدارة طلب الاعتذار — يرجى متابعة تنفيذ الطلب.",
         orderId,
         trackingNumber,
-      });
-    }
-
-    if (decision === "APPROVED") {
-      await notifyOrderCustomer({
-        eventType: "DRIVER_REJECTED",
-        titleAr: "جاري تعيين سائق بديل",
-        bodyAr: "جاري إعادة إسناد طلبك لسائق متاح.",
-        orderId,
       });
     }
 
@@ -2224,15 +2213,15 @@ adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paym
     afterState: { paymentStatus: decision, note: note ?? null },
     occurredAt: new Date(),
   });
-  await notifyOrderCustomer({
-    eventType: decision === "CONFIRMED" ? "PAYMENT_CONFIRMED" : "PAYMENT_REJECTED",
-    titleAr: decision === "CONFIRMED" ? "تم تأكيد الدفع" : "لم يتم تأكيد الدفع",
-    bodyAr:
-      decision === "CONFIRMED"
-        ? "تأكدنا من إشعار التحويل، وطلبك قيد المتابعة."
-        : `تعذر تأكيد إشعار التحويل وتم إلغاء الطلب. ${note ?? ""}`.trim(),
-    orderId,
-  });
+  // A confirmed transfer is an Operations check; the customer sees "order accepted" once Operations approve.
+  if (decision !== "CONFIRMED") {
+    await notifyOrderCustomer({
+      eventType: "PAYMENT_REJECTED",
+      titleAr: "لم يتم تأكيد الدفع",
+      bodyAr: `تعذر تأكيد إشعار التحويل وتم إلغاء الطلب. ${note ?? ""}`.trim(),
+      orderId,
+    });
+  }
   res.json({
     ok: true,
     decision,

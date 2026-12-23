@@ -1748,7 +1748,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      {activeParcel.sortingStage === "PICKUP_FOR_SORTING" ? "1. تم الاستلام من المتجر" : "1. تم الاستلام من المُرسِل"}
+                      {activeParcel.sortingStage === "PICKUP_FOR_SORTING" ? "1. تم الاستلام من المتجر" : "1. استلمت الطرد من المُرسِل"}
                     </Button>
                   )}
                   {activeParcel.sortingStage === "PICKUP_FOR_SORTING" && activeParcel.status === "PARCEL_PICKED_UP" && (
@@ -1764,18 +1764,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       2. تم التسليم للفرز
                     </Button>
                   )}
-                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" && activeParcel.status === "PARCEL_PICKED_UP" && (
-                    <Button
-                      fullWidth
-                      size="large"
-                      variant="contained"
-                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "OUT_FOR_DELIVERY")}
-                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
-                    >
-                      2. في الطريق للتسليم
-                    </Button>
-                  )}
-                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" && activeParcel.status === "OUT_FOR_DELIVERY" && (
+                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" &&
+                    (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
                     <Button
                       fullWidth
                       size="large"
@@ -1785,7 +1775,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "DELIVERED")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      3. تم التوصيل والتسليم
+                      2. سلّمت الطرد للمستلم
                     </Button>
                   )}
 
