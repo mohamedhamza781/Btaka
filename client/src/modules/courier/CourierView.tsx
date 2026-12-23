@@ -228,6 +228,11 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [dashboard, setDashboard] = useState<DriverDashboardData | null>(null);
   const [availability, setAvailability] = useState<AvailabilityMode>("AVAILABLE");
   const [activeParcel, setActiveParcel] = useState<DriverOrder | null>(null);
+  // A non-urgent parcel is collected and handed to the sorting centre; the delivery leg starts after sorting.
+  const toSorting =
+    activeParcel !== null &&
+    activeParcel.serviceType !== "EXPRESS" &&
+    (!activeParcel.sortingStage || activeParcel.sortingStage === "PICKUP_FOR_SORTING");
 
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -1734,9 +1739,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 </>
               ) : (
                 <>
-                  {activeParcel.sortingStage === "PICKUP_FOR_SORTING" && (
+                  {toSorting && (
                     <Alert severity="info" sx={{ borderRadius: 2 }}>
-                      طلب غير مستعجل من متجر: استلمه وسلّمه لنقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""}،
+                      طلب غير مستعجل: استلمه وسلّمه لنقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""}،
                       ثم توجّه العمليات مندوب التوصيل حسب المنطقة.
                     </Alert>
                   )}
@@ -1748,10 +1753,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      {activeParcel.sortingStage === "PICKUP_FOR_SORTING" ? "1. تم الاستلام من المتجر" : "1. استلمت الطرد من المُرسِل"}
+                      1. استلمت الطرد من المُرسِل
                     </Button>
                   )}
-                  {activeParcel.sortingStage === "PICKUP_FOR_SORTING" && activeParcel.status === "PARCEL_PICKED_UP" && (
+                  {toSorting && (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
                     <Button
                       fullWidth
                       size="large"
@@ -1764,7 +1769,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       2. تم التسليم للفرز
                     </Button>
                   )}
-                  {activeParcel.sortingStage !== "PICKUP_FOR_SORTING" &&
+                  {!toSorting &&
                     (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
                     <Button
                       fullWidth

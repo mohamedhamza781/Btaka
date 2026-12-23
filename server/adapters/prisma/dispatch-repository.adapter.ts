@@ -437,7 +437,9 @@ export class PrismaDispatchRepository
         where: {
           id: orderId,
           courierId,
-          sortingStage: "PICKUP_FOR_SORTING",
+          // A non-urgent parcel goes to the sorting centre whether or not Operations flagged it beforehand.
+          serviceType: "STANDARD",
+          OR: [{ sortingStage: null }, { sortingStage: "PICKUP_FOR_SORTING" }],
           courierAccept: "ACCEPTED",
           status: { in: ["COURIER_ASSIGNED", "PARCEL_PICKED_UP"] },
         },
