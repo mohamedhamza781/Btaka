@@ -12,7 +12,7 @@ import { keyValue } from "../../shared/key-value.ts";
 import { clearLoginAttempts, takeAttempt, takeLoginAttempt } from "./login-limiter.ts";
 import { clientAddress } from "../../shared/client-address.ts";
 import { hashPassword, MIN_CUSTOMER_PASSWORD_LENGTH, verifyPassword } from "./passwords.ts";
-import { isProduction, readSession, startSession, unauthorized } from "./session.ts";
+import { CUSTOMER_RENEW_AFTER_MS, isProduction, readSession, startSession, unauthorized } from "./session.ts";
 import { revokeAccountSessions } from "./session-revocation.ts";
 
 interface InMemoryCustomer {
@@ -423,6 +423,8 @@ customerAuthRouter.get("/session", validate(), async (req, res) => {
     unauthorized(res);
     return;
   }
+  // Opening the app renews the session (a revoked cookie never reaches this point), so it never lapses in use.
+  if (Date.now() - session.iat > CUSTOMER_RENEW_AFTER_MS) startSession(res, "customer", session.sub);
   res.json({ ok: true });
 });
 
