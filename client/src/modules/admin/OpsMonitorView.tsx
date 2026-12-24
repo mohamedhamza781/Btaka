@@ -1,3 +1,4 @@
+import { orderStatusAr, timelineNoteAr } from "../../utils/arabic-labels.ts";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -149,18 +150,11 @@ function translateTimelineStatus(status: string): string {
     RETURNED_TO_SENDER: "مرتجع للمُرسِل",
     CANCELLED: "تم إلغاء الطلب",
   };
-  return map[status] ?? status;
+  return map[status] ?? orderStatusAr(status);
 }
 
 function translateTimelineNote(note?: string | null): string | null {
-  if (!note) return null;
-  if (note === "Ops approved parcel order") return "تمت الموافقة على الطلب من العمليات";
-  if (note === "Cancelled by customer") return "تم إلغاء الطلب من قِبل العميل";
-  if (note.startsWith("Assigned to ") && note.includes("awaiting driver acceptance")) {
-    const driverName = note.replace("Assigned to ", "").split(" — ")[0];
-    return `تم إسناد الطلب إلى ${driverName} — بانتظار قبول السائق`;
-  }
-  return note;
+  return timelineNoteAr(note);
 }
 
 function getOpsDeliveryProgress(ord: MonitorOrder): {
@@ -271,6 +265,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     Array<{ id: string; name: string; governorate: string; isActive: boolean }>
   >([]);
   const [sortingHubs, setSortingHubs] = useState<SortingHubItem[]>([]);
+  const [commissionPct, setCommissionPct] = useState<number | null>(null);
   const [zonePricingRules, setZonePricingRules] = useState<
     Array<{ id: string; fromZone: string; toZone: string; fixedFee: number; expressFee?: number | null }>
   >([]);
@@ -339,6 +334,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         setAds(data.ads ?? []);
         setServiceZones(data.serviceZones ?? []);
         setSortingHubs(data.sortingHubs ?? []);
+        setCommissionPct(typeof data.driverCommissionPct === "number" ? data.driverCommissionPct : null);
         setZonePricingRules(data.zonePricingRules ?? []);
         if (typeof data.acceptingOrders === "boolean") setAcceptingOrders(data.acceptingOrders);
         if (typeof data.currentlyAcceptingOrders === "boolean") {
@@ -640,6 +636,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                 orders={orders}
                 couriers={couriers}
                 canAssign={canAssign}
+                commissionPct={commissionPct}
                 onOpen={(id) => setTimelineOrder(orders.find((o) => o.orderId === id) ?? null)}
                 onChanged={() => loadData(true)}
                 onStage={(id) => {
@@ -1127,6 +1124,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
           couriers={couriers}
           sortingHubs={sortingHubs}
           canAssign={canAssign}
+          commissionPct={commissionPct}
           onChanged={() => loadData(true)}
         />
       )}

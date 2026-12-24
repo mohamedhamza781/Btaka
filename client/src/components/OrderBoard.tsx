@@ -82,7 +82,17 @@ async function post(url: string, body: unknown) {
 }
 
 /** Staff work queue: customer and merchant orders apart, one clear next step each (Story 31). */
-export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer }: {
+/** What the courier gets when Operations leave the fee blank: the saved commission share of the order fee. */
+export function defaultFeeHint(order: { quote?: { feeAmount: number } | null } | null, pct?: number | null): string {
+  const fee = order?.quote?.feeAmount ?? 0;
+  if (typeof pct !== "number" || !(fee > 0)) return "إذا تركتها فارغة تُحسب بنسبة عمولة السائق المحفوظة في إعدادات التسعير";
+  const share = Math.round(fee * pct) / 100;
+  return `إذا تركتها فارغة تُحسب بنسبة عمولة السائق المحفوظة (${pct}%) = ${share} ₪ من ${fee} ₪`;
+}
+
+export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer, commissionPct }: {
+  /** The driver commission saved in the pricing settings, used when no fee is typed. */
+  commissionPct?: number | null;
   orders: BoardOrder[];
   couriers: BoardCourier[];
   canAssign: boolean;
@@ -452,7 +462,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           </List>
           {choices.length === 0 && <Typography color="text.secondary">لا يوجد مناديب مفعّلون.</Typography>}
           <TextField fullWidth size="small" type="number" label="أجرة المندوب (₪) — اختيارية" value={fee}
-            onChange={(e) => setFee(e.target.value)} helperText="إذا تركتها فارغة تُحسب من نسبة العمولة" sx={{ mt: 1 }} />
+            onChange={(e) => setFee(e.target.value)} helperText={defaultFeeHint(assigning, commissionPct)} sx={{ mt: 1 }} />
           <Button
             fullWidth
             variant="outlined"

@@ -449,7 +449,7 @@ export class PrismaAdminSupportRepository
       });
       if (count === 0) return null;
       await tx.orderTimelineEvent.create({
-        data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted on behalf of the courier by Operations" },
+        data: { orderId, status: "COURIER_ASSIGNED", note: "قبلت العمليات الطلب نيابة عن المندوب" },
       });
       return { courierId: order.courierId };
     });
@@ -522,7 +522,7 @@ export class PrismaAdminSupportRepository
         data: {
           orderId,
           status: "COURIER_ASSIGNED",
-          note: `Assigned to ${courier.name} — awaiting driver acceptance`,
+          note: `تم إسناد الطلب إلى ${courier.name} — بانتظار قبول السائق`,
         },
       });
       return true;
@@ -568,7 +568,7 @@ export class PrismaAdminSupportRepository
         data: {
           orderId,
           status: "AWAITING_COURIER_ASSIGNMENT",
-          note: "Broadcasted to all active couriers (first to accept wins)",
+          note: "أُرسل الطلب لجميع المناديب المتاحين (أول من يقبل يأخذه)",
         },
       });
       const sender = (updated.senderAddress as Record<string, unknown>) ?? {};
@@ -593,6 +593,8 @@ export class PrismaAdminSupportRepository
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
     courierId?: string,
     hubName?: string,
+    driverFee?: number,
+    sortingAddress?: string,
   ): Promise<{ updatedIds: string[]; merchantIds: string[]; courierId: string | null }> {
     return prisma.$transaction(async (tx: Tx) => {
       const orders = await tx.order.findMany({
@@ -611,16 +613,21 @@ export class PrismaAdminSupportRepository
       }
 
       const trimmedHub = hubName?.trim() || undefined;
+      const trimmedAddress = sortingAddress?.trim() || undefined;
+      // Operations may set what the courier earns; without it the order keeps its current fee.
+      const feeData = courierId && typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0 ? { driverFee } : {};
       if (stage === "PICKUP_FOR_SORTING") {
         await tx.order.updateMany({
           where: { id: { in: validIds } },
           data: {
             sortingStage: "PICKUP_FOR_SORTING",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
+            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
             opsStatus: "APPROVED",
             // With a courier the parcel follows the normal accept → pickup flow, ending at the sorting centre.
             status: courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
             ...(courierId ? { courierId, courierAccept: "PENDING" as const } : {}),
+            ...feeData,
           },
         });
       } else if (stage === "IN_SORTING_CENTER") {
@@ -629,6 +636,7 @@ export class PrismaAdminSupportRepository
           data: {
             sortingStage: "IN_SORTING_CENTER",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
+            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
             opsStatus: "APPROVED",
             status: "AWAITING_COURIER_ASSIGNMENT",
             courierId: null,
@@ -641,10 +649,12 @@ export class PrismaAdminSupportRepository
           data: {
             sortingStage: "SORTED_FOR_DELIVERY",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
+            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
             opsStatus: "APPROVED",
             status: "COURIER_ASSIGNED",
             courierId,
             courierAccept: "PENDING",
+            ...feeData,
           },
         });
       }
@@ -1423,7 +1433,7 @@ export class PrismaAdminSupportRepository
       });
       if (count === 0) return false;
       await tx.orderTimelineEvent.create({
-        data: { orderId, status: "CANCELLED", note: "Returned to sender/merchant by Ops" },
+        data: { orderId, status: "CANCELLED", note: "أُعيد الطرد للمُرسِل أو المتجر من العمليات" },
       });
       await openRefundIfDue(tx, orderId);
       return true;

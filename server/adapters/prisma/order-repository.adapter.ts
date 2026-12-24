@@ -308,7 +308,7 @@ export class PrismaOrderRepository implements OrderRepository {
       });
       if (count === 0) return false;
       await tx.orderTimelineEvent.create({
-        data: { orderId, status: "CANCELLED", note: "Cancelled by customer" },
+        data: { orderId, status: "CANCELLED", note: "تم إلغاء الطلب من قِبل العميل" },
       });
       await openRefundIfDue(tx, orderId);
       return true;

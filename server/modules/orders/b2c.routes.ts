@@ -299,7 +299,7 @@ b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.canc
     return;
   }
   ord.status = "CANCELLED";
-  ord.timeline.push({ status: "CANCELLED", occurredAt: new Date(), note: "Cancelled by customer" });
+  ord.timeline.push({ status: "CANCELLED", occurredAt: new Date(), note: "تم إلغاء الطلب من قِبل العميل" });
   res.json({ ok: true, mode: "APPLIED_DIRECTLY", order: ord });
 });
 

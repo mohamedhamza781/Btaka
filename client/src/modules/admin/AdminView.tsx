@@ -1,3 +1,4 @@
+import { auditActionAr, orderStatusAr, timelineNoteAr } from "../../utils/arabic-labels.ts";
 import { useEffect, useState } from "react";
 import {
   Box,
@@ -553,25 +554,7 @@ export function AdminView() {
     return actorId;
   };
 
-  const translateAuditAction = (actionType: string) => {
-    const map: Record<string, string> = {
-      DISPATCH_ASSIGN_COURIER: "تعيين مندوب توصيل للطلب",
-      REFUND_DECISION: "قرار استرداد مالي",
-      COD_SETTLEMENT_RECEIVED: "استلام وتصفير عهدة التحصيل النقدي",
-      DRIVER_PAYOUT_APPROVED: "اعتماد صرف مستحقات السائق",
-      MERCHANT_SETTLEMENT_COMPLETED: "تسوية مستحقات المتجر",
-      OPS_APPROVED: "موافقة العمليات على الطلب",
-      OPS_REJECTED: "رفض الطلب من العمليات",
-      PRICING_UPDATED: "تحديث قواعد التسعير",
-      INTAKE_UPDATED: "تحديث حالة استقبال الطلبات",
-      PAYMENT_CONFIRMED: "تأكيد استلام الدفع",
-      PAYMENT_REJECTED: "رفض إشعار الدفع",
-      CANCEL_REQUEST_DECISION: "قرار طلب إلغاء",
-      STAFF_UPDATED: "تحديث بيانات وصلاحيات الموظف",
-      COMPLAINT_REPLIED: "الرد على شكوى عميل",
-    };
-    return map[actionType] ?? actionType;
-  };
+  const translateAuditAction = (actionType: string) => auditActionAr(actionType);
 
   const translateAuditTarget = (targetId: string) => {
     const matchedOrder = overview?.orders?.find((o) => o.orderId === targetId);
@@ -693,6 +676,7 @@ export function AdminView() {
             orders={older.orders}
             couriers={overview.couriers}
             canAssign
+            commissionPct={overview.driverCommissionPct}
             onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             onChanged={() => loadOverview(true)}
             onStage={(id) => setStageOrder(older.orders.find((o) => o.orderId === id) ?? null)}
@@ -1131,7 +1115,7 @@ export function AdminView() {
               const totalFee = ord.quote?.feeAmount ?? 0;
               const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
               const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
-              return `<tr><td>${ord.trackingNumber}</td><td>${ord.parcelBrief || "طرد"}</td><td>${ord.assignedCourierName || "—"}</td><td>${ord.status}</td><td>${totalFee} ₪</td><td>${cDue} ₪</td><td>${pNet} ₪</td></tr>`;
+              return `<tr><td>${ord.trackingNumber}</td><td>${ord.parcelBrief || "طرد"}</td><td>${ord.assignedCourierName || "—"}</td><td>${orderStatusAr(ord.status)}</td><td>${totalFee} ₪</td><td>${cDue} ₪</td><td>${pNet} ₪</td></tr>`;
             })
             .join("");
           win.document.write(
@@ -1274,7 +1258,7 @@ export function AdminView() {
                           DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
                           RETURNED_TO_SENDER: { label: "مرتجع", color: "error" },
                         };
-                        const st = statusLabels[ord.status] ?? { label: ord.status, color: "default" as const };
+                        const st = statusLabels[ord.status] ?? { label: orderStatusAr(ord.status), color: "default" as const };
                         return (
                           <TableRow
                             key={ord.orderId}
@@ -2499,6 +2483,7 @@ export function AdminView() {
           couriers={overview.couriers}
           sortingHubs={overview.sortingHubs}
           canAssign
+          commissionPct={overview.driverCommissionPct}
           onChanged={() => loadOverview(true)}
         />
       )}
@@ -2671,17 +2656,11 @@ export function AdminView() {
                         RETURNED_TO_SENDER: "مرتجع للمُرسِل",
                         CANCELLED: "تم إلغاء الطلب",
                       };
-                      let noteAr = ev.note ?? "";
-                      if (noteAr === "Ops approved parcel order") noteAr = "تمت الموافقة على الطلب من العمليات";
-                      else if (noteAr === "Cancelled by customer") noteAr = "تم إلغاء الطلب من قِبل العميل";
-                      else if (noteAr.startsWith("Assigned to ") && noteAr.includes("awaiting driver acceptance")) {
-                        const drv = noteAr.replace("Assigned to ", "").split(" — ")[0];
-                        noteAr = `تم إسناد الطلب إلى ${drv} — بانتظار قبول السائق`;
-                      }
+                      const noteAr = timelineNoteAr(ev.note) ?? "";
                       return (
                         <Box key={idx} sx={{ p: 1.25, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0" }}>
                           <Typography variant="caption" fontWeight={700} display="block">
-                            {statusMap[ev.status] ?? ev.status}
+                            {statusMap[ev.status] ?? orderStatusAr(ev.status)}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             {noteAr ? `${noteAr} · ` : ""}

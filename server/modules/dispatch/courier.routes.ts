@@ -30,6 +30,13 @@ import { prisma } from "../../adapters/prisma/client.ts";
 
 export const courierRouter = catchAsyncErrors(Router());
 
+/** Stage names for staff notices; a raw status code must never reach an Arabic alert. */
+const STAGE_AR: Record<string, string> = {
+  PARCEL_PICKED_UP: "تم الاستلام",
+  OUT_FOR_DELIVERY: "في الطريق للتسليم",
+  DELIVERED: "تم التسليم",
+};
+
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaDispatch = useDb ? new PrismaDispatchRepository() : null;
 
@@ -134,7 +141,7 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
         channel,
         eventType: "DELIVERY_STAGE_UPDATED",
         titleAr: "تحديث مرحلة التوصيل",
-        bodyAr: `تم تحديث حالة الطرد (${last.orderId}) إلى ${last.targetStatus}.`,
+        bodyAr: `تم تحديث حالة الطرد (${last.orderId}) إلى ${STAGE_AR[last.targetStatus] ?? "مرحلة جديدة"}.`,
         orderId: last.orderId,
       });
     }

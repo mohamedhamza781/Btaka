@@ -76,6 +76,7 @@ interface DriverOrder {
   /** Set when a store's non-urgent parcel goes to the sorting centre instead of a customer. */
   sortingStage?: string | null;
   sortingHub?: string | null;
+  sortingAddress?: string | null;
   driverFee: number;
   feePayer: string;
   codAmount: number;
@@ -193,6 +194,51 @@ const VEHICLE_LABELS: Record<string, string> = {
   PICKUP_TRUCK: "بيك أب",
 };
 
+/** The sorting point as Operations set it when assigning: its name and the address to go to. */
+function SortingPointCard({ title, order }: { title: string; order: { sortingHub?: string | null; sortingAddress?: string | null } }) {
+  return (
+    <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "info.main" }}>
+      <CardContent sx={{ p: 2 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+          <LocationIcon color="info" fontSize="small" />
+          <Typography variant="subtitle2" fontWeight={800}>
+            {title}
+          </Typography>
+        </Stack>
+        <Typography variant="body2" fontWeight={700}>
+          {order.sortingHub ? `نقطة الفرز: ${order.sortingHub}` : "نقطة الفرز"}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" display="block">
+          {order.sortingAddress || "لم تحدد العمليات عنوان النقطة بعد، تواصل مع العمليات."}
+        </Typography>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The delivery leg of a sorted parcel starts at the sorting centre, not at the sender. */
+const SORTED_LEG_LABELS: Record<string, string> = {
+  COURIER_ASSIGNED: "تم القبول — بانتظار الاستلام من الفرز",
+  PARCEL_PICKED_UP: "تم الاستلام من الفرز",
+  OUT_FOR_DELIVERY: "في الطريق للمستلم",
+};
+
+/** The route line of an active parcel: sorted parcels start at the sorting point, store pickups end there. */
+function routeLine(o: { sender: { address?: { area?: string } }; recipient: { address?: { area?: string } }; serviceType?: string; sortingStage?: string | null; sortingHub?: string | null }): string {
+  const hub = o.sortingHub ? `نقطة الفرز (${o.sortingHub})` : "نقطة الفرز";
+  if (o.sortingStage === "SORTED_FOR_DELIVERY") return `${hub} ← ${o.recipient.address?.area || "التسليم"}`;
+  if (o.serviceType !== "EXPRESS" && (!o.sortingStage || o.sortingStage === "PICKUP_FOR_SORTING")) {
+    return `${o.sender.address?.area || "الاستلام"} ← ${hub}`;
+  }
+  return `${o.sender.address?.area || "الاستلام"} ← ${o.recipient.address?.area || "التسليم"}`;
+}
+
+function stageLabel(order: { status: string; sortingStage?: string | null }): { label: string; color: "primary" | "warning" | "success" | "error" | "default" } {
+  const base = STATUS_LABELS[order.status] ?? { label: order.status, color: "default" as const };
+  const sorted = order.sortingStage === "SORTED_FOR_DELIVERY" ? SORTED_LEG_LABELS[order.status] : undefined;
+  return sorted ? { ...base, label: sorted } : base;
+}
+
 const STATUS_LABELS: Record<string, { label: string; color: "primary" | "warning" | "success" | "error" | "default" }> = {
   CREATED: { label: "جديد", color: "default" },
   AWAITING_COURIER_ASSIGNMENT: { label: "جاهز للقبول", color: "primary" },
@@ -229,6 +275,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [availability, setAvailability] = useState<AvailabilityMode>("AVAILABLE");
   const [activeParcel, setActiveParcel] = useState<DriverOrder | null>(null);
   // A non-urgent parcel is collected and handed to the sorting centre; the delivery leg starts after sorting.
+  const fromSorting = activeParcel?.sortingStage === "SORTED_FOR_DELIVERY";
   const toSorting =
     activeParcel !== null &&
     activeParcel.serviceType !== "EXPRESS" &&
@@ -456,7 +503,14 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         message: "تم تأكيد تسليم الطرد وإضافته إلى سجل التوصيلات المكتملة.",
       });
     } else {
-      showToast(`تم تحديث حالة الطرد: ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}`, "success");
+      showToast(
+        `تم تحديث حالة الطرد: ${
+          (activeParcel?.sortingStage === "SORTED_FOR_DELIVERY" ? SORTED_LEG_LABELS[targetStatus] : undefined) ??
+          STATUS_LABELS[targetStatus]?.label ??
+          targetStatus
+        }`,
+        "success",
+      );
     }
     await loadDashboard();
   }
@@ -811,16 +865,19 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     <Typography fontWeight={800}>{primaryActive.trackingNumber}</Typography>
                     <Chip
                       size="small"
-                      label={STATUS_LABELS[primaryActive.status]?.label ?? primaryActive.status}
-                      color={STATUS_LABELS[primaryActive.status]?.color ?? "primary"}
+                      label={stageLabel(primaryActive).label}
+                      color={stageLabel(primaryActive).color}
                     />
                   </Stack>
                   <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
-                    {primaryActive.sender.address?.area || "الاستلام"} ←{" "}
-                    {primaryActive.recipient.address?.area || "التسليم"}
+                    {routeLine(primaryActive)}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    طالب الطلب: <strong>{primaryActive.sender.name}</strong> ({primaryActive.sender.phone})
+                    {primaryActive.sortingStage === "SORTED_FOR_DELIVERY" ? (
+                      <>الاستلام من: <strong>نقطة الفرز{primaryActive.sortingHub ? ` (${primaryActive.sortingHub})` : ""}</strong>{primaryActive.sortingAddress ? ` — ${primaryActive.sortingAddress}` : ""}</>
+                    ) : (
+                      <>طالب الطلب: <strong>{primaryActive.sender.name}</strong> ({primaryActive.sender.phone})</>
+                    )}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
                     {primaryActive.parcelBrief} · أجرتك: <strong>{primaryActive.driverFee} ₪</strong>
@@ -1154,8 +1211,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
                     <Chip
                       size="small"
-                      label={STATUS_LABELS[ord.status]?.label ?? ord.status}
-                      color={STATUS_LABELS[ord.status]?.color ?? "default"}
+                      label={stageLabel(ord).label}
+                      color={stageLabel(ord).color}
                     />
                   </Stack>
                   <Typography variant="body2" sx={{ mb: 0.5 }}>
@@ -1479,8 +1536,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 طرد نشط · {primaryActive.trackingNumber}
               </Typography>
               <Typography variant="body2" fontWeight={700}>
-                {primaryActive.sender.address?.area || "الاستلام"} ←{" "}
-                {primaryActive.recipient.address?.area || "التسليم"}
+                {routeLine(primaryActive)}
               </Typography>
             </Box>
             <Box sx={{ textAlign: "left" }}>
@@ -1590,8 +1646,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               </Stack>
               <Chip
                 size="small"
-                label={STATUS_LABELS[activeParcel.status]?.label ?? activeParcel.status}
-                color={STATUS_LABELS[activeParcel.status]?.color ?? "primary"}
+                label={stageLabel(activeParcel).label}
+                color={stageLabel(activeParcel).color}
               />
             </Stack>
 
@@ -1610,13 +1666,16 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               </CardContent>
             </Card>
 
-            {/* Pickup Point */}
+            {/* Pickup Point: the store, or the sorting point on the delivery leg of a sorted parcel */}
+            {fromSorting ? (
+              <SortingPointCard title="نقطة الاستلام (نقطة الفرز)" order={activeParcel} />
+            ) : (
             <Card variant="outlined" sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 2 }}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
                   <LocationIcon color="primary" fontSize="small" />
                   <Typography variant="subtitle2" fontWeight={800}>
-                    نقطة الاستلام (المُرسِل)
+                    {toSorting ? "نقطة الاستلام (المتجر)" : "نقطة الاستلام (المُرسِل)"}
                   </Typography>
                 </Stack>
                 <Typography variant="body2" fontWeight={700}>
@@ -1647,8 +1706,12 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 </Stack>
               </CardContent>
             </Card>
+            )}
 
-            {/* Delivery Point */}
+            {/* Delivery Point: the sorting point while the courier is bringing the parcel to sorting */}
+            {toSorting ? (
+              <SortingPointCard title="نقطة التسليم (نقطة الفرز)" order={activeParcel} />
+            ) : (
             <Card variant="outlined" sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 2 }}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
@@ -1685,6 +1748,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 </Stack>
               </CardContent>
             </Card>
+            )}
 
             {/* Financial & COD */}
             <Card variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
@@ -1745,6 +1809,11 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       ثم توجّه العمليات مندوب التوصيل حسب المنطقة.
                     </Alert>
                   )}
+                  {fromSorting && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      استلم الطرد من نقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""} ثم وصّله للمستلم.
+                    </Alert>
+                  )}
                   {activeParcel.status === "COURIER_ASSIGNED" && (
                     <Button
                       fullWidth
@@ -1753,7 +1822,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      1. استلمت الطرد من المُرسِل
+                      {fromSorting ? "1. تم الاستلام من الفرز" : "1. استلمت الطرد من المُرسِل"}
                     </Button>
                   )}
                   {toSorting && (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
@@ -1780,7 +1849,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       onClick={() => void handleLifecycleStep(activeParcel.orderId, "DELIVERED")}
                       sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
                     >
-                      2. سلّمت الطرد للمستلم
+                      {fromSorting ? "2. تم التوصيل للشخص المستلم" : "2. سلّمت الطرد للمستلم"}
                     </Button>
                   )}
 

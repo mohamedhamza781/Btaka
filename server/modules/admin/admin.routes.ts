@@ -1440,7 +1440,7 @@ adminRouter.post("/orders/manual", validate(adminSchemas.manualOrder), async (re
     receipt: null,
     timeline: [
       { status: "CREATED", occurredAt: now },
-      { status: "AWAITING_COURIER_ASSIGNMENT", occurredAt: now, note: "Created by staff" },
+      { status: "AWAITING_COURIER_ASSIGNMENT", occurredAt: now, note: "أنشأه موظف" },
     ],
     createdAt: now,
   };
@@ -1812,11 +1812,13 @@ adminRouter.post(
 );
 
 adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, res) => {
-  const { orderIds, stage, courierId, hubName } = req.body as {
+  const { orderIds, stage, courierId, hubName, driverFee, sortingAddress } = req.body as {
     orderIds: string[];
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY";
     courierId?: string;
     hubName?: string;
+    driverFee?: number;
+    sortingAddress?: string;
   };
   if (stage === "SORTED_FOR_DELIVERY" && !courierId) {
     res.status(400).json({ ok: false, messageAr: "يرجى اختيار مندوب التوصيل لإسناد طلبات الفرز" });
@@ -1826,7 +1828,7 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
   let updatedIds: string[] = [];
   let merchantIds: string[] = [];
   if (prismaAdminRepo) {
-    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId, hubName);
+    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId, hubName, driverFee, sortingAddress);
     updatedIds = out.updatedIds;
     merchantIds = out.merchantIds;
   } else {
@@ -1838,6 +1840,8 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
       if (!ord || ord.serviceType !== "STANDARD") continue;
       ord.sortingStage = stage;
       if (hubName?.trim()) ord.sortingHub = hubName.trim();
+      if (sortingAddress?.trim()) (ord as { sortingAddress?: string }).sortingAddress = sortingAddress.trim();
+      if (courierId && typeof driverFee === "number") (ord as { driverFee?: number }).driverFee = driverFee;
       if (stage === "SORTED_FOR_DELIVERY" && courier) {
         ord.status = "COURIER_ASSIGNED";
         ord.assignedCourier = { name: courier.name, phone: courier.phone };
@@ -1866,11 +1870,12 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
     actionType: "B2B_SORTING_STAGE",
     targetEntityId: updatedIds[0],
     beforeState: { count: updatedIds.length },
-    afterState: { stage, hubName: hubName ?? null, courierId: courierId ?? null, orderIds: updatedIds },
+    afterState: { stage, hubName: hubName ?? null, courierId: courierId ?? null, driverFee: driverFee ?? null, sortingAddress: sortingAddress ?? null, orderIds: updatedIds },
     occurredAt: new Date(),
   });
 
   if (courierId) {
+    const feeNote = typeof driverFee === "number" ? ` أجرتك: ${driverFee} ₪ للطلب.` : "";
     publishNotification({
       channel: "courier",
       targetId: courierId,
@@ -1881,8 +1886,8 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
           : `إسناد ${updatedIds.length} طلب للتوصيل من الفرز${hubName ? ` (${hubName})` : ""}`,
       bodyAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.`
-          : `تم فرز ${updatedIds.length} طلب وإسنادها إليك للتوصيل للزبائن.`,
+          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.${feeNote}`
+          : `تم فرز ${updatedIds.length} طلب وإسنادها إليك للتوصيل للزبائن.${feeNote}`,
       orderId: updatedIds[0],
     });
   }

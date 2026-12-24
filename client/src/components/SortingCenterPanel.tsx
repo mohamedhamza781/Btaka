@@ -31,6 +31,8 @@ interface SortingCenterPanelProps {
   sortingHubs?: SortingHubItem[];
   canAssign: boolean;
   onChanged: () => Promise<void> | void;
+  /** The driver commission saved in the pricing settings; shown as the fee used when none is typed. */
+  commissionPct?: number | null;
 }
 
 const GOV_OPTIONS = [
@@ -56,6 +58,31 @@ function courierMatchesArea(courierZone: string, areaOrHub: string): boolean {
 }
 
 /** Couriers of the area come first; the rest stay selectable unless the strict filter is on. */
+/** A typed fee as a stable grouping key; blank or invalid means "keep the current fee". */
+function feeKey(raw: string | undefined): string {
+  const text = (raw ?? "").trim();
+  if (text === "") return "";
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0 ? String(n) : "";
+}
+
+/** The courier's fee if the field is left blank: the saved commission share of the order's fee. */
+function defaultFeePlaceholder(order: { quote?: { feeAmount: number } | null }, pct?: number | null): string {
+  const fee = order.quote?.feeAmount ?? 0;
+  if (typeof pct !== "number" || !(fee > 0)) return "حسب نسبة العمولة";
+  return `${Math.round(fee * pct) / 100} (نسبة ${pct}%)`;
+}
+
+const HUB_ADDRESS_KEY = "batka.sortingAddressByHub";
+
+function readHubAddresses(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(HUB_ADDRESS_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
 function orderedCouriers<T extends { zone: string }>(list: T[], area: string, strict: boolean): Array<T & { sameArea: boolean }> {
   const tagged = list.map((c) => ({ ...c, sameArea: courierMatchesArea(c.zone, area) }));
   return tagged
@@ -69,6 +96,7 @@ export function SortingCenterPanel({
   sortingHubs,
   canAssign,
   onChanged,
+  commissionPct,
 }: SortingCenterPanelProps) {
   const { showToast } = useNotify();
   const hubs = sortingHubs && sortingHubs.length > 0 ? sortingHubs : DEFAULT_HUBS;
@@ -84,6 +112,10 @@ export function SortingCenterPanel({
   // Stores and customers are sorted on separate pages.
   const [kind, setKind] = useState<"B2B" | "B2C">("B2B");
   const [courierByOrder, setCourierByOrder] = useState<Record<string, string>>({});
+  // What each courier earns per order, typed by Operations (blank keeps the order's current fee).
+  // The address of each sorting point as Operations typed it; the courier sees it with the order.
+  const [addressByHub, setAddressByHub] = useState<Record<string, string>>(readHubAddresses);
+  const [feeByOrder, setFeeByOrder] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
@@ -171,15 +203,41 @@ export function SortingCenterPanel({
   }
 
   /** Hands the selected orders of a group to delivery couriers, one request per courier. */
+  function setHubAddress(hub: string, value: string) {
+    setAddressByHub((prev) => {
+      const next = { ...prev, [hub]: value };
+      try {
+        localStorage.setItem(HUB_ADDRESS_KEY, JSON.stringify(next));
+      } catch {
+        // Storage can be full or blocked; the field still works for this session.
+      }
+      return next;
+    });
+  }
+
   async function assignGroup(assignments: Array<{ courierId: string; ids: string[] }>, hubName: string) {
     setBusy(true);
     try {
       let done = 0;
+      // One request per courier and fee, so every order keeps the fee typed for it.
+      const requests: Array<{ courierId: string; ids: string[]; fee?: number }> = [];
       for (const a of assignments) {
+        const byFee = new Map<string, string[]>();
+        for (const id of a.ids) byFee.set(feeKey(feeByOrder[id]), [...(byFee.get(feeKey(feeByOrder[id])) ?? []), id]);
+        for (const [key, ids] of byFee) requests.push({ courierId: a.courierId, ids, ...(key === "" ? {} : { fee: Number(key) }) });
+      }
+      for (const a of requests) {
         const res = await fetch("/api/admin/sorting", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderIds: a.ids, stage: "SORTED_FOR_DELIVERY", courierId: a.courierId, hubName }),
+          body: JSON.stringify({
+            orderIds: a.ids,
+            stage: "SORTED_FOR_DELIVERY",
+            courierId: a.courierId,
+            hubName,
+            ...(addressByHub[hubName]?.trim() ? { sortingAddress: addressByHub[hubName].trim() } : {}),
+            ...(a.fee !== undefined ? { driverFee: a.fee } : {}),
+          }),
         });
         const data = await res.json();
         if (!data.ok) {
@@ -191,6 +249,7 @@ export function SortingCenterPanel({
       if (done > 0) showToast(`تم إسناد ${done} طلب لـ${assignments.length} مندوب`, "success");
       setSelectedByGroup({});
       setCourierByOrder({});
+      setFeeByOrder({});
       await onChanged();
     } catch {
       showToast("تعذر الاتصال بالخادم", "error");
@@ -208,22 +267,36 @@ export function SortingCenterPanel({
     if (orderIds.length === 0) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/admin/sorting", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderIds,
-          stage,
-          ...(courierId ? { courierId } : {}),
-          ...(hubName ? { hubName } : {}),
-        }),
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showToast(data.messageAr ?? "تعذر تحديث مرحلة الفرز", "error");
-        return;
+      // The courier's fee only applies when a courier is named; group the orders that share one.
+      const byFee = new Map<string, string[]>();
+      for (const id of orderIds) {
+        const key = courierId ? feeKey(feeByOrder[id]) : "";
+        byFee.set(key, [...(byFee.get(key) ?? []), id]);
       }
-      showToast(data.messageAr ?? "تم تحديث مرحلة الفرز", "success");
+      let message: string | undefined;
+      for (const [key, ids] of byFee) {
+        const res = await fetch("/api/admin/sorting", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderIds: ids,
+            stage,
+            ...(courierId ? { courierId } : {}),
+            ...(hubName ? { hubName } : {}),
+            ...(hubName && addressByHub[hubName]?.trim() ? { sortingAddress: addressByHub[hubName].trim() } : {}),
+            ...(key !== "" ? { driverFee: Number(key) } : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          showToast(data.messageAr ?? "تعذر تحديث مرحلة الفرز", "error");
+          await onChanged();
+          return;
+        }
+        message = data.messageAr;
+      }
+      showToast(message ?? "تم تحديث مرحلة الفرز", "success");
+      setFeeByOrder({});
       setSelectedForPickup([]);
       setSelectedByGroup({});
       await onChanged();
@@ -432,6 +505,18 @@ export function SortingCenterPanel({
                       {partyName(ord)} · {ord.senderAddress?.area || "—"} ←{" "}
                       {ord.recipient?.address?.area || "—"}
                     </Typography>
+                    {canAssign && pickupCourierId && (
+                      <TextField
+                        size="small"
+                        type="number"
+                        label="أجرة المندوب ₪"
+                        placeholder={defaultFeePlaceholder(ord, commissionPct)}
+                        value={feeByOrder[ord.orderId] ?? ""}
+                        onChange={(e) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: e.target.value }))}
+                        slotProps={{ htmlInput: { min: 0, step: "0.5" }, inputLabel: { shrink: true } }}
+                        sx={{ width: 130, ml: "auto" }}
+                      />
+                    )}
                   </Stack>
                 );
               })}
@@ -469,6 +554,17 @@ export function SortingCenterPanel({
                     ))}
                   </Select>
                 </FormControl>
+
+                {pickupCourierId && (
+                  <TextField
+                    size="small"
+                    label={`عنوان نقطة الفرز ${selectedHub}`}
+                    value={addressByHub[selectedHub] ?? ""}
+                    onChange={(e) => setHubAddress(selectedHub, e.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 300 } }}
+                    sx={{ minWidth: 260 }}
+                  />
+                )}
 
                 <Button
                   variant="contained"
@@ -574,6 +670,18 @@ export function SortingCenterPanel({
                           </Stack>
                           <Stack direction="row" spacing={1} alignItems="center">
                             {canAssign && (
+                              <TextField
+                                size="small"
+                                type="number"
+                                label="أجرة المندوب ₪"
+                        placeholder={defaultFeePlaceholder(ord, commissionPct)}
+                                value={feeByOrder[ord.orderId] ?? ""}
+                                onChange={(e) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: e.target.value }))}
+                                slotProps={{ htmlInput: { min: 0, step: "0.5" }, inputLabel: { shrink: true } }}
+                                sx={{ width: 130 }}
+                              />
+                            )}
+                            {canAssign && (
                               <FormControl size="small" sx={{ minWidth: 170 }}>
                                 <Select
                                   displayEmpty
@@ -626,6 +734,14 @@ export function SortingCenterPanel({
                           )}
                         </Select>
                       </FormControl>
+                      <TextField
+                        size="small"
+                        label={`عنوان نقطة الفرز ${group.hub}`}
+                        value={addressByHub[group.hub] ?? ""}
+                        onChange={(e) => setHubAddress(group.hub, e.target.value)}
+                        slotProps={{ htmlInput: { maxLength: 300 } }}
+                        sx={{ minWidth: 260 }}
+                      />
                       <Button
                         variant="contained"
                         color="primary"

@@ -237,6 +237,7 @@ model Order {
   cancelRequest   String? // PENDING | APPROVED | REJECTED
   sortingStage    String? // PICKUP_FOR_SORTING | IN_SORTING_CENTER | SORTED_FOR_DELIVERY
   sortingHub      String? // Sorting hub name (e.g. غزة، خانيونس، الوسطى)
+  sortingAddress  String? // Where the courier meets the sorting point, typed by Operations
   etaMinutes      Int? // delivery time set by Operations
   etaSetAt        DateTime?
   timeline        OrderTimelineEvent[]

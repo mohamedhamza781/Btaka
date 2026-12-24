@@ -603,6 +603,10 @@ export const adminSchemas = {
       stage: z.enum(["PICKUP_FOR_SORTING", "IN_SORTING_CENTER", "SORTED_FOR_DELIVERY"]),
       courierId: id.optional(),
       hubName: text(120).optional(),
+      /** What the courier earns for these orders, set by Operations. */
+      driverFee: amount.optional(),
+      /** Address of the sorting point the courier goes to or collects from. */
+      sortingAddress: text(300).optional(),
     }),
   },
   createSortingHub: {

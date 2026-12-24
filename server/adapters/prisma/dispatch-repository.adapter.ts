@@ -296,6 +296,7 @@ export class PrismaDispatchRepository
         serviceType: row.serviceType,
         sortingStage: row.sortingStage ?? null,
         sortingHub: row.sortingHub ?? null,
+        sortingAddress: row.sortingAddress ?? null,
         driverFee,
         feePayer: row.feePayer,
         // The delivery fee is always paid in advance (AC 14.4); a store that settles by
@@ -456,7 +457,7 @@ export class PrismaDispatchRepository
         data: {
           orderId,
           status: "AWAITING_COURIER_ASSIGNMENT",
-          note: `Handed to the sorting centre${order?.sortingHub ? ` (${order.sortingHub})` : ""} by the courier`,
+          note: `سلّم المندوب الطرد إلى نقطة الفرز${order?.sortingHub ? ` (${order.sortingHub})` : ""}`,
         },
       });
       return {
@@ -492,7 +493,7 @@ export class PrismaDispatchRepository
       };
     }
     await prisma.orderTimelineEvent.create({
-      data: { orderId, status: "COURIER_ASSIGNED", note: "Accepted by courier" },
+      data: { orderId, status: "COURIER_ASSIGNED", note: "قبل المندوب الطلب" },
     });
     const updated = await prisma.order.findUnique({ where: { id: orderId } });
     // The system-wide share is only needed when staff did not fix a fee on this order.
