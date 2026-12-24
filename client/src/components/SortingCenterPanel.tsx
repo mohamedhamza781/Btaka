@@ -81,16 +81,28 @@ export function SortingCenterPanel({
   const [deliveryCourierByGroup, setDeliveryCourierByGroup] = useState<Record<string, string>>({});
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
   const [strictZoneMatch, setStrictZoneMatch] = useState(false);
+  // Stores and customers are sorted on separate pages.
+  const [kind, setKind] = useState<"B2B" | "B2C">("B2B");
+  const [courierByOrder, setCourierByOrder] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
 
-  const b2bStandard = orders.filter(
+  const openStandard = orders.filter(
     (o) =>
       o.serviceType !== "EXPRESS" &&
       o.opsStatus === "APPROVED" &&
       !["DELIVERED", "CANCELLED", "DELIVERY_FAILED", "RETURNED_TO_SENDER"].includes(o.status),
   );
+  const isWaitingOrSorting = (o: BoardOrder) =>
+    (!o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(o.status)) ||
+    o.sortingStage === "PICKUP_FOR_SORTING" ||
+    o.sortingStage === "IN_SORTING_CENTER";
+  const storeCount = openStandard.filter((o) => o.orderType === "B2B" && isWaitingOrSorting(o)).length;
+  const customerCount = openStandard.filter((o) => o.orderType !== "B2B" && isWaitingOrSorting(o)).length;
+  const isStores = kind === "B2B";
+  const b2bStandard = openStandard.filter((o) => (o.orderType === "B2B") === isStores);
+  const partyName = (o: BoardOrder) => (isStores ? o.merchantName || "متجر" : o.senderName || "زبون");
 
   const readyToSort = b2bStandard.filter(
     (o) => !o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(o.status),
@@ -158,6 +170,35 @@ export function SortingCenterPanel({
     }
   }
 
+  /** Hands the selected orders of a group to delivery couriers, one request per courier. */
+  async function assignGroup(assignments: Array<{ courierId: string; ids: string[] }>, hubName: string) {
+    setBusy(true);
+    try {
+      let done = 0;
+      for (const a of assignments) {
+        const res = await fetch("/api/admin/sorting", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderIds: a.ids, stage: "SORTED_FOR_DELIVERY", courierId: a.courierId, hubName }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          showToast(data.messageAr ?? "تعذر إسناد الطلبات", "error");
+          break;
+        }
+        done += a.ids.length;
+      }
+      if (done > 0) showToast(`تم إسناد ${done} طلب لـ${assignments.length} مندوب`, "success");
+      setSelectedByGroup({});
+      setCourierByOrder({});
+      await onChanged();
+    } catch {
+      showToast("تعذر الاتصال بالخادم", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitSorting(
     orderIds: string[],
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
@@ -206,16 +247,32 @@ export function SortingCenterPanel({
         >
           <Box>
             <Typography variant="h6" fontWeight={800}>
-              نقاط الفرز وتوجيه المناديب حسب المنطقة
+              الفرز ونقاط الفرز وتوجيه المناديب
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              الطلبات العادية من المتاجر تُنقل إلى نقطة الفرز ثم تُوزع حسب المنطقة على مناديب نفس المنطقة فقط (التوصيل السريع يتجاوز الفرز).
+              الطلبات العادية (غير المستعجلة) تُنقل إلى نقطة الفرز ثم تُوزع حسب المنطقة على مناديب التوصيل، ويمكن إسناد أكثر من مندوب
+              (التوصيل المستعجل يتجاوز الفرز).
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
             <Chip size="small" color="info" label={`بانتظار الفرز: ${readyToSort.length}`} />
             <Chip size="small" color="warning" label={`في الفرز: ${inSorting.length}`} />
           </Stack>
+        </Stack>
+
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          <Button
+            variant={isStores ? "contained" : "outlined"}
+            onClick={() => { setKind("B2B"); setSelectedForPickup([]); setSelectedByGroup({}); }}
+          >
+            فرز المتاجر ({storeCount})
+          </Button>
+          <Button
+            variant={!isStores ? "contained" : "outlined"}
+            onClick={() => { setKind("B2C"); setSelectedForPickup([]); setSelectedByGroup({}); }}
+          >
+            فرز الزبائن ({customerCount})
+          </Button>
         </Stack>
 
         {/* Sorting Hubs Management */}
@@ -332,7 +389,7 @@ export function SortingCenterPanel({
               useFlexGap
             >
               <Typography variant="subtitle2" fontWeight={800}>
-                1. استلام طلبات المتاجر إلى نقطة الفرز ({readyToSort.length})
+                1. استلام طلبات {isStores ? "المتاجر" : "الزبائن"} إلى نقطة الفرز ({readyToSort.length})
               </Typography>
               <Button
                 size="small"
@@ -372,7 +429,7 @@ export function SortingCenterPanel({
                       {ord.trackingNumber}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {ord.merchantName || "متجر"} · {ord.senderAddress?.area || "—"} ←{" "}
+                      {partyName(ord)} · {ord.senderAddress?.area || "—"} ←{" "}
                       {ord.recipient?.address?.area || "—"}
                     </Typography>
                   </Stack>
@@ -510,14 +567,37 @@ export function SortingCenterPanel({
                               {ord.trackingNumber}
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                              {ord.merchantName || "متجر"} · {ord.parcelBrief || "طرد"}
+                              {partyName(ord)} · {ord.parcelBrief || "طرد"}
+                              {" · "}من {ord.senderAddress?.area || "—"} إلى {ord.recipient?.address?.area || "—"}
+                              {ord.recipient?.phone ? ` · هاتف المستلم ${ord.recipient.phone}` : ""}
                             </Typography>
                           </Stack>
-                          <Chip
-                            size="small"
-                            color={ord.sortingStage === "IN_SORTING_CENTER" ? "warning" : "info"}
-                            label={ord.sortingStage === "IN_SORTING_CENTER" ? "في نقطة الفرز" : "جاري الاستلام للفرز"}
-                          />
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            {canAssign && (
+                              <FormControl size="small" sx={{ minWidth: 170 }}>
+                                <Select
+                                  displayEmpty
+                                  value={courierByOrder[ord.orderId] ?? ""}
+                                  onChange={(e) => setCourierByOrder((prev) => ({ ...prev, [ord.orderId]: e.target.value }))}
+                                  renderValue={(v) =>
+                                    v ? (activeCouriers.find((c) => c.courierId === v)?.name ?? "") : "مندوب المجموعة"
+                                  }
+                                >
+                                  <MenuItem value="">مندوب المجموعة</MenuItem>
+                                  {matchedCouriers.map((c) => (
+                                    <MenuItem key={c.courierId} value={c.courierId}>
+                                      {c.name} — {c.zone}{c.sameArea ? "" : " (خارج المنطقة)"}
+                                    </MenuItem>
+                                  ))}
+                                </Select>
+                              </FormControl>
+                            )}
+                            <Chip
+                              size="small"
+                              color={ord.sortingStage === "IN_SORTING_CENTER" ? "warning" : "info"}
+                              label={ord.sortingStage === "IN_SORTING_CENTER" ? "في نقطة الفرز" : "جاري الاستلام للفرز"}
+                            />
+                          </Stack>
                         </Stack>
                       );
                     })}
@@ -526,9 +606,9 @@ export function SortingCenterPanel({
                   {canAssign && (
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems="center">
                       <FormControl size="small" sx={{ minWidth: 240 }}>
-                        <InputLabel>مندوب التوصيل (منطقة {group.hub})</InputLabel>
+                        <InputLabel>مندوب المجموعة الافتراضي</InputLabel>
                         <Select
-                          label={`مندوب التوصيل (منطقة ${group.hub})`}
+                          label="مندوب المجموعة الافتراضي"
                           value={chosenCourier}
                           onChange={(e) =>
                             setDeliveryCourierByGroup((prev) => ({ ...prev, [groupKey]: e.target.value }))
@@ -549,10 +629,18 @@ export function SortingCenterPanel({
                       <Button
                         variant="contained"
                         color="primary"
-                        disabled={busy || !chosenCourier || selectedIds.length === 0}
-                        onClick={() =>
-                          void submitSorting(selectedIds, "SORTED_FOR_DELIVERY", chosenCourier, group.hub)
-                        }
+                        disabled={busy || selectedIds.length === 0 || selectedIds.some((id) => !(courierByOrder[id] || chosenCourier))}
+                        onClick={() => {
+                          const byCourier = new Map<string, string[]>();
+                          for (const id of selectedIds) {
+                            const courier = courierByOrder[id] || chosenCourier;
+                            byCourier.set(courier, [...(byCourier.get(courier) ?? []), id]);
+                          }
+                          void assignGroup(
+                            Array.from(byCourier, ([courierId, ids]) => ({ courierId, ids })),
+                            group.hub,
+                          );
+                        }}
                       >
                         إسناد للتوصيل من الفرز ({selectedIds.length})
                       </Button>

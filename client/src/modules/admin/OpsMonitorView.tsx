@@ -465,7 +465,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       pageSubtitle="مراقبة الخريطة الحية، الإسناد وإعادة الإسناد، معالجة التأخير والمرتجعات"
       navItems={[
         { id: "pipeline", label: "الإسناد وسير العمليات", icon: <MonitorIcon fontSize="small" /> },
-        { id: "sorting", label: "فرز المتاجر ونقاط الفرز", icon: <CourierIcon fontSize="small" /> },
+        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <CourierIcon fontSize="small" /> },
         { id: "map", label: "الخريطة الحية للسائقين", icon: <MapIcon fontSize="small" /> },
         { id: "alerts", label: `تنبيهات التأخير والعناوين (${delayedOrders.length + returnOrders.length})`, icon: <AlertIcon fontSize="small" /> },
         { id: "returns", label: `الطرود المرتجعة (${returnOrders.length})`, icon: <ReturnIcon fontSize="small" /> },

@@ -608,7 +608,7 @@ export function AdminView() {
       pageSubtitle="إدارة الطلبات، التعيين اليدوي للمندوبين، التسعير، وسجل التدقيق"
       navItems={[
         { id: "overview", label: "لوحة التحكم والتعيين", icon: <DashboardIcon fontSize="small" /> },
-        { id: "sorting", label: "فرز المتاجر ونقاط الفرز", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <EntitiesIcon fontSize="small" /> },
         { id: "customers", label: "العملاء", icon: <EntitiesIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
