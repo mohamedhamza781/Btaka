@@ -13,7 +13,6 @@ import {
   DialogTitle,
   Divider,
   FormControl,
-  FormControlLabel,
   Grid2,
   InputLabel,
   LinearProgress,
@@ -23,7 +22,6 @@ import {
   Step,
   StepLabel,
   Stepper,
-  Switch,
   Table,
   TableBody,
   TableCell,
@@ -75,6 +73,8 @@ import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { mergeCourierLive, useCourierLive } from "../../hooks/useCourierLive.ts";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
 import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
+import { AuditLogPanel, type AuditEntryView } from "../../components/AuditLogPanel.tsx";
+import { SettingsPanel, type SettingsData } from "../../components/SettingsPanel.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 
@@ -251,7 +251,7 @@ function getDriverStatus(c: MonitorCourier): {
 
 export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [tab, setTab] = useState<
-    "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts"
+    "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts" | "audit" | "settings"
   >("pipeline");
   const [recentOrders, setOrders] = useState<MonitorOrder[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -266,6 +266,10 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   >([]);
   const [sortingHubs, setSortingHubs] = useState<SortingHubItem[]>([]);
   const [commissionPct, setCommissionPct] = useState<number | null>(null);
+  const [settingsData, setSettingsData] = useState<SettingsData | null>(null);
+  const [auditEntries, setAuditEntries] = useState<AuditEntryView[]>([]);
+  const [staffUsers, setStaffUsers] = useState<Array<{ staffId: string; email: string; roleName: string }>>([]);
+  const [merchantNames, setMerchantNames] = useState<Array<{ merchantId: string; name: string }>>([]);
   const [zonePricingRules, setZonePricingRules] = useState<
     Array<{ id: string; fromZone: string; toZone: string; fixedFee: number; expressFee?: number | null }>
   >([]);
@@ -284,41 +288,15 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
 
   const { showDialog, showToast } = useNotify();
   const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
-  const [acceptingOrders, setAcceptingOrders] = useState(true);
   const [currentlyAccepting, setCurrentlyAccepting] = useState(true);
-  const [blackoutEnabled, setBlackoutEnabled] = useState(false);
-  const [blackoutStart, setBlackoutStart] = useState("22:00");
-  const [blackoutEnd, setBlackoutEnd] = useState("08:00");
-  const [pauseMessageAr, setPauseMessageAr] = useState("تم إيقاف استقبال الطلبات مؤقتاً للصيانة");
 
   const permissions = staff?.permissions ?? ["dispatch:assign", "orders:monitor", "support:manage"];
   const canAssign = permissions.includes("dispatch:assign");
   const canSupport = permissions.includes("support:manage");
-
-  async function saveOpsIntakeSchedule(nextAccepting = acceptingOrders) {
-    const res = await fetch("/api/admin/intake", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        acceptingOrders: nextAccepting,
-        pauseMessageAr,
-        blackoutEnabled,
-        blackoutStart,
-        blackoutEnd,
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      showToast("تم تحديث جدول استقبال الطلبات بنجاح", "success");
-      await loadData();
-    } else {
-      showDialog({
-        kind: "error",
-        title: "تعذر حفظ الإعدادات",
-        message: data.messageAr ?? "يرجى التحقق من صيغة الوقت.",
-      });
-    }
-  }
+  const canEditPricing = permissions.includes("pricing:edit");
+  const canViewAudit = permissions.includes("audit:view");
+  const canEditSettings = canAssign || canEditPricing;
+  const canViewSettings = true;
 
   async function loadData(silent = false) {
     if (!silent) setLoading(true);
@@ -335,15 +313,24 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         setServiceZones(data.serviceZones ?? []);
         setSortingHubs(data.sortingHubs ?? []);
         setCommissionPct(typeof data.driverCommissionPct === "number" ? data.driverCommissionPct : null);
+        setSettingsData({
+          acceptingOrders: data.acceptingOrders,
+          currentlyAcceptingOrders: data.currentlyAcceptingOrders,
+          pauseMessageAr: data.pauseMessageAr,
+          blackoutEnabled: data.blackoutEnabled,
+          blackoutStart: data.blackoutStart,
+          blackoutEnd: data.blackoutEnd,
+          driverCommissionPct: data.driverCommissionPct,
+          pricingRule: data.pricingRule,
+          paymentSettings: data.paymentSettings,
+        });
+        setAuditEntries(data.auditEntries ?? []);
+        setStaffUsers(data.staffUsers ?? []);
+        setMerchantNames(data.merchants ?? []);
         setZonePricingRules(data.zonePricingRules ?? []);
-        if (typeof data.acceptingOrders === "boolean") setAcceptingOrders(data.acceptingOrders);
         if (typeof data.currentlyAcceptingOrders === "boolean") {
           setCurrentlyAccepting(data.currentlyAcceptingOrders);
         }
-        if (typeof data.blackoutEnabled === "boolean") setBlackoutEnabled(data.blackoutEnabled);
-        if (typeof data.blackoutStart === "string") setBlackoutStart(data.blackoutStart);
-        if (typeof data.blackoutEnd === "string") setBlackoutEnd(data.blackoutEnd);
-        if (typeof data.pauseMessageAr === "string") setPauseMessageAr(data.pauseMessageAr);
         if (!priceFromZone && data.serviceZones?.length) {
           setPriceFromZone(data.serviceZones[0].name);
           setPriceToZone(data.serviceZones[1]?.name ?? data.serviceZones[0].name);
@@ -465,17 +452,18 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "map", label: "الخريطة الحية للسائقين", icon: <MapIcon fontSize="small" /> },
         { id: "alerts", label: `تنبيهات التأخير والعناوين (${delayedOrders.length + returnOrders.length})`, icon: <AlertIcon fontSize="small" /> },
         { id: "returns", label: `الطرود المرتجعة (${returnOrders.length})`, icon: <ReturnIcon fontSize="small" /> },
-        { id: "zones", label: "المناطق المتاحة للتوصيل", icon: <ZoneIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
         { id: "customers", label: "العملاء", icon: <CourierIcon fontSize="small" /> },
         { id: "couriers", label: "المناديب", icon: <CourierIcon fontSize="small" /> },
         { id: "discounts", label: "أكواد الخصم", icon: <ZoneIcon fontSize="small" /> },
+        ...(canViewSettings ? [{ id: "settings", label: "الإعدادات", icon: <MonitorIcon fontSize="small" /> }] : []),
+        ...(canViewAudit ? [{ id: "audit", label: "سجل التدقيق", icon: <MonitorIcon fontSize="small" /> }] : []),
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
-        setTab(id as "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts")
+        setTab(id as "pipeline" | "sorting" | "map" | "alerts" | "returns" | "zones" | "ads" | "complaints" | "merchants" | "customers" | "couriers" | "discounts" | "audit" | "settings")
       }
       userTitle={staff?.displayName || "موظف العمليات والمتابعة"}
       userSubtitle={staff?.roleName || "OperationsMonitor"}
@@ -530,73 +518,18 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       {tab === "pipeline" && (
         <Stack spacing={3}>
           <CancelRequestsPanel />
-          <Card sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 2.5 }}>
-              <Stack
-                direction={{ xs: "column", md: "row" }}
-                spacing={2}
-                alignItems={{ md: "center" }}
-                justifyContent="space-between"
-              >
-                <Box>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="subtitle1" fontWeight={700}>
-                      أوقات استقبال الطلبات من المتاجر والزبائن
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={currentlyAccepting ? "يستقبل الطلبات الآن" : "متوقف عن استقبال الطلبات"}
-                      color={currentlyAccepting ? "success" : "error"}
-                    />
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    حدد فترة يومية يتوقف فيها استقبال الطلبات تلقائياً أو أوقف الاستقبال يدوياً.
-                  </Typography>
-                </Box>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} alignItems="center">
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        size="small"
-                        checked={blackoutEnabled}
-                        onChange={(e) => setBlackoutEnabled(e.target.checked)}
-                      />
-                    }
-                    label="تفعيل وقت الإيقاف"
-                  />
-                  <TextField
-                    size="small"
-                    type="time"
-                    label="من"
-                    value={blackoutStart}
-                    onChange={(e) => setBlackoutStart(e.target.value)}
-                    InputLabelProps={{ shrink: true }}
-                    sx={{ width: 125 }}
-                  />
-                  <TextField
-                    size="small"
-                    type="time"
-                    label="إلى"
-                    value={blackoutEnd}
-                    onChange={(e) => setBlackoutEnd(e.target.value)}
-                    InputLabelProps={{ shrink: true }}
-                    sx={{ width: 125 }}
-                  />
-                  <Button variant="contained" size="small" onClick={() => void saveOpsIntakeSchedule()}>
-                    حفظ الوقت
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    color={acceptingOrders ? "warning" : "success"}
-                    onClick={() => void saveOpsIntakeSchedule(!acceptingOrders)}
-                  >
-                    {acceptingOrders ? "إيقاف يدوي" : "فتح يدوي"}
-                  </Button>
-                </Stack>
-              </Stack>
-            </CardContent>
-          </Card>
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Chip
+              size="small"
+              label={currentlyAccepting ? "يستقبل الطلبات الآن" : "متوقف عن استقبال الطلبات"}
+              color={currentlyAccepting ? "success" : "error"}
+            />
+            {canEditSettings && (
+              <Button size="small" variant="text" onClick={() => setTab("settings")}>
+                أوقات الاستقبال في الإعدادات
+              </Button>
+            )}
+          </Stack>
 
           <KpiGrid columns={{ xs: 2, md: 4 }}>
             <KpiStatCard
@@ -930,176 +863,191 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         </Card>
       )}
 
-      {tab === "zones" && (
-        <Grid2 container spacing={3}>
-          <Grid2 size={{ xs: 12, md: 5 }}>
-            <Card sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight={700} gutterBottom>
-                  إضافة المناطق المتاح الاستلام والتسليم منها
-                </Typography>
-                <Stack spacing={1.5} sx={{ mb: 3 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="اسم المنطقة أو الحي"
-                    placeholder="مثال: الشجاعية / النصيرات"
-                    value={newZoneName}
-                    onChange={(e) => setNewZoneName(e.target.value)}
-                  />
-                  <FormControl fullWidth size="small">
-                    <InputLabel>المحافظة</InputLabel>
-                    <Select
-                      label="المحافظة"
-                      value={newZoneGov}
-                      onChange={(e) => setNewZoneGov(e.target.value)}
-                    >
-                      <MenuItem value="NORTH_GAZA">شمال غزة</MenuItem>
-                      <MenuItem value="GAZA">غزة</MenuItem>
-                      <MenuItem value="MIDDLE_AREA">الوسطى</MenuItem>
-                      <MenuItem value="KHAN_YUNIS">خان يونس</MenuItem>
-                      <MenuItem value="RAFAH">رفح</MenuItem>
-                    </Select>
-                  </FormControl>
-                  <Button
-                    variant="contained"
-                    onClick={() => {
-                      void (async () => {
-                        const r = await fetch("/api/admin/zones", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ name: newZoneName, governorate: newZoneGov }),
-                        });
-                        const d = await r.json();
-                        if (!d.ok) {
-                          showDialog({
-                            kind: "error",
-                            title: "تعذر إضافة المنطقة",
-                            message: d.messageAr ?? "حدث خطأ أثناء إضافة منطقة التوصيل.",
-                          });
-                          return;
-                        }
-                        setNewZoneName("");
-                        showDialog({
-                          kind: "success",
-                          title: "تمت إضافة المنطقة بنجاح",
-                          message: "تم تفعيل المنطقة الجديدة وإتاحتها للاستلام والتسليم.",
-                        });
-                        await loadData();
-                      })();
-                    }}
-                  >
-                    إضافة المنطقة
-                  </Button>
-                </Stack>
-
-                <Stack spacing={1}>
-                  {serviceZones.map((z) => (
-                    <Box
-                      key={z.id}
-                      sx={{
-                        border: "1px solid #E2E8F0",
-                        borderRadius: 2,
-                        p: 1.25,
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Box>
-                        <Typography variant="body2" fontWeight={700}>{z.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">{governorateLabel(z.governorate)}</Typography>
-                      </Box>
-                      <Stack direction="row" spacing={1}>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color={z.isActive ? "warning" : "primary"}
-                          onClick={() => {
-                            void (async () => {
-                              await fetch(`/api/admin/zones/${z.id}`, {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ isActive: !z.isActive }),
+      {tab === "settings" && (
+        <SettingsPanel
+          data={settingsData}
+          canEditIntake={canAssign}
+          canEditPricing={canEditPricing}
+          onSaved={() => loadData(true)}
+          zonesContent={
+            <Grid2 container spacing={3}>
+              <Grid2 size={{ xs: 12, md: 5 }}>
+                <Card sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Typography variant="h6" fontWeight={700} gutterBottom>
+                      إضافة المناطق المتاح الاستلام والتسليم منها
+                    </Typography>
+                    <Stack spacing={1.5} sx={{ mb: 3 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="اسم المنطقة أو الحي"
+                        placeholder="مثال: الشجاعية / النصيرات"
+                        value={newZoneName}
+                        onChange={(e) => setNewZoneName(e.target.value)}
+                      />
+                      <FormControl fullWidth size="small">
+                        <InputLabel>المحافظة</InputLabel>
+                        <Select
+                          label="المحافظة"
+                          value={newZoneGov}
+                          onChange={(e) => setNewZoneGov(e.target.value)}
+                        >
+                          <MenuItem value="NORTH_GAZA">شمال غزة</MenuItem>
+                          <MenuItem value="GAZA">غزة</MenuItem>
+                          <MenuItem value="MIDDLE_AREA">الوسطى</MenuItem>
+                          <MenuItem value="KHAN_YUNIS">خان يونس</MenuItem>
+                          <MenuItem value="RAFAH">رفح</MenuItem>
+                        </Select>
+                      </FormControl>
+                      <Button
+                        variant="contained"
+                        onClick={() => {
+                          void (async () => {
+                            const r = await fetch("/api/admin/zones", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ name: newZoneName, governorate: newZoneGov }),
+                            });
+                            const d = await r.json();
+                            if (!d.ok) {
+                              showDialog({
+                                kind: "error",
+                                title: "تعذر إضافة المنطقة",
+                                message: d.messageAr ?? "حدث خطأ أثناء إضافة منطقة التوصيل.",
                               });
-                              await loadData();
-                            })();
+                              return;
+                            }
+                            setNewZoneName("");
+                            showDialog({
+                              kind: "success",
+                              title: "تمت إضافة المنطقة بنجاح",
+                              message: "تم تفعيل المنطقة الجديدة وإتاحتها للاستلام والتسليم.",
+                            });
+                            await loadData();
+                          })();
+                        }}
+                      >
+                        إضافة المنطقة
+                      </Button>
+                    </Stack>
+
+                    <Stack spacing={1}>
+                      {serviceZones.map((z) => (
+                        <Box
+                          key={z.id}
+                          sx={{
+                            border: "1px solid #E2E8F0",
+                            borderRadius: 2,
+                            p: 1.25,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
                           }}
                         >
-                          {z.isActive ? "تعطيل" : "تفعيل"}
-                        </Button>
-                        <Button
-                          size="small"
-                          color="error"
-                          onClick={() => {
-                            void (async () => {
-                              await fetch(`/api/admin/zones/${z.id}`, { method: "DELETE" });
-                              await loadData();
-                            })();
-                          }}
-                        >
-                          حذف
-                        </Button>
-                      </Stack>
-                    </Box>
-                  ))}
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid2>
-
-          <Grid2 size={{ xs: 12, md: 7 }}>
-            <Card sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight={700} gutterBottom>
-                  التسعيرة الثابتة بين المناطق (للعرض فقط)
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  إضافة وتحديث الأسعار والعمولات والعمليات المالية تتم حصرياً عبر لوحة الأدمن.
-                </Typography>
-
-                <TableContainer>
-                  <Table sx={{ minWidth: 460 }}>
-                    <colgroup>
-                      <col style={{ width: "50%" }} />
-                      <col style={{ width: "25%" }} />
-                      <col style={{ width: "25%" }} />
-                    </colgroup>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>المسار بين المنطقتين</TableCell>
-                        <TableCell>القياسي (₪)</TableCell>
-                        <TableCell>السريع (₪)</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {zonePricingRules.map((rule) => (
-                        <TableRow key={rule.id} hover>
-                          <TableCell sx={{ fontWeight: 700 }}>
-                            {rule.fromZone} ↔ {rule.toZone}
-                          </TableCell>
-                          <TableCell>
-                            <CurrencyText amount={rule.fixedFee} />
-                          </TableCell>
-                          <TableCell>
-                            <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
-                          </TableCell>
-                        </TableRow>
+                          <Box>
+                            <Typography variant="body2" fontWeight={700}>{z.name}</Typography>
+                            <Typography variant="caption" color="text.secondary">{governorateLabel(z.governorate)}</Typography>
+                          </Box>
+                          <Stack direction="row" spacing={1}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color={z.isActive ? "warning" : "primary"}
+                              onClick={() => {
+                                void (async () => {
+                                  await fetch(`/api/admin/zones/${z.id}`, {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ isActive: !z.isActive }),
+                                  });
+                                  await loadData();
+                                })();
+                              }}
+                            >
+                              {z.isActive ? "تعطيل" : "تفعيل"}
+                            </Button>
+                            <Button
+                              size="small"
+                              color="error"
+                              onClick={() => {
+                                void (async () => {
+                                  await fetch(`/api/admin/zones/${z.id}`, { method: "DELETE" });
+                                  await loadData();
+                                })();
+                              }}
+                            >
+                              حذف
+                            </Button>
+                          </Stack>
+                        </Box>
                       ))}
-                      {zonePricingRules.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={3} align="center" sx={{ py: 3, color: "text.secondary" }}>
-                            لا توجد تسعيرات ثابتة مضافة بعد.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </CardContent>
-            </Card>
-          </Grid2>
-        </Grid2>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              </Grid2>
+
+              <Grid2 size={{ xs: 12, md: 7 }}>
+                <Card sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Typography variant="h6" fontWeight={700} gutterBottom>
+                      التسعيرة الثابتة بين المناطق (للعرض فقط)
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      إضافة وتحديث الأسعار والعمولات والعمليات المالية تتم حصرياً عبر لوحة الأدمن.
+                    </Typography>
+
+                    <TableContainer>
+                      <Table sx={{ minWidth: 460 }}>
+                        <colgroup>
+                          <col style={{ width: "50%" }} />
+                          <col style={{ width: "25%" }} />
+                          <col style={{ width: "25%" }} />
+                        </colgroup>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>المسار بين المنطقتين</TableCell>
+                            <TableCell>القياسي (₪)</TableCell>
+                            <TableCell>السريع (₪)</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {zonePricingRules.map((rule) => (
+                            <TableRow key={rule.id} hover>
+                              <TableCell sx={{ fontWeight: 700 }}>
+                                {rule.fromZone} ↔ {rule.toZone}
+                              </TableCell>
+                              <TableCell>
+                                <CurrencyText amount={rule.fixedFee} />
+                              </TableCell>
+                              <TableCell>
+                                <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          {zonePricingRules.length === 0 && (
+                            <TableRow>
+                              <TableCell colSpan={3} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                                لا توجد تسعيرات ثابتة مضافة بعد.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </CardContent>
+                </Card>
+              </Grid2>
+            </Grid2>
+          }
+        />
+      )}
+
+      {tab === "audit" && canViewAudit && (
+        <AuditLogPanel
+          entries={auditEntries}
+          lookups={{ staffUsers, orders, couriers, merchants: merchantNames }}
+        />
       )}
 
       {tab === "ads" && (

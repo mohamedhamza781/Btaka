@@ -1,3 +1,4 @@
+import { SettingsPanel } from "../../components/SettingsPanel.tsx";
 import { auditActionAr, orderStatusAr, timelineNoteAr } from "../../utils/arabic-labels.ts";
 import { useEffect, useState } from "react";
 import {
@@ -44,6 +45,7 @@ import {
   PriceChangeOutlined as PriceChangeIcon,
   Search as SearchIcon,
   SecurityOutlined as SecurityIcon,
+  SettingsOutlined as SettingsIcon,
   StorefrontOutlined as StoreIcon,
   SupportAgentOutlined as SupportIcon,
 } from "@mui/icons-material";
@@ -60,7 +62,6 @@ import {
 import { DeliveryProof } from "../../components/DeliveryProof.tsx";
 import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.tsx";
 import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
-import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
@@ -278,7 +279,7 @@ export function AdminView() {
   const [stageOrder, setStageOrder] = useState<StageOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "sorting" | "customers" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit"
+    "overview" | "sorting" | "customers" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit" | "settings"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -293,7 +294,6 @@ export function AdminView() {
   const [newMerchantPassword, setNewMerchantPassword] = useState("");
   const [newZoneInput, setNewZoneInput] = useState("");
   const [newZoneGovernorate, setNewZoneGovernorate] = useState("GAZA");
-  const [driverCommissionPct, setDriverCommissionPct] = useState(75);
   const [replyByComplaint, setReplyByComplaint] = useState<Record<string, string>>({});
   const [adTitle, setAdTitle] = useState("");
   const [adLinkUrl, setAdLinkUrl] = useState("");
@@ -310,22 +310,10 @@ export function AdminView() {
   const [financePeriod, setFinancePeriod] = useState<"ALL" | "MONTH" | "YEAR">("MONTH");
   const [financeMonth, setFinanceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [financeYear, setFinanceYear] = useState(() => String(new Date().getFullYear()));
-  const [baseFee, setBaseFee] = useState(10);
   const [intakePauseMessage, setIntakePauseMessage] = useState("تم إيقاف استقبال الطلبات مؤقتاً للصيانة");
   const [blackoutEnabled, setBlackoutEnabled] = useState(false);
   const [blackoutStart, setBlackoutStart] = useState("22:00");
   const [blackoutEnd, setBlackoutEnd] = useState("08:00");
-  const [paymentBeneficiary, setPaymentBeneficiary] = useState("");
-  const [bankName, setBankName] = useState("");
-  const [bankAccountNumber, setBankAccountNumber] = useState("");
-  const [walletName, setWalletName] = useState("");
-  const [walletNumber, setWalletNumber] = useState("");
-  const [supportPhone, setSupportPhone] = useState("");
-  const [paymentNoteAr, setPaymentNoteAr] = useState(
-    "يرجى التحويل وإرفاق رقم التتبع في ملاحظات الحوالة عند الدفع",
-  );
-  const [bankTransferEnabled, setBankTransferEnabled] = useState(true);
-  const [eWalletEnabled, setEWalletEnabled] = useState(true);
   const [zoneFrom, setZoneFrom] = useState("");
   const [zoneTo, setZoneTo] = useState("");
   const [zoneFixedFee, setZoneFixedFee] = useState("");
@@ -359,10 +347,6 @@ export function AdminView() {
       const data = await res.json();
       if (data.ok) {
         setOverview(data);
-        setBaseFee(data.pricingRule.baseFee);
-        if (typeof data.driverCommissionPct === "number") {
-          setDriverCommissionPct(data.driverCommissionPct);
-        }
         if (typeof data.pauseMessageAr === "string") {
           setIntakePauseMessage(data.pauseMessageAr);
         }
@@ -374,17 +358,6 @@ export function AdminView() {
         }
         if (typeof data.blackoutEnd === "string") {
           setBlackoutEnd(data.blackoutEnd);
-        }
-        if (data.paymentSettings) {
-          setPaymentBeneficiary(data.paymentSettings.paymentBeneficiary);
-          setBankName(data.paymentSettings.bankName);
-          setBankAccountNumber(data.paymentSettings.bankAccountNumber);
-          setWalletName(data.paymentSettings.walletName);
-          setWalletNumber(data.paymentSettings.walletNumber);
-          setSupportPhone(data.paymentSettings.supportPhone ?? "");
-          setPaymentNoteAr(data.paymentSettings.paymentNoteAr);
-          setBankTransferEnabled(data.paymentSettings.bankTransferEnabled);
-          setEWalletEnabled(data.paymentSettings.eWalletEnabled);
         }
         if (!zoneFrom && data.serviceZones?.length) {
           setZoneFrom(data.serviceZones[0].name);
@@ -469,82 +442,6 @@ export function AdminView() {
     }
   }
 
-  async function saveIntakeSchedule() {
-    if (!overview) return;
-    const res = await fetch("/api/admin/intake", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        acceptingOrders: overview.acceptingOrders,
-        pauseMessageAr: intakePauseMessage,
-        blackoutEnabled,
-        blackoutStart,
-        blackoutEnd,
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      showDialog({
-        kind: "success",
-        title: "تم حفظ جدول إيقاف الطلبات",
-        message: blackoutEnabled
-          ? `سيتم إيقاف استقبال الطلبات من المتاجر والزبائن يومياً من ${blackoutStart} إلى ${blackoutEnd}.`
-          : "تم تعطيل الإيقاف المجدول؛ استقبال الطلبات يتبع الحالة اليدوية.",
-      });
-      await loadOverview();
-    } else {
-      showDialog({
-        kind: "error",
-        title: "تعذر حفظ الإعدادات",
-        message: data.messageAr ?? "يرجى التحقق من صيغة الوقت.",
-      });
-    }
-  }
-
-  async function savePricing() {
-    const res = await fetch("/api/admin/pricing", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseFee, driverCommissionPct }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setFeedback({ severity: "success", text: "تم تحديث قواعد التسعير والعمولات" });
-      await loadOverview();
-    }
-  }
-
-  const [paymentQr, setPaymentQr] = useState("");
-  const savedQr = overview?.paymentSettings?.paymentQr;
-  useEffect(() => setPaymentQr(savedQr ?? ""), [savedQr]);
-
-  async function savePaymentSettings() {
-    const res = await fetch("/api/admin/payment-settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        paymentBeneficiary,
-        bankName,
-        bankAccountNumber,
-        walletName,
-        walletNumber,
-        supportPhone,
-        paymentNoteAr,
-        bankTransferEnabled,
-        eWalletEnabled,
-        paymentQr,
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setFeedback({
-        severity: "success",
-        text: "تم حفظ إعدادات الدفع الإلكتروني وملخص الرسوم وتحديثها للعملاء",
-      });
-      await loadOverview();
-    }
-  }
-
   const translateAuditActor = (actorId: string) => {
     if (actorId === "staff_ops") return "فريق العمليات / الإدارة";
     if (actorId === "admin") return "مدير النظام";
@@ -595,13 +492,13 @@ export function AdminView() {
         { id: "customers", label: "العملاء", icon: <EntitiesIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
-        { id: "pricing", label: "المناطق والتسعير", icon: <PriceChangeIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
         { id: "couriers", label: "المناديب", icon: <EntitiesIcon fontSize="small" /> },
         { id: "discounts", label: "أكواد الخصم", icon: <PriceChangeIcon fontSize="small" /> },
+        { id: "settings", label: "الإعدادات", icon: <SettingsIcon fontSize="small" /> },
         { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
@@ -620,7 +517,8 @@ export function AdminView() {
           | "staff"
           | "complaints"
           | "merchants"
-          | "audit",
+          | "audit"
+          | "settings",
         )
       }
       userTitle="مدير العمليات (RBAC)"
@@ -1438,523 +1336,299 @@ export function AdminView() {
               </TableContainer>
             </CardContent>
           </Card>
-
-          {/* Admin-Managed Electronic Payment & Fee Summary Settings */}
-          <Card sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="h6" fontWeight={700} gutterBottom>
-                إعدادات الدفع الإلكتروني وملخص الرسوم (تظهر للعميل)
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                يتم إدارة كافة بيانات الحسابات البنكية والمحافظ الإلكترونية والملاحظات المالية من هنا وتظهر فوراً في شاشة الدفع للزبون.
-              </Typography>
-              <Grid2 container spacing={2} sx={{ mb: 2.5 }}>
-                <Grid2 size={{ xs: 12 }}>
-                  <TextField
-                    fullWidth
-                    label="الجهة المستفيدة"
-                    value={paymentBeneficiary}
-                    onChange={(e) => setPaymentBeneficiary(e.target.value)}
-                  />
-                </Grid2>
-                <Grid2 size={{ xs: 12, md: 6 }}>
-                  <Stack spacing={1.5} sx={{ p: 2, border: "1px solid #E2E8F0", borderRadius: 2 }}>
-                    <FormControlLabel
-                      control={
-                        <Switch
-                          checked={bankTransferEnabled}
-                          onChange={(e) => setBankTransferEnabled(e.target.checked)}
-                        />
-                      }
-                      label="تفعيل التحويل البنكي"
-                    />
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="اسم البنك / نوع الحساب"
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                    />
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="رقم الحساب / IBAN"
-                      value={bankAccountNumber}
-                      onChange={(e) => setBankAccountNumber(e.target.value)}
-                    />
-                  </Stack>
-                </Grid2>
-                <Grid2 size={{ xs: 12, md: 6 }}>
-                  <Stack spacing={1.5} sx={{ p: 2, border: "1px solid #E2E8F0", borderRadius: 2 }}>
-                    <FormControlLabel
-                      control={
-                        <Switch
-                          checked={eWalletEnabled}
-                          onChange={(e) => setEWalletEnabled(e.target.checked)}
-                        />
-                      }
-                      label="تفعيل المحفظة الإلكترونية"
-                    />
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="اسم المحفظة الإلكترونية"
-                      value={walletName}
-                      onChange={(e) => setWalletName(e.target.value)}
-                    />
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="رقم المحفظة"
-                      value={walletNumber}
-                      onChange={(e) => setWalletNumber(e.target.value)}
-                    />
-                  </Stack>
-                </Grid2>
-                <Grid2 size={{ xs: 12, md: 6 }}>
-                  <TextField
-                    fullWidth
-                    label="رقم الدعم الفني لبتكه (يظهر للزبون والمندوب عند الإلغاء)"
-                    value={supportPhone}
-                    onChange={(e) => setSupportPhone(e.target.value)}
-                    inputProps={{ dir: "ltr" }}
-                  />
-                </Grid2>
-                <Grid2 size={{ xs: 12 }}>
-                  <TextField
-                    fullWidth
-                    label="ملاحظة ملخص الرسوم والدفع للعميل"
-                    value={paymentNoteAr}
-                    onChange={(e) => setPaymentNoteAr(e.target.value)}
-                  />
-                </Grid2>
-              </Grid2>
-              <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
-                {paymentQr && (
-                  <Box component="img" src={paymentQr} alt="رمز QR للدفع" sx={{ width: 96, height: 96, objectFit: "contain", border: "1px solid #E2E8F0", borderRadius: 2 }} />
-                )}
-                <Button component="label" variant="outlined">
-                  {paymentQr ? "تغيير صورة QR" : "رفع صورة QR للدفع"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      void readReceiptFileAsDataUrl(file)
-                        .then(setPaymentQr)
-                        .catch(() => setFeedback({ severity: "error", text: "يرجى اختيار صورة صالحة" }));
-                    }}
-                  />
-                </Button>
-                {paymentQr && (
-                  <Button color="error" onClick={() => setPaymentQr("")}>
-                    إزالة
-                  </Button>
-                )}
-                <Typography variant="caption" color="text.secondary">
-                  تظهر للزبون عند الدفع بعد الضغط على «حفظ». بدونها لا يظهر أي رمز.
-                </Typography>
-              </Stack>
-              <Button variant="contained" color="primary" onClick={() => void savePaymentSettings()}>
-                حفظ إعدادات الدفع الإلكتروني
-              </Button>
-            </CardContent>
-          </Card>
         </Stack>
         );
       })()}
 
-      {overview && tab === "pricing" && (
-        <Grid2 container spacing={3}>
-          <Grid2 size={{ xs: 12, md: 7 }}>
-            <Card sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight={700} gutterBottom>
-                  التعرفة الأساسية وعمولة السائق
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                  تُطبق التعرفة الأساسية عندما لا يوجد سعر للحي أو للمسار.
-                </Typography>
-                <Grid2 container spacing={2} sx={{ mb: 3 }}>
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      fullWidth
-                      type="number"
-                      label="التعرفة الأساسية (₪)"
-                      value={baseFee}
-                      onChange={(e) => setBaseFee(Number(e.target.value))}
-                    />
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      fullWidth
-                      type="number"
-                      label="نسبة عمولة السائق (%)"
-                      value={driverCommissionPct}
-                      onChange={(e) => setDriverCommissionPct(Number(e.target.value))}
-                    />
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      fullWidth
-                      disabled
-                      label="نسبة عمولة المنصة (%)"
-                      value={100 - driverCommissionPct}
-                    />
-                  </Grid2>
-                </Grid2>
-                <Button variant="contained" color="primary" onClick={() => void savePricing()} sx={{ mb: 3 }}>
-                  حفظ قواعد التسعير والعمولات
-                </Button>
-
-                <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                  مناطق التغطية النشطة
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-                  {(overview.serviceZones ?? []).map((z) => (
-                    <Chip
-                      key={z.id}
-                      label={`${z.name} · ${governorateLabel(z.governorate)}`}
-                      color="primary"
-                      variant="outlined"
-                      onDelete={() =>
-                        showConfirm({
-                          title: "حذف المنطقة",
-                          message: `هل تريد حذف منطقة ${z.name}؟`,
-                          confirmLabel: "نعم، حذف",
-                          destructive: true,
-                          onConfirm: async () => {
-                            await fetch(`/api/admin/zones/${z.id}`, { method: "DELETE" });
-                            await loadOverview();
-                          },
-                        })
-                      }
-                    />
-                  ))}
-                </Stack>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <TextField
-                    size="small"
-                    placeholder="اسم الحي أو المنطقة..."
-                    value={newZoneInput}
-                    onChange={(e) => setNewZoneInput(e.target.value)}
-                  />
-                  <TextField
-                    select
-                    size="small"
-                    label="المحافظة"
-                    value={newZoneGovernorate}
-                    onChange={(e) => setNewZoneGovernorate(e.target.value)}
-                    sx={{ minWidth: 140 }}
-                  >
-                    {["NORTH_GAZA", "GAZA", "MIDDLE_AREA", "KHAN_YUNIS", "RAFAH"].map((g) => (
-                      <MenuItem key={g} value={g}>
-                        {governorateLabel(g)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      void (async () => {
-                        const r = await fetch("/api/admin/zones", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ name: newZoneInput.trim(), governorate: newZoneGovernorate }),
-                        });
-                        const d = await r.json();
-                        showToast(d.ok ? "تمت إضافة المنطقة" : (d.messageAr ?? "تعذر إضافة المنطقة"), d.ok ? "success" : "error");
-                        if (d.ok) setNewZoneInput("");
-                        await loadOverview();
-                      })();
-                    }}
-                  >
-                    إضافة منطقة
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid2>
-
-          <Grid2 size={{ xs: 12, md: 5 }}>
-            <Card sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight={700} gutterBottom>
-                  حالة استقبال الطلبات والإيقاف المجدول
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  تحديد وقت معين يتوقف فيه استقبال الطلبات من المتاجر والزبائن، أو الإيقاف اليدوي الفوري.
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-                  <Chip
-                    label={
-                      overview.currentlyAcceptingOrders === false
-                        ? "لا يستقبل طلبات حالياً"
-                        : "يستقبل الطلبات حالياً"
-                    }
-                    color={overview.currentlyAcceptingOrders === false ? "error" : "success"}
-                  />
-                  {overview.blackoutEnabled && (
-                    <Chip
-                      label={`إيقاف يومي: ${overview.blackoutStart} - ${overview.blackoutEnd}`}
-                      color="warning"
-                      variant="outlined"
-                    />
-                  )}
-                </Stack>
-                <Stack spacing={1.75}>
-                  <Button variant="outlined" fullWidth onClick={() => void toggleIntake()}>
-                    {overview.acceptingOrders
-                      ? "إيقاف استقبال الطلبات يدوياً الآن"
-                      : "إعادة فتح استقبال الطلبات يدوياً"}
-                  </Button>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={blackoutEnabled}
-                        onChange={(e) => setBlackoutEnabled(e.target.checked)}
+      {overview && tab === "settings" && (
+        <SettingsPanel
+          data={overview}
+          canEditIntake
+          canEditPricing
+          onSaved={() => loadOverview(true)}
+          zonesContent={
+            <Grid2 container spacing={3}>
+              <Grid2 size={{ xs: 12, md: 7 }}>
+                <Card sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Typography variant="h6" fontWeight={700} gutterBottom>
+                      المناطق وأسعار المسارات
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      مناطق التغطية المعتمدة للتوصيل والأسعار حسب الحي والمسار.
+                    </Typography>
+                    <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+                      مناطق التغطية النشطة
+                    </Typography>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                      {(overview.serviceZones ?? []).map((z) => (
+                        <Chip
+                          key={z.id}
+                          label={`${z.name} · ${governorateLabel(z.governorate)}`}
+                          color="primary"
+                          variant="outlined"
+                          onDelete={() =>
+                            showConfirm({
+                              title: "حذف المنطقة",
+                              message: `هل تريد حذف منطقة ${z.name}؟`,
+                              confirmLabel: "نعم، حذف",
+                              destructive: true,
+                              onConfirm: async () => {
+                                await fetch(`/api/admin/zones/${z.id}`, { method: "DELETE" });
+                                await loadOverview();
+                              },
+                            })
+                          }
+                        />
+                      ))}
+                    </Stack>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      <TextField
+                        size="small"
+                        placeholder="اسم الحي أو المنطقة..."
+                        value={newZoneInput}
+                        onChange={(e) => setNewZoneInput(e.target.value)}
                       />
-                    }
-                    label="تفعيل فترة إيقاف يومية محددة (للمتاجر والزبائن)"
-                  />
-                  <Stack direction="row" spacing={1.5}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      type="time"
-                      label="من الساعة"
-                      value={blackoutStart}
-                      onChange={(e) => setBlackoutStart(e.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                    />
-                    <TextField
-                      fullWidth
-                      size="small"
-                      type="time"
-                      label="إلى الساعة"
-                      value={blackoutEnd}
-                      onChange={(e) => setBlackoutEnd(e.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                    />
-                  </Stack>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="رسالة التوقف للزبائن والمتاجر"
-                    value={intakePauseMessage}
-                    onChange={(e) => setIntakePauseMessage(e.target.value)}
-                  />
-                  <Button variant="contained" color="primary" onClick={() => void saveIntakeSchedule()}>
-                    حفظ جدول إيقاف الطلبات
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid2>
+                      <TextField
+                        select
+                        size="small"
+                        label="المحافظة"
+                        value={newZoneGovernorate}
+                        onChange={(e) => setNewZoneGovernorate(e.target.value)}
+                        sx={{ minWidth: 140 }}
+                      >
+                        {["NORTH_GAZA", "GAZA", "MIDDLE_AREA", "KHAN_YUNIS", "RAFAH"].map((g) => (
+                          <MenuItem key={g} value={g}>
+                            {governorateLabel(g)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <Button
+                        variant="outlined"
+                        onClick={() => {
+                          void (async () => {
+                            const r = await fetch("/api/admin/zones", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ name: newZoneInput.trim(), governorate: newZoneGovernorate }),
+                            });
+                            const d = await r.json();
+                            showToast(d.ok ? "تمت إضافة المنطقة" : (d.messageAr ?? "تعذر إضافة المنطقة"), d.ok ? "success" : "error");
+                            if (d.ok) setNewZoneInput("");
+                            await loadOverview();
+                          })();
+                        }}
+                      >
+                        إضافة منطقة
+                      </Button>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              </Grid2>
 
-          <Grid2 size={{ xs: 12 }}>
-            <Card sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight={700} gutterBottom>
-                  تسعير التوصيل الثابت بين المناطق (Admin)
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  تحديد وتحديث أسعار التوصيل الثابتة بين مناطق التغطية المعتمدة.
-                </Typography>
-                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
-                  سعر التوصيل لكل حي (₪)
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-                  السعر المطبق: تسعيرة المسار أدناه إن وجدت، وإلا الأعلى بين حيّ الاستلام وحيّ التسليم، وإلا التعرفة الأساسية. اترك الحقل فارغاً للتعرفة الأساسية.
-                </Typography>
-                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} sx={{ mb: 3 }}>
-                  {(overview.serviceZones ?? []).map((z) => (
-                    <TextField
-                      key={`${z.id}-${z.deliveryFee ?? ""}`}
-                      size="small"
-                      type="number"
-                      label={z.name}
-                      defaultValue={z.deliveryFee ?? ""}
-                      sx={{ width: 190 }}
-                      onBlur={(e) => {
-                        const deliveryFee = e.target.value === "" ? null : Number(e.target.value);
-                        if (deliveryFee === (z.deliveryFee ?? null)) return;
-                        void (async () => {
-                          const r = await fetch(`/api/admin/zones/${z.id}`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ deliveryFee }),
-                          });
-                          const d = await r.json();
-                          showToast(d.ok ? `تم حفظ سعر ${z.name}` : (d.messageAr ?? "تعذر حفظ السعر"), d.ok ? "success" : "error");
-                          await loadOverview();
-                        })();
-                      }}
-                    />
-                  ))}
-                </Stack>
-                <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2.5 }}>
-                  <FormControl size="small" sx={{ minWidth: 160 }}>
-                    <InputLabel>من منطقة</InputLabel>
-                    <Select label="من منطقة" value={zoneFrom} onChange={(e) => setZoneFrom(e.target.value)}>
+              <Grid2 size={{ xs: 12 }}>
+                <Card sx={{ borderRadius: 2 }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Typography variant="h6" fontWeight={700} gutterBottom>
+                      تسعير التوصيل الثابت بين المناطق (Admin)
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      تحديد وتحديث أسعار التوصيل الثابتة بين مناطق التغطية المعتمدة.
+                    </Typography>
+                    <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                      سعر التوصيل لكل حي (₪)
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                      السعر المطبق: تسعيرة المسار أدناه إن وجدت، وإلا الأعلى بين حيّ الاستلام وحيّ التسليم، وإلا التعرفة الأساسية. اترك الحقل فارغاً للتعرفة الأساسية.
+                    </Typography>
+                    <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} sx={{ mb: 3 }}>
                       {(overview.serviceZones ?? []).map((z) => (
-                        <MenuItem key={z.id} value={z.name}>
-                          {z.name}
-                        </MenuItem>
+                        <TextField
+                          key={`${z.id}-${z.deliveryFee ?? ""}`}
+                          size="small"
+                          type="number"
+                          label={z.name}
+                          defaultValue={z.deliveryFee ?? ""}
+                          sx={{ width: 190 }}
+                          onBlur={(e) => {
+                            const deliveryFee = e.target.value === "" ? null : Number(e.target.value);
+                            if (deliveryFee === (z.deliveryFee ?? null)) return;
+                            void (async () => {
+                              const r = await fetch(`/api/admin/zones/${z.id}`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ deliveryFee }),
+                              });
+                              const d = await r.json();
+                              showToast(d.ok ? `تم حفظ سعر ${z.name}` : (d.messageAr ?? "تعذر حفظ السعر"), d.ok ? "success" : "error");
+                              await loadOverview();
+                            })();
+                          }}
+                        />
                       ))}
-                    </Select>
-                  </FormControl>
-                  <FormControl size="small" sx={{ minWidth: 160 }}>
-                    <InputLabel>إلى منطقة</InputLabel>
-                    <Select label="إلى منطقة" value={zoneTo} onChange={(e) => setZoneTo(e.target.value)}>
-                      {(overview.serviceZones ?? []).map((z) => (
-                        <MenuItem key={z.id} value={z.name}>
-                          {z.name}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <TextField
-                    size="small"
-                    type="number"
-                    label="السعر القياسي (₪)"
-                    placeholder="مثال: 10"
-                    value={zoneFixedFee}
-                    onChange={(e) => setZoneFixedFee(e.target.value)}
-                    sx={{ width: 150 }}
-                  />
-                  <TextField
-                    size="small"
-                    type="number"
-                    label="السعر السريع (₪)"
-                    placeholder="اختياري"
-                    value={zoneExpressFee}
-                    onChange={(e) => setZoneExpressFee(e.target.value)}
-                    sx={{ width: 150 }}
-                  />
-                  <TextField
-                    size="small"
-                    type="number"
-                    inputProps={{ step: "0.1", min: 0 }}
-                    label="المسافة التقريبية (كم)"
-                    placeholder="مثال: 3.5"
-                    value={zoneDistanceKm}
-                    onChange={(e) => setZoneDistanceKm(e.target.value)}
-                    sx={{ width: 165 }}
-                  />
-                  <Button
-                    variant="contained"
-                    onClick={() => {
-                      const fixedFee = Number(zoneFixedFee);
-                      if (!zoneFrom || !zoneTo || !Number.isFinite(fixedFee) || fixedFee <= 0) {
-                        showToast("يرجى اختيار المنطقتين وإدخال السعر القياسي", "error");
-                        return;
-                      }
-                      const expressFee = zoneExpressFee !== "" ? Number(zoneExpressFee) : null;
-                      const distanceKm = zoneDistanceKm !== "" ? Number(zoneDistanceKm) : null;
-                      void (async () => {
-                        const r = await fetch("/api/admin/zone-pricing", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            fromZone: zoneFrom,
-                            toZone: zoneTo,
-                            fixedFee,
-                            expressFee,
-                            distanceKm,
-                          }),
-                        });
-                        const d = await r.json();
-                        if (d.ok) {
-                          setZoneFixedFee("");
-                          setZoneExpressFee("");
-                          setZoneDistanceKm("");
-                          setFeedback({ severity: "success", text: "تم حفظ تسعيرة المنطقة الثابتة" });
-                          await loadOverview();
-                        } else {
-                          showToast(d.messageAr ?? "تعذر حفظ التسعيرة", "error");
-                        }
-                      })();
-                    }}
-                  >
-                    حفظ التسعيرة
-                  </Button>
-                </Stack>
+                    </Stack>
+                    <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2.5 }}>
+                      <FormControl size="small" sx={{ minWidth: 160 }}>
+                        <InputLabel>من منطقة</InputLabel>
+                        <Select label="من منطقة" value={zoneFrom} onChange={(e) => setZoneFrom(e.target.value)}>
+                          {(overview.serviceZones ?? []).map((z) => (
+                            <MenuItem key={z.id} value={z.name}>
+                              {z.name}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      <FormControl size="small" sx={{ minWidth: 160 }}>
+                        <InputLabel>إلى منطقة</InputLabel>
+                        <Select label="إلى منطقة" value={zoneTo} onChange={(e) => setZoneTo(e.target.value)}>
+                          {(overview.serviceZones ?? []).map((z) => (
+                            <MenuItem key={z.id} value={z.name}>
+                              {z.name}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      <TextField
+                        size="small"
+                        type="number"
+                        label="السعر القياسي (₪)"
+                        placeholder="مثال: 10"
+                        value={zoneFixedFee}
+                        onChange={(e) => setZoneFixedFee(e.target.value)}
+                        sx={{ width: 150 }}
+                      />
+                      <TextField
+                        size="small"
+                        type="number"
+                        label="السعر السريع (₪)"
+                        placeholder="اختياري"
+                        value={zoneExpressFee}
+                        onChange={(e) => setZoneExpressFee(e.target.value)}
+                        sx={{ width: 150 }}
+                      />
+                      <TextField
+                        size="small"
+                        type="number"
+                        inputProps={{ step: "0.1", min: 0 }}
+                        label="المسافة التقريبية (كم)"
+                        placeholder="مثال: 3.5"
+                        value={zoneDistanceKm}
+                        onChange={(e) => setZoneDistanceKm(e.target.value)}
+                        sx={{ width: 165 }}
+                      />
+                      <Button
+                        variant="contained"
+                        onClick={() => {
+                          const fixedFee = Number(zoneFixedFee);
+                          if (!zoneFrom || !zoneTo || !Number.isFinite(fixedFee) || fixedFee <= 0) {
+                            showToast("يرجى اختيار المنطقتين وإدخال السعر القياسي", "error");
+                            return;
+                          }
+                          const expressFee = zoneExpressFee !== "" ? Number(zoneExpressFee) : null;
+                          const distanceKm = zoneDistanceKm !== "" ? Number(zoneDistanceKm) : null;
+                          void (async () => {
+                            const r = await fetch("/api/admin/zone-pricing", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                fromZone: zoneFrom,
+                                toZone: zoneTo,
+                                fixedFee,
+                                expressFee,
+                                distanceKm,
+                              }),
+                            });
+                            const d = await r.json();
+                            if (d.ok) {
+                              setZoneFixedFee("");
+                              setZoneExpressFee("");
+                              setZoneDistanceKm("");
+                              setFeedback({ severity: "success", text: "تم حفظ تسعيرة المنطقة الثابتة" });
+                              await loadOverview();
+                            } else {
+                              showToast(d.messageAr ?? "تعذر حفظ التسعيرة", "error");
+                            }
+                          })();
+                        }}
+                      >
+                        حفظ التسعيرة
+                      </Button>
+                    </Stack>
 
-                <TableContainer>
-                  <Table sx={{ minWidth: 620 }}>
-                    <colgroup>
-                      <col style={{ width: "36%" }} />
-                      <col style={{ width: "16%" }} />
-                      <col style={{ width: "16%" }} />
-                      <col style={{ width: "18%" }} />
-                      <col style={{ width: "14%" }} />
-                    </colgroup>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>المسار بين المنطقتين</TableCell>
-                        <TableCell>القياسي (₪)</TableCell>
-                        <TableCell>السريع (₪)</TableCell>
-                        <TableCell>المسافة التقريبية</TableCell>
-                        <TableCell align="left">حذف</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {(overview.zonePricingRules ?? []).map((rule) => (
-                        <TableRow key={rule.id} hover>
-                          <TableCell sx={{ fontWeight: 700 }}>
-                            {rule.fromZone} ↔ {rule.toZone}
-                          </TableCell>
-                          <TableCell>
-                            <CurrencyText amount={rule.fixedFee} />
-                          </TableCell>
-                          <TableCell>
-                            <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
-                          </TableCell>
-                          <TableCell>
-                            {rule.distanceKm != null && Number(rule.distanceKm) > 0
-                              ? `${Number(rule.distanceKm)} كم`
-                              : "—"}
-                          </TableCell>
-                          <TableActionsCell align="left">
-                            <Button
-                              size="small"
-                              color="error"
-                              onClick={() => {
-                                showConfirm({
-                                  title: "تأكيد حذف التسعيرة",
-                                  message: `هل تريد حذف التسعيرة الثابتة لمسار ${rule.fromZone} ↔ ${rule.toZone}؟`,
-                                  confirmLabel: "نعم، حذف",
-                                  destructive: true,
-                                  onConfirm: async () => {
-                                    await fetch(`/api/admin/zone-pricing/${rule.id}`, { method: "DELETE" });
-                                    showToast("تم حذف التسعيرة بنجاح", "info");
-                                    await loadOverview();
-                                  },
-                                });
-                              }}
-                            >
-                              حذف
-                            </Button>
-                          </TableActionsCell>
-                        </TableRow>
-                      ))}
-                      {(!overview.zonePricingRules || overview.zonePricingRules.length === 0) && (
-                        <TableRow>
-                          <TableCell colSpan={5} align="center" sx={{ py: 3, color: "text.secondary" }}>
-                            لا توجد تسعيرات ثابتة مضافة بعد.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </CardContent>
-            </Card>
-          </Grid2>
-        </Grid2>
+                    <TableContainer>
+                      <Table sx={{ minWidth: 620 }}>
+                        <colgroup>
+                          <col style={{ width: "36%" }} />
+                          <col style={{ width: "16%" }} />
+                          <col style={{ width: "16%" }} />
+                          <col style={{ width: "18%" }} />
+                          <col style={{ width: "14%" }} />
+                        </colgroup>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>المسار بين المنطقتين</TableCell>
+                            <TableCell>القياسي (₪)</TableCell>
+                            <TableCell>السريع (₪)</TableCell>
+                            <TableCell>المسافة التقريبية</TableCell>
+                            <TableCell align="left">حذف</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {(overview.zonePricingRules ?? []).map((rule) => (
+                            <TableRow key={rule.id} hover>
+                              <TableCell sx={{ fontWeight: 700 }}>
+                                {rule.fromZone} ↔ {rule.toZone}
+                              </TableCell>
+                              <TableCell>
+                                <CurrencyText amount={rule.fixedFee} />
+                              </TableCell>
+                              <TableCell>
+                                <CurrencyText amount={rule.expressFee ?? Math.round(rule.fixedFee * 1.5)} />
+                              </TableCell>
+                              <TableCell>
+                                {rule.distanceKm != null && Number(rule.distanceKm) > 0
+                                  ? `${Number(rule.distanceKm)} كم`
+                                  : "—"}
+                              </TableCell>
+                              <TableActionsCell align="left">
+                                <Button
+                                  size="small"
+                                  color="error"
+                                  onClick={() => {
+                                    showConfirm({
+                                      title: "تأكيد حذف التسعيرة",
+                                      message: `هل تريد حذف التسعيرة الثابتة لمسار ${rule.fromZone} ↔ ${rule.toZone}؟`,
+                                      confirmLabel: "نعم، حذف",
+                                      destructive: true,
+                                      onConfirm: async () => {
+                                        await fetch(`/api/admin/zone-pricing/${rule.id}`, { method: "DELETE" });
+                                        showToast("تم حذف التسعيرة بنجاح", "info");
+                                        await loadOverview();
+                                      },
+                                    });
+                                  }}
+                                >
+                                  حذف
+                                </Button>
+                              </TableActionsCell>
+                            </TableRow>
+                          ))}
+                          {(!overview.zonePricingRules || overview.zonePricingRules.length === 0) && (
+                            <TableRow>
+                              <TableCell colSpan={5} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                                لا توجد تسعيرات ثابتة مضافة بعد.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </CardContent>
+                </Card>
+              </Grid2>
+            </Grid2>
+          }
+        />
       )}
 
       {overview && tab === "audit" && (
