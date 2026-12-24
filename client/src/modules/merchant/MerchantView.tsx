@@ -40,7 +40,7 @@ import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
-import { orderStatusLabel } from "../../utils/labels.ts";
+import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
 import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
@@ -56,6 +56,10 @@ interface MerchantOrderItem {
   status: string;
   serviceType?: "STANDARD" | "EXPRESS";
   sortingStage?: string | null;
+  opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
+  opsNote?: string | null;
+  courierAccept?: string;
+  failureReason?: string | null;
   etaMinutes?: number | null;
   etaSetAt?: string | null;
   readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
@@ -516,11 +520,11 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             <TableContainer>
               <Table sx={{ minWidth: 780 }}>
                 <colgroup>
-                  <col style={{ width: "16%" }} />
-                  <col style={{ width: "22%" }} />
-                  <col style={{ width: "26%" }} />
-                  <col style={{ width: "22%" }} />
-                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "17%" }} />
+                  <col style={{ width: "38%" }} />
+                  <col style={{ width: "20%" }} />
+                  <col style={{ width: "12%" }} />
                 </colgroup>
                 <TableHead>
                   <TableRow>
@@ -550,20 +554,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                         )}
                       </TableCell>
                       <TableCell>
-                        <Chip
-                          label={orderStatusLabel(o.status)}
-                          size="small"
-                          color={o.status === "DELIVERED" ? "success" : "primary"}
-                          variant={o.status === "DELIVERED" ? "filled" : "outlined"}
-                        />
-                        {o.serviceType === "EXPRESS" && (
-                          <Chip
-                            label="توصيل سريع (بدون فرز)"
-                            size="small"
-                            color="secondary"
-                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
-                          />
-                        )}
+                        <MerchantOrderStatus order={o} />
                         {o.returnStage && (
                           <Chip
                             label={
@@ -575,30 +566,6 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                             }
                             size="small"
                             color={o.returnStage === "RETURNED" ? "success" : "warning"}
-                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
-                          />
-                        )}
-                        {o.sortingStage === "PICKUP_FOR_SORTING" && (
-                          <Chip
-                            label="مرحلة الفرز (جاري الاستلام من المتجر)"
-                            size="small"
-                            color="info"
-                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
-                          />
-                        )}
-                        {o.sortingStage === "IN_SORTING_CENTER" && (
-                          <Chip
-                            label="في مرحلة الفرز"
-                            size="small"
-                            color="warning"
-                            sx={{ mt: 0.5, display: "block", width: "fit-content" }}
-                          />
-                        )}
-                        {o.sortingStage === "SORTED_FOR_DELIVERY" && (
-                          <Chip
-                            label="تم الفرز والتوزيع"
-                            size="small"
-                            color="success"
                             sx={{ mt: 0.5, display: "block", width: "fit-content" }}
                           />
                         )}

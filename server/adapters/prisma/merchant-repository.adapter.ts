@@ -239,6 +239,10 @@ export class PrismaMerchantRepository
       currency: "ILS",
       status: row.status,
       sortingStage: row.sortingStage ?? null,
+      opsStatus: row.opsStatus,
+      opsNote: row.opsNote,
+      courierAccept: row.courierAccept,
+      failureReason: row.failureReason ?? null,
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
         : null,

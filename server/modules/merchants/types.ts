@@ -52,6 +52,11 @@ export interface B2BOrder {
   currency: "ILS";
   status: OrderStatus;
   assignedCourier: { name: string; phone: string } | null;
+  /** Where Operations' review and the assigned courier's answer stand; the store sees its order's stage from these. */
+  opsStatus?: string;
+  opsNote?: string | null;
+  courierAccept?: string;
+  failureReason?: string | null;
   receipt: PaymentReceipt | null;
   /** Set when several parcels were paid with one transfer (Story 30). */
   batchId?: string | null;
