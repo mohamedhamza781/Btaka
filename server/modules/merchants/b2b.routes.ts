@@ -294,6 +294,71 @@ b2bRouter.post("/orders/:orderId/ready", validate(b2bSchemas.ready), async (req,
   res.json(result);
 });
 
+/** The store uploads its transfer notice for one order, once Operations have priced it. */
+b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNotice), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  const { paymentMethod, receiptUrl } = req.body as { paymentMethod: "BANK_CARD" | "E_WALLET"; receiptUrl: string };
+  const order = await b2bOrderRepo.findById(req.params.orderId);
+  if (!order || order.merchantId !== merchantId) {
+    res.status(404).json({ ok: false, error: "OrderNotFound", messageAr: "الطلب غير موجود" });
+    return;
+  }
+  if (!isUploadedReceipt(receiptUrl)) {
+    res.status(400).json(RECEIPT_REQUIRED);
+    return;
+  }
+  if (!(order.feeAmount > 0)) {
+    res.status(409).json({
+      ok: false,
+      error: "FeeNotSet",
+      messageAr: "لم يُحدَّد سعر التوصيل بعد، يمكنك رفع الإشعار بعد تحديده",
+    });
+    return;
+  }
+  if (order.status === "CANCELLED" || order.receipt?.status === "CONFIRMED") {
+    res.status(409).json({
+      ok: false,
+      error: "PaymentNoticeClosed",
+      messageAr: order.status === "CANCELLED" ? "الطلب ملغى" : "تم تأكيد دفع هذا الطلب مسبقًا",
+    });
+    return;
+  }
+  if (prismaConfigRepo && !isPaymentConfigured(await prismaConfigRepo.getOperationsConfig(), paymentMethod)) {
+    res.status(503).json(PAYMENT_NOT_CONFIGURED);
+    return;
+  }
+  const stored = prismaMerchant ? await storeImage(receiptUrl, "receipts") : receiptUrl;
+  const receipt = {
+    transactionId: order.receipt?.transactionId ?? nextId("tx"),
+    amount: order.feeAmount,
+    currency: "ILS" as const,
+    method: paymentMethod,
+    receiptUrl: stored,
+    paidAt: sharedPorts.clock.now(),
+    status: "PENDING_REVIEW" as const,
+  };
+  if (prismaMerchant) {
+    await prismaMerchant.attachPaymentNotice(order.orderId, receipt);
+  } else {
+    order.receipt = receipt;
+  }
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "B2B_PAYMENT_NOTICE",
+      titleAr: "إشعار دفع من متجر",
+      bodyAr: `رفع المتجر إشعار تحويل للطلب (${order.trackingNumber}) بانتظار المراجعة.`,
+      orderId: order.orderId,
+      trackingNumber: order.trackingNumber,
+    });
+  }
+  res.status(201).json({
+    ok: true,
+    messageAr: "تم رفع إشعار الدفع وهو بانتظار مراجعة العمليات",
+    receipt: { ...receipt, receiptUrl: null },
+  });
+});
+
 /** Messages as the merchant sees them: no photo bytes in the list. */
 const plain = (c: (typeof merchantChats)[number]) => ({
   id: c.id,

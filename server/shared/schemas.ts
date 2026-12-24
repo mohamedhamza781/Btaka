@@ -158,6 +158,10 @@ export const b2bSchemas = {
     }),
   },
   ready: { params: idParams("orderId"), body: z.strictObject({ merchantId: legacyId }) },
+  paymentNotice: {
+    params: idParams("orderId"),
+    body: z.strictObject({ paymentMethod, receiptUrl }),
+  },
   chat: {
     body: z.strictObject({
       text: text(2000).optional(),

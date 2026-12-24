@@ -93,6 +93,32 @@ export class PrismaMerchantRepository
     });
   }
 
+  /** Stores the transfer notice for an existing order and puts it back in the review queue. */
+  async attachPaymentNotice(orderId: string, receipt: NonNullable<B2BOrder["receipt"]>): Promise<void> {
+    await prisma.paymentTransaction.upsert({
+      where: { orderId },
+      update: {
+        method: receipt.method,
+        amount: receipt.amount,
+        receiptUrl: receipt.receiptUrl ?? null,
+        paidAt: receipt.paidAt,
+        status: "PENDING_REVIEW",
+        reviewedAt: null,
+        reviewedBy: null,
+        reviewNote: null,
+      },
+      create: {
+        orderId,
+        transactionId: receipt.transactionId,
+        amount: receipt.amount,
+        currency: receipt.currency,
+        method: receipt.method,
+        receiptUrl: receipt.receiptUrl ?? null,
+        paidAt: receipt.paidAt,
+      },
+    });
+  }
+
   async findById(orderId: string): Promise<B2BOrder | null> {
     const row = await prisma.order.findUnique({
       where: { id: orderId },

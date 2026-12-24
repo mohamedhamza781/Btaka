@@ -41,6 +41,7 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
+import { PaymentNoticeDialog, type PaymentNoticeTarget } from "./PaymentNoticeDialog.tsx";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
 import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
@@ -69,6 +70,7 @@ interface MerchantOrderItem {
   returnNote?: string | null;
   feePayer: string;
   assignedCourier: { name: string; phone: string } | null;
+  receipt?: { status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" } | null;
 }
 
 interface ChatMessage {
@@ -103,6 +105,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const { showDialog, showToast } = useNotify();
   const [chatInput, setChatInput] = useState("");
   const [chatPhoto, setChatPhoto] = useState("");
+  const [noticeFor, setNoticeFor] = useState<PaymentNoticeTarget | null>(null);
 
   async function loadOrders(silent = false) {
     if (!silent) setLoading(true);
@@ -520,11 +523,12 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
             <TableContainer>
               <Table sx={{ minWidth: 780 }}>
                 <colgroup>
-                  <col style={{ width: "13%" }} />
-                  <col style={{ width: "17%" }} />
-                  <col style={{ width: "38%" }} />
-                  <col style={{ width: "20%" }} />
-                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "30%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "19%" }} />
                 </colgroup>
                 <TableHead>
                   <TableRow>
@@ -533,6 +537,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     <TableCell>الحالة الحالية</TableCell>
                     <TableCell>المندوب المعين</TableCell>
                     <TableCell>الرسوم</TableCell>
+                    <TableCell>إشعار الدفع</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -578,11 +583,14 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell>
                         {o.feeAmount > 0 ? <CurrencyText amount={o.feeAmount} /> : <Typography variant="caption" color="text.secondary">تحدده العمليات</Typography>}
                       </TableCell>
+                      <TableCell>
+                        <PaymentNoticeCell order={o} onUpload={() => setNoticeFor({ orderId: o.orderId, trackingNumber: o.trackingNumber, feeAmount: o.feeAmount })} />
+                      </TableCell>
                     </TableRow>
                   ))}
                   {filteredOrders.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                      <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
                         لا توجد طلبات مطابقة للبحث.
                       </TableCell>
                     </TableRow>
@@ -646,6 +654,26 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
           </CardContent>
         </Card>
       )}
+      <PaymentNoticeDialog order={noticeFor} onClose={() => setNoticeFor(null)} onDone={() => void loadOrders(true)} />
     </DashboardShell>
+  );
+}
+
+/** Per-order payment state with the upload action beside it. */
+function PaymentNoticeCell({ order, onUpload }: { order: MerchantOrderItem; onUpload: () => void }) {
+  const status = order.receipt?.status;
+  if (order.status === "CANCELLED") return <Typography variant="caption" color="text.secondary">—</Typography>;
+  if (!(order.feeAmount > 0)) {
+    return <Typography variant="caption" color="text.secondary">بانتظار تحديد السعر</Typography>;
+  }
+  if (status === "CONFIRMED") return <Chip label="تم تأكيد الدفع" size="small" color="success" />;
+  return (
+    <Stack spacing={0.5} alignItems="flex-start">
+      {status === "PENDING_REVIEW" && <Chip label="قيد المراجعة" size="small" color="warning" />}
+      {status === "REJECTED" && <Chip label="الإشعار مرفوض" size="small" color="error" />}
+      <Button size="small" variant={status ? "text" : "outlined"} onClick={onUpload} sx={{ whiteSpace: "nowrap" }}>
+        {status ? "رفع إشعار جديد" : "رفع إشعار الدفع"}
+      </Button>
+    </Stack>
   );
 }
