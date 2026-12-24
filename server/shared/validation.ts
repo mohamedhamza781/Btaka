@@ -41,6 +41,11 @@ export const text = (max: number) => z.string().trim().max(max);
 export const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const password = z.string().max(200);
 export const phone = z.string().max(20);
+/** A contact phone that must carry at least 7 digits and only phone characters. */
+export const contactPhone = z
+  .string()
+  .max(20)
+  .refine((v) => /^[+\d\s()-]+$/.test(v) && v.replace(/\D/g, "").length >= 7);
 export const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const dateTime = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)));
 export const governorate = z.enum([
@@ -65,7 +70,7 @@ export const address = z.strictObject({
   details: text(300),
 });
 
-export const party = z.strictObject({ name: text(120), phone, address });
+export const party = z.strictObject({ name: text(120), phone: contactPhone, address });
 export const contact = z.strictObject({ name: text(120), phone });
 export const receiptUrl = z.string().max(3_000_000).nullish();
 
