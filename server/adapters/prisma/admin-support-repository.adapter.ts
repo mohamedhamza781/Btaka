@@ -1062,6 +1062,7 @@ export class PrismaAdminSupportRepository
     return rows.map((s) => ({
       staffId: s.id,
       email: s.email,
+      fullName: s.fullName,
       roleName: s.roleName,
       permissions: s.permissions,
       isActive: s.isActive,
@@ -1077,6 +1078,7 @@ export class PrismaAdminSupportRepository
     return {
       staffId: s.id,
       email: s.email,
+      fullName: s.fullName,
       roleName: s.roleName,
       permissions: s.permissions,
       isActive: s.isActive,
@@ -1088,6 +1090,7 @@ export class PrismaAdminSupportRepository
   async upsertStaffUser(input: {
     passwordHash: string;
     email: string;
+    fullName?: string;
     roleName: string;
     permissions: string[];
     isActive?: boolean;
@@ -1097,6 +1100,7 @@ export class PrismaAdminSupportRepository
     const s = await prisma.staffUser.upsert({
       where: { email: input.email.trim().toLowerCase() },
       update: {
+        ...(input.fullName ? { fullName: input.fullName } : {}),
         passwordHash: input.passwordHash,
         roleName: input.roleName,
         permissions: input.permissions,
@@ -1106,6 +1110,7 @@ export class PrismaAdminSupportRepository
       },
       create: {
         email: input.email.trim().toLowerCase(),
+        fullName: input.fullName ?? "",
         passwordHash: input.passwordHash,
         roleName: input.roleName,
         permissions: input.permissions,
@@ -1117,6 +1122,7 @@ export class PrismaAdminSupportRepository
     return {
       staffId: s.id,
       email: s.email,
+      fullName: s.fullName,
       roleName: s.roleName,
       permissions: s.permissions,
       isActive: s.isActive,
@@ -1129,6 +1135,7 @@ export class PrismaAdminSupportRepository
   async updateStaffUser(
     staffId: string,
     input: {
+      fullName?: string;
       permissions?: string[];
       isActive?: boolean;
       roleName?: string;
@@ -1139,6 +1146,7 @@ export class PrismaAdminSupportRepository
     const s = await prisma.staffUser.update({
       where: { id: staffId },
       data: {
+        ...(input.fullName ? { fullName: input.fullName } : {}),
         ...(input.permissions ? { permissions: input.permissions } : {}),
         ...(typeof input.isActive === "boolean" ? { isActive: input.isActive } : {}),
         ...(input.roleName ? { roleName: input.roleName } : {}),
@@ -1149,6 +1157,7 @@ export class PrismaAdminSupportRepository
     return {
       staffId: s.id,
       email: s.email,
+      fullName: s.fullName,
       roleName: s.roleName,
       permissions: s.permissions,
       isActive: s.isActive,

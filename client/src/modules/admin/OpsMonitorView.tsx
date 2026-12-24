@@ -258,7 +258,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [commissionPct, setCommissionPct] = useState<number | null>(null);
   const [settingsData, setSettingsData] = useState<SettingsData | null>(null);
   const [auditEntries, setAuditEntries] = useState<AuditEntryView[]>([]);
-  const [staffUsers, setStaffUsers] = useState<Array<{ staffId: string; email: string; roleName: string }>>([]);
+  const [staffUsers, setStaffUsers] = useState<Array<{ staffId: string; email: string; fullName?: string; roleName: string }>>([]);
   const [merchantNames, setMerchantNames] = useState<Array<{ merchantId: string; name: string }>>([]);
   const [zonePricingRules, setZonePricingRules] = useState<
     Array<{ id: string; fromZone: string; toZone: string; fixedFee: number; expressFee?: number | null }>

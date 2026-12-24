@@ -246,7 +246,8 @@ adminRouter.use(async (req, res, next) => {
   }
   res.locals.staff = {
     staffId: staff.id,
-    email: staff.displayName,
+    email: staff.login ?? staff.displayName,
+    fullName: staff.fullName ?? "",
     roleName: staff.roleName ?? "",
     permissions: staff.permissions,
   };
@@ -636,6 +637,7 @@ adminRouter.get("/staff", validate(), async (_req, res) => {
 
 adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) => {
   const email = String(req.body?.email ?? "").trim().toLowerCase();
+  const fullName = String(req.body?.fullName ?? "").trim();
   const roleName = String(req.body?.roleName ?? "OperationsMonitor").trim();
   const permissions = Array.isArray(req.body?.permissions)
     ? req.body.permissions.map(String)
@@ -643,6 +645,10 @@ adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) 
   const shiftStart = typeof req.body?.shiftStart === "string" ? req.body.shiftStart : "08:00";
   const shiftEnd = typeof req.body?.shiftEnd === "string" ? req.body.shiftEnd : "16:00";
 
+  if (fullName.length < 2) {
+    res.status(400).json({ ok: false, messageAr: "يرجى إدخال اسم الموظف ليظهر في سجل التدقيق" });
+    return;
+  }
   if (!email.includes("@")) {
     res.status(400).json({ ok: false, messageAr: "يرجى إدخال بريد إلكتروني صحيح" });
     return;
@@ -659,6 +665,7 @@ adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) 
   if (prismaAdminRepo) {
     const staff = await prismaAdminRepo.upsertStaffUser({
       email,
+      fullName,
       passwordHash,
       roleName,
       permissions,
@@ -671,7 +678,7 @@ adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) 
   }
   res.status(201).json({
     ok: true,
-    staff: { staffId: nextId("staff"), email, roleName, permissions, isActive: true, shiftStart, shiftEnd },
+    staff: { staffId: nextId("staff"), email, fullName, roleName, permissions, isActive: true, shiftStart, shiftEnd },
   });
 });
 
@@ -690,6 +697,7 @@ adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (
     typeof req.body?.shiftStart === "string" ? req.body.shiftStart : undefined;
   const shiftEnd =
     typeof req.body?.shiftEnd === "string" ? req.body.shiftEnd : undefined;
+  const fullName = typeof req.body?.fullName === "string" && req.body.fullName.trim().length >= 2 ? req.body.fullName.trim() : undefined;
 
   if (isActive === false) {
     for (const channel of ["admin", "ops"] as const) await pushSubscriptions().removeAccount(channel, staffId);
@@ -697,6 +705,7 @@ adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (
 
   if (prismaAdminRepo) {
     const staff = await prismaAdminRepo.updateStaffUser(staffId, {
+      fullName,
       permissions,
       isActive,
       shiftStart,
@@ -1305,7 +1314,7 @@ async function payOut(
     amount: Number(body.amount ?? 0),
     note: String(body.note ?? "").trim(),
     receiptUrl: storedReceipt,
-    recordedBy: String(res.locals.staff.email),
+    recordedBy: String(res.locals.staff.fullName || res.locals.staff.email),
   });
   if (!result.ok) {
     res.status(409).json({
@@ -2176,7 +2185,7 @@ adminRouter.post("/orders/:orderId/courier-deduction", validate(adminSchemas.cou
     amount,
     reason,
     note,
-    recordedBy: String(res.locals.staff.email),
+    recordedBy: String(res.locals.staff.fullName || res.locals.staff.email),
   });
   await auditPort.append({
     entryId: nextId("aud"),

@@ -215,6 +215,7 @@ interface AdminOverview {
   staffUsers?: Array<{
     staffId: string;
     email: string;
+    fullName?: string;
     roleName: string;
     permissions: string[];
     isActive: boolean;
@@ -300,6 +301,8 @@ export function AdminView() {
   const [adObjectPos, setAdObjectPos] = useState("center");
   const [adWebpData, setAdWebpData] = useState("");
   const [adSizeKb, setAdSizeKb] = useState<number>(0);
+  const [staffFullName, setStaffFullName] = useState("");
+  const [nameEdits, setNameEdits] = useState<Record<string, string>>({});
   const [staffEmail, setStaffEmail] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffRoleName, setStaffRoleName] = useState("موظف متابعة ورقابة");
@@ -447,7 +450,7 @@ export function AdminView() {
     if (actorId === "admin") return "مدير النظام";
     if (actorId === "system") return "النظام الآلي";
     const staff = overview?.staffUsers?.find((s) => s.staffId === actorId);
-    if (staff) return `${staff.email} (${staff.roleName})`;
+    if (staff) return `${staff.fullName?.trim() || staff.email} (${staff.roleName})`;
     return actorId;
   };
 
@@ -1916,6 +1919,14 @@ export function AdminView() {
                 <Stack spacing={2}>
                   <TextField
                     fullWidth
+                    required
+                    label="اسم الموظف (يظهر في سجل التدقيق)"
+                    placeholder="مثال: أحمد محمود"
+                    value={staffFullName}
+                    onChange={(e) => setStaffFullName(e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
                     label="البريد الإلكتروني للموظف"
                     placeholder="monitor@example.test"
                     value={staffEmail}
@@ -1990,6 +2001,7 @@ export function AdminView() {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({
+                            fullName: staffFullName,
                             email: staffEmail,
                             password: staffPassword,
                             roleName: staffRoleName,
@@ -2003,6 +2015,7 @@ export function AdminView() {
                           setFeedback({ severity: "error", text: data.messageAr ?? "تعذر حفظ الموظف" });
                           return;
                         }
+                        setStaffFullName("");
                         setStaffEmail("");
                         setStaffPassword("");
                         setFeedback({ severity: "success", text: "تم حفظ الموظف وصلاحياته بنجاح" });
@@ -2041,7 +2054,10 @@ export function AdminView() {
                       >
                         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                           <Box>
-                            <Typography fontWeight={700}>{s.email}</Typography>
+                            <Typography fontWeight={700}>{s.fullName?.trim() || "بدون اسم — أضف الاسم"}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {s.email}
+                            </Typography>
                             <Typography variant="caption" color="text.secondary">
                               {s.roleName} · الدوام: {s.shiftStart ?? "08:00"} – {s.shiftEnd ?? "16:00"}
                             </Typography>
@@ -2062,6 +2078,34 @@ export function AdminView() {
                             }}
                           >
                             {s.isActive ? "تعطيل الحساب" : "تفعيل الحساب"}
+                          </Button>
+                        </Stack>
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                          <TextField
+                            size="small"
+                            label="اسم الموظف"
+                            value={nameEdits[s.staffId] ?? s.fullName ?? ""}
+                            onChange={(e) => setNameEdits((prev) => ({ ...prev, [s.staffId]: e.target.value }))}
+                          />
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            disabled={(nameEdits[s.staffId] ?? s.fullName ?? "").trim().length < 2 || (nameEdits[s.staffId] ?? s.fullName ?? "").trim() === (s.fullName ?? "")}
+                            onClick={() => {
+                              void (async () => {
+                                const r = await fetch(`/api/admin/staff/${s.staffId}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ fullName: (nameEdits[s.staffId] ?? "").trim() }),
+                                });
+                                const d = await r.json().catch(() => ({}));
+                                setFeedback(d.ok ? { severity: "success", text: "تم حفظ اسم الموظف" } : { severity: "error", text: d.messageAr ?? "تعذر حفظ الاسم" });
+                                if (d.ok) setNameEdits((prev) => { const next = { ...prev }; delete next[s.staffId]; return next; });
+                                await loadOverview();
+                              })();
+                            }}
+                          >
+                            حفظ الاسم
                           </Button>
                         </Stack>
                         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>

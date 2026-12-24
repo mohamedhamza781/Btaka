@@ -313,6 +313,7 @@ export const adminSchemas = {
   },
   createStaff: {
     body: z.strictObject({
+      fullName: text(80).optional(),
       email: text(120).optional(),
       password: password.optional(),
       roleName: text(80).optional(),
@@ -323,6 +324,7 @@ export const adminSchemas = {
   updateStaff: {
     params: idParams("staffId"),
     body: z.strictObject({
+      fullName: text(80).optional(),
       permissions: permissions.optional(),
       isActive: z.boolean().optional(),
       ...shift,

@@ -370,6 +370,7 @@ model ComplaintReply {
 model StaffUser {
   id           String   @id @default(cuid())
   email        String   @unique
+  fullName     String   @default("") // the person behind the account, shown in the audit log
   passwordHash String
   roleName     String
   permissions  String[]

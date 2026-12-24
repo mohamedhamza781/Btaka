@@ -26,7 +26,7 @@ export interface AuditEntryView {
 }
 
 interface Lookups {
-  staffUsers?: Array<{ staffId: string; email: string; roleName: string }>;
+  staffUsers?: Array<{ staffId: string; email: string; fullName?: string; roleName: string }>;
   orders?: Array<{ orderId: string; parcelBrief?: string }>;
   couriers?: Array<{ courierId: string; name: string }>;
   merchants?: Array<{ merchantId: string; name: string }>;
@@ -37,7 +37,7 @@ function actorLabel(actorId: string, lookups: Lookups): string {
   if (actorId === "admin") return "مدير النظام";
   if (actorId === "system") return "النظام الآلي";
   const staff = lookups.staffUsers?.find((s) => s.staffId === actorId);
-  return staff ? `${staff.email} (${staff.roleName})` : actorId;
+  return staff ? `${staff.fullName?.trim() || staff.email} (${staff.roleName})` : actorId;
 }
 
 function targetLabel(targetId: string, lookups: Lookups): string {

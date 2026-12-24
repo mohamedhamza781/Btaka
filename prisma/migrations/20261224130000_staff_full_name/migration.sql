@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "StaffUser" ADD COLUMN IF NOT EXISTS "fullName" TEXT NOT NULL DEFAULT '';

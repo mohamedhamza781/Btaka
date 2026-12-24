@@ -8,7 +8,11 @@ export type PortalRole = Exclude<SessionRole, "customer">;
 
 export interface Account {
   id: string;
+  /** What the portal shows for this account: the person's name when known. */
   displayName: string;
+  /** The sign-in email for staff accounts. */
+  login?: string;
+  fullName?: string;
   passwordHash: string;
   roleName?: string;
   permissions: string[];
@@ -91,7 +95,9 @@ async function findAccount(
   return (
     s && {
       id: s.id,
-      displayName: s.email,
+      displayName: (s.fullName ?? "").trim() || s.email,
+      login: s.email,
+      fullName: s.fullName ?? "",
       passwordHash: s.passwordHash,
       roleName: s.roleName,
       permissions: s.permissions,
