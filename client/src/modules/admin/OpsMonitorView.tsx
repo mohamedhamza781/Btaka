@@ -214,16 +214,6 @@ const VEHICLE_LABELS: Record<string, string> = {
   PICKUP_TRUCK: "بيك أب",
 };
 
-const PERMISSION_LABELS: Record<string, string> = {
-  "dispatch:assign": "توكيل المناديب",
-  "orders:monitor": "متابعة طلبات العملاء والمتاجر",
-  "support:manage": "إدارة الشكاوى",
-  "pricing:edit": "تعديل التسعير",
-  "refund:approve": "اعتماد الاستردادات",
-  "audit:view": "عرض سجل التدقيق",
-  "rbac:manage": "إدارة الحسابات والصلاحيات",
-};
-
 const ZONE_COORDS: Array<{ name: string; x: number; y: number }> = [
   { name: "شمال غزة", x: 315, y: 46 },
   { name: "غزة", x: 255, y: 82 },
@@ -493,26 +483,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       }
     >
       {loading && <LinearProgress sx={{ mb: 2.5, borderRadius: 1 }} />}
-
-      {/* Granted Permissions Bar */}
-      <Card sx={{ borderRadius: 2, mb: 3 }}>
-        <CardContent sx={{ py: 1.5, px: 2.5 }}>
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-            <Typography variant="body2" fontWeight={700} color="text.secondary">
-              الصلاحيات الممنوحة:
-            </Typography>
-            {permissions.map((perm) => (
-              <Chip
-                key={perm}
-                label={PERMISSION_LABELS[perm] ?? perm}
-                size="small"
-                color="primary"
-                variant="outlined"
-              />
-            ))}
-          </Stack>
-        </CardContent>
-      </Card>
 
       {/* TAB 1: PIPELINE & DISPATCH / REASSIGN */}
       {tab === "pipeline" && (
