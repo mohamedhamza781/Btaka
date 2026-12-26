@@ -2024,7 +2024,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         }}
         fullWidth
         maxWidth={false}
-        PaperProps={{ sx: { width: "92vw", maxWidth: 420, borderRadius: 3, m: 1, overflow: "hidden", maxHeight: "92vh" } }}
+        PaperProps={{ sx: { width: "88vw", maxWidth: 380, borderRadius: 3, m: 1, overflow: "hidden", maxHeight: "92vh" } }}
       >
         {assignmentBatch.length > 0 && (() => {
           const batch = assignmentBatch;
@@ -2033,20 +2033,23 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           const totalCod = batch.reduce((sum, o) => sum + (Number(o.codAmount) || 0), 0);
           return (
             <>
-              <Box sx={{ bgcolor: "primary.main", color: "primary.contrastText", px: 2, py: 1.5 }}>
-                <Stack direction="row" alignItems="center" spacing={1}>
-                  <BellIcon />
-                  <Box sx={{ flex: 1 }}>
-                    <Typography sx={{ fontSize: 16, fontWeight: 900, lineHeight: 1.2 }}>
-                      {many ? `${batch.length} طلبات مسندة إليك دفعة واحدة` : "طلب جديد مسند إليك"}
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1.5, pt: 1.25 }}>
+                <Stack direction="row" alignItems="center" spacing={0.75}>
+                  <BellIcon color="primary" fontSize="small" />
+                  <Box>
+                    <Typography sx={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2 }}>
+                      {many ? `${batch.length} طلبات مسندة إليك` : "طلب مسند إليك"}
                     </Typography>
-                    <Typography variant="caption" sx={{ opacity: 0.9 }}>
-                      {many ? "تجيب عليها كلها بقرار واحد" : batch[0].trackingNumber}
+                    <Typography variant="caption" color="text.secondary">
+                      {many ? "ردّ واحد على الكل" : batch[0].trackingNumber}
                     </Typography>
                   </Box>
                 </Stack>
-              </Box>
-              <Box sx={{ px: 2, pt: 1.5, overflowY: "auto", flex: 1 }}>
+                <IconButton size="small" onClick={() => setPostponedIds((cur) => [...cur, ...batch.map((o) => o.orderId)])}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+              <Box sx={{ px: 1.5, pt: 1, overflowY: "auto", flex: 1 }}>
                 <Stack spacing={1.5}>
                   {batch.map((ord, index) => {
                     const fromSortingPoint = ord.sortingStage === "SORTED_FOR_DELIVERY";
@@ -2095,7 +2098,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   })}
                 </Stack>
               </Box>
-              <Box sx={{ px: 2, pt: 1, pb: 2 }}>
+              <Box sx={{ px: 1.5, pt: 1, pb: 1.25 }}>
                 <Stack direction="row" alignItems="center" justifyContent="space-between"
                   sx={{ bgcolor: "#e8f0fe", border: "1px solid #b6ccf5", borderRadius: 2, px: 1.5, py: 0.6 }}>
                   <Typography variant="body2" fontWeight={700}>{many ? "إجمالي أجرتك" : "أجرتك"}</Typography>
@@ -2106,32 +2109,29 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     {many ? "إجمالي التحصيل النقدي" : "تحصيل نقدي"}: {totalCod} ₪
                   </Typography>
                 )}
-                <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                <Typography variant="caption" display="block" align="center" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {many ? "أُسندت إليك هذه الطلبات مباشرة من العمليات" : "أُسند إليك هذا الطلب مباشرة من العمليات"}
+                </Typography>
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                   <Button
+                    size="small"
                     variant="outlined"
                     color="error"
                     onClick={() => void respondBatch(batch, "REJECTED")}
-                    sx={{ flex: 1, py: 1, fontWeight: 800, borderRadius: 2 }}
+                    sx={{ flex: 1, py: 0.9, fontWeight: 700, borderRadius: 2 }}
                   >
                     {many ? "رفض الكل" : "رفض"}
                   </Button>
                   <Button
+                    size="small"
                     variant="contained"
                     startIcon={<CheckIcon />}
                     onClick={() => void respondBatch(batch, "ACCEPTED")}
-                    sx={{ flex: 1.6, py: 1, fontWeight: 800, borderRadius: 2 }}
+                    sx={{ flex: 1.6, py: 0.9, fontWeight: 800, borderRadius: 2 }}
                   >
-                    {many ? "قبول الكل" : "قبول"}
+                    {many ? "قبول الكل" : "قبول الطلب"}
                   </Button>
                 </Stack>
-                <Button
-                  fullWidth
-                  size="small"
-                  onClick={() => setPostponedIds((cur) => [...cur, ...batch.map((o) => o.orderId)])}
-                  sx={{ mt: 0.75, fontWeight: 700, color: "text.secondary" }}
-                >
-                  لاحقاً
-                </Button>
               </Box>
             </>
           );
