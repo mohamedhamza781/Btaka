@@ -646,7 +646,8 @@ export class PrismaAdminSupportRepository
             opsStatus: "APPROVED",
             // With a courier the parcel follows the normal accept → pickup flow, ending at the sorting centre.
             status: courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
-            ...(courierId ? { courierId, courierAccept: "PENDING" as const } : {}),
+            // Without a courier any earlier direct assignment is released.
+            ...(courierId ? { courierId, courierAccept: "PENDING" as const } : { courierId: null, courierAccept: "NONE" as const }),
             ...batchData,
             ...feeData,
           },

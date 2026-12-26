@@ -161,8 +161,11 @@ export function SortingCenterPanel({
   // A delivery courier's decline waits for Operations: the order stays in its sorting group meanwhile.
   const declinedDelivery = (o: BoardOrder) =>
     o.sortingStage === "SORTED_FOR_DELIVERY" && o.courierAccept === "REJECT_PENDING";
+  // A standard order Operations already handed to a courier the ordinary way can still be moved into sorting.
+  const waitsForSorting = (o: BoardOrder) =>
+    !o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"].includes(o.status);
   const isWaitingOrSorting = (o: BoardOrder) =>
-    (!o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(o.status)) ||
+    waitsForSorting(o) ||
     o.sortingStage === "PICKUP_FOR_SORTING" ||
     o.sortingStage === "IN_SORTING_CENTER" ||
     declinedDelivery(o);
@@ -172,9 +175,7 @@ export function SortingCenterPanel({
   const b2bStandard = openStandard.filter((o) => (o.orderType === "B2B") === isStores);
   const partyName = (o: BoardOrder) => (isStores ? o.merchantName || "متجر" : o.senderName || "زبون");
 
-  const readyToSort = b2bStandard.filter(
-    (o) => !o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(o.status),
-  );
+  const readyToSort = b2bStandard.filter(waitsForSorting);
 
   const inSorting = b2bStandard.filter(
     (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER" || declinedDelivery(o),
@@ -489,6 +490,14 @@ export function SortingCenterPanel({
                       {partyName(ord)} · {ord.senderAddress?.area || "—"} ←{" "}
                       {ord.recipient?.address?.area || "—"}
                     </Typography>
+                    {ord.status === "COURIER_ASSIGNED" && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`مسند مباشرة لـ${ord.assignedCourierName || "مندوب"}${ord.courierAccept === "ACCEPTED" ? " (قبله)" : ""} — تحويله للفرز يستبدل المندوب`}
+                      />
+                    )}
                     {canAssign && pickupCourierId && (
                       <Box sx={{ ml: "auto" }}>
                         <FeeChoice
