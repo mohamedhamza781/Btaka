@@ -2059,7 +2059,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       fromSortingPoint
                         ? { label: "الاستلام من", value: `نقطة الفرز${ord.sortingHub ? ` (${ord.sortingHub})` : ""}${ord.sortingAddress ? ` — ${ord.sortingAddress}` : ""}` }
                         : { label: "الاستلام من", value: `${ord.sender.name} — ${ord.sender.address?.area ?? ""}` },
-                      ...(fromSortingPoint && ord.sortingContactName
+                      ...((fromSortingPoint || isPickupLeg(ord)) && ord.sortingContactName
                         ? [{ label: "مسؤول النقطة", value: `${ord.sortingContactName}${ord.sortingPhone ? ` — ${ord.sortingPhone}` : ""}` }]
                         : []),
                       isPickupLeg(ord)

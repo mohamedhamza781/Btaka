@@ -543,7 +543,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     <TableCell>المندوب المعين</TableCell>
                     <TableCell>الرسوم</TableCell>
                     <TableCell>إشعار الدفع</TableCell>
-                    <TableCell>إلغاء</TableCell>
+                    <TableCell sx={{ minWidth: 150 }}>إلغاء</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -685,9 +685,14 @@ function CancelCell({ order, supportPhone, onCancel }: { order: MerchantOrderIte
     );
   }
   return (
-    <Typography variant="caption" color="text.secondary">
-      للإلغاء اتصل بالعمليات{supportPhone ? <> <a href={`tel:${supportPhone}`}>{supportPhone}</a></> : ""}
-    </Typography>
+    <Stack spacing={0.25} sx={{ minWidth: 140 }}>
+      <Typography variant="caption" color="text.secondary">للإلغاء اتصل بالعمليات</Typography>
+      {supportPhone && (
+        <Typography variant="caption" fontWeight={700} dir="ltr" sx={{ textAlign: "start" }}>
+          <a href={`tel:${supportPhone}`}>{supportPhone}</a>
+        </Typography>
+      )}
+    </Stack>
   );
 }
 

@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import {
   Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  List, ListItemButton, ListItemText, Stack, Step, StepLabel, Stepper, Tab, Tabs, TextField, Typography,
+  FormControl, InputLabel, List, ListItemButton, ListItemText, MenuItem, Select, Stack, Step, StepLabel, Stepper, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
 import { PaymentReceiptBadge, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
 import { OrderRatingSummary, type OrderRatingView } from "./OrderRatingSummary.tsx";
 import { ManualOrderDialog } from "./ManualOrderDialog.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
+import type { SortingHubItem } from "./SortingHubsCard.tsx";
 
 export interface BoardOrder {
   orderId: string;
@@ -92,7 +93,9 @@ export function defaultFeeHint(order: { quote?: { feeAmount: number } | null } |
   return `إذا تركتها فارغة تُحسب بنسبة عمولة السائق المحفوظة (${pct}%) = ${share} ₪ من ${fee} ₪`;
 }
 
-export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer, commissionPct }: {
+export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer, commissionPct, sortingHubs }: {
+  /** Saved sorting points; a standard order can be sent to one of them straight from its card. */
+  sortingHubs?: SortingHubItem[];
   /** The driver commission saved in the pricing settings, used when no fee is typed. */
   commissionPct?: number | null;
   orders: BoardOrder[];
@@ -110,6 +113,8 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const [assigning, setAssigning] = useState<BoardOrder | null>(null);
   const [courierId, setCourierId] = useState("");
   const [fee, setFee] = useState("");
+  // Empty means a direct delivery without a sorting point.
+  const [hubName, setHubName] = useState("");
   const [rejecting, setRejecting] = useState<BoardOrder | null>(null);
   const [cancelling, setCancelling] = useState<BoardOrder | null>(null);
   const [pricing, setPricing] = useState<BoardOrder | null>(null);
@@ -158,6 +163,21 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     const order = assigning;
     setAssigning(null);
     const amount = fee.trim() === "" ? undefined : Number(fee);
+    if (viaSorting) {
+      // Pickup to the sorting point: the courier's fee is mandatory, typed or the saved commission share.
+      await send(
+        "/api/admin/sorting",
+        {
+          orderIds: [order.orderId],
+          stage: "PICKUP_FOR_SORTING",
+          courierId,
+          hubName,
+          ...(amount !== undefined && Number.isFinite(amount) && amount > 0 ? { driverFee: amount } : { useCommission: true }),
+        },
+        `تم تحويل الطلب لنقطة الفرز ${hubName} وإسناده للمندوب`,
+      );
+      return;
+    }
     await send(
       "/api/admin/dispatch",
       { orderId: order.orderId, courierId, ...(Number.isFinite(amount) ? { driverFee: amount } : {}) },
@@ -181,7 +201,16 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
     setAssigning(order);
     setCourierId("");
     setFee("");
+    setHubName(canSort(order) ? (sortingHubs?.[0]?.name ?? "") : "");
   }
+
+  /** A standard order that has not entered sorting yet can be picked up for a sorting point. */
+  const canSort = (o: BoardOrder | null) =>
+    Boolean(o) && o!.serviceType !== "EXPRESS" && !o!.sortingStage && o!.status !== "COURIER_ASSIGNED" && (sortingHubs?.length ?? 0) > 0;
+  const viaSorting = canSort(assigning) && hubName !== "";
+  const hasPct = typeof commissionPct === "number";
+  const feeTyped = fee.trim() !== "" && Number(fee) > 0;
+  const feeMissing = viaSorting && !feeTyped && !hasPct;
 
   async function decideCancel(order: BoardOrder, decision: "APPROVED" | "REJECTED") {
     await send(
@@ -448,6 +477,22 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {assigning?.senderAddress?.area} ← {assigning?.recipient?.address?.area}
           </Typography>
+          {canSort(assigning) && (
+            <FormControl fullWidth size="small" sx={{ mb: 1.25 }}>
+              <InputLabel>نقطة الفرز</InputLabel>
+              <Select label="نقطة الفرز" value={hubName} onChange={(e) => setHubName(e.target.value)}>
+                {sortingHubs!.map((h) => (
+                  <MenuItem key={h.name} value={h.name}>{h.name}{h.address ? ` — ${h.address}` : ""}</MenuItem>
+                ))}
+                <MenuItem value="">بدون فرز — توصيل مباشر للمستلم</MenuItem>
+              </Select>
+            </FormControl>
+          )}
+          {viaSorting && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+              يستلم المندوب الطرد من المرسل ويوصله لنقطة الفرز فقط، ولا يرى بيانات المستلم.
+            </Typography>
+          )}
           <List dense>
             {choices.map((c) => {
               const holds = assigning?.courierId === c.courierId;
@@ -466,9 +511,11 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
             })}
           </List>
           {choices.length === 0 && <Typography color="text.secondary">لا يوجد مناديب مفعّلون.</Typography>}
-          <TextField fullWidth size="small" type="number" label="أجرة المندوب (₪) — اختيارية" value={fee}
-            onChange={(e) => setFee(e.target.value)} helperText={defaultFeeHint(assigning, commissionPct)} sx={{ mt: 1 }} />
-          <Button
+          <TextField fullWidth size="small" type="number" label={viaSorting ? "أجرة الاستلام للفرز (₪)" : "أجرة المندوب (₪) — اختيارية"} value={fee}
+            required={feeMissing} error={feeMissing}
+            onChange={(e) => setFee(e.target.value)}
+            helperText={feeMissing ? "نسبة العمولة غير محددة في الإعدادات، اكتب الأجرة" : defaultFeeHint(assigning, commissionPct)} sx={{ mt: 1 }} />
+          {!viaSorting && <Button
             fullWidth
             variant="outlined"
             color="primary"
@@ -477,12 +524,12 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
             sx={{ mt: 1.5, fontWeight: 700 }}
           >
             إرسال لجميع الكباتن (أول من يوافق يأخذه)
-          </Button>
+          </Button>}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setAssigning(null)}>إلغاء</Button>
-          <Button variant="contained" disabled={!courierId || busy} onClick={() => void assign()}>
-            تعيين للمندوب
+          <Button variant="contained" disabled={!courierId || busy || feeMissing} onClick={() => void assign()}>
+            {viaSorting ? "تحويل لنقطة الفرز وإسناد" : "تعيين للمندوب"}
           </Button>
         </DialogActions>
       </Dialog>
