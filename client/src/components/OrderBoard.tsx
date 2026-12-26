@@ -133,7 +133,10 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
   const stage = picked ?? STAGES.find((s) => count(s.id) > 0)?.id ?? "approve";
   const term = search.trim().toLowerCase();
   const shown = term
-    ? ofType.filter((o) => o.trackingNumber.toLowerCase().includes(term))
+    ? ofType.filter((o) =>
+        [o.trackingNumber, o.merchantName, o.senderName, o.recipient?.name, o.recipient?.phone]
+          .some((v) => (v ?? "").toLowerCase().includes(term)),
+      )
     : ofType.filter((o) => stageOf(o) === stage);
   const waiting = (b2b: boolean) =>
     orders.filter((o) => (o.orderType === "B2B") === b2b && ["approve", "assign"].includes(stageOf(o))).length;
@@ -371,26 +374,45 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
           <Tab value="B2B" sx={{ fontWeight: 800 }} label={`طلبات المتاجر${waiting(true) ? ` (${waiting(true)} تنتظرك)` : ""}`} />
         </Tabs>
 
-        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} justifyContent="space-between" sx={{ mb: 2 }}>
-          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
-            {STAGES.map((s) => (
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ mb: 1.5, overflowX: "auto", pb: 0.5, flexWrap: { xs: "nowrap", md: "wrap" }, rowGap: 1, "& > *": { flexShrink: 0 } }}
+        >
+          {STAGES.map((s) => {
+            const n = count(s.id);
+            const active = !term && stage === s.id;
+            const needsAction = n > 0 && ["approve", "assign", "accept"].includes(s.id);
+            return (
               <Chip
                 key={s.id}
-                label={`${s.label} · ${count(s.id)}`}
-                color={!term && stage === s.id ? "primary" : "default"}
-                variant={!term && stage === s.id ? "filled" : "outlined"}
+                label={`${s.label} · ${n}`}
+                color={active ? "primary" : needsAction ? "warning" : "default"}
+                variant={active ? "filled" : "outlined"}
                 onClick={() => { setPicked(s.id); setSearch(""); }}
-                sx={{ fontWeight: 700 }}
+                sx={{ fontWeight: needsAction || active ? 800 : 600, opacity: n === 0 && !active ? 0.55 : 1, height: 36, px: 0.5 }}
               />
-            ))}
-          </Stack>
-          <Stack direction="row" spacing={1}>
-            <TextField size="small" placeholder="بحث برقم التتبع..." value={search}
-              onChange={(e) => setSearch(e.target.value)} />
-            <Button variant="contained" size="small" sx={{ whiteSpace: "nowrap" }} onClick={() => setManualOpen(true)}>
-              + طلب لزبون خارج المنصة
-            </Button>
-          </Stack>
+            );
+          })}
+        </Stack>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 2 }}>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder="بحث برقم التتبع أو اسم المتجر أو المستلم..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            slotProps={{
+              input: {
+                endAdornment: search ? (
+                  <Button size="small" onClick={() => setSearch("")} sx={{ minWidth: 0, px: 1 }}>مسح</Button>
+                ) : undefined,
+              },
+            }}
+          />
+          <Button variant="contained" sx={{ whiteSpace: "nowrap", flexShrink: 0, px: 2.5 }} onClick={() => setManualOpen(true)}>
+            + طلب لزبون خارج المنصة
+          </Button>
         </Stack>
 
         <ManualOrderDialog open={manualOpen} onClose={() => setManualOpen(false)} onCreated={async () => { await onChanged(); }} />
