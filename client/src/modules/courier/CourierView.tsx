@@ -322,6 +322,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [offer, setOffer] = useState<{ orderId: string; title: string; body: string } | null>(null);
+  // When the offer opened, so a dashboard fetched before that cannot close it by mistake.
+  const offerRef = useRef<{ orderId: string; at: number } | null>(null);
   // Assignments the courier postponed; they stay in the approval list on the dashboard.
   const [postponedIds, setPostponedIds] = useState<string[]>([]);
   const [rejectBatchIds, setRejectBatchIds] = useState<string[] | null>(null);
@@ -371,6 +373,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   }
 
   async function loadDashboard() {
+    const startedAt = Date.now();
     try {
       const res = await fetch(`/api/courier/dashboard?courierId=${encodeURIComponent(courierId)}`);
       const data = await res.json();
@@ -382,8 +385,14 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           historyOrders: data.historyOrders ?? [],
           redirectedOrders: data.redirectedOrders ?? [],
           wallet: data.wallet,
+          supportPhone: data.supportPhone ?? "",
         };
         setDashboard(next);
+        // An offer another courier already took is gone from the open list: close it, even if the live event was missed.
+        const shown = offerRef.current;
+        if (shown && startedAt > shown.at && !next.availableOrders.some((o) => o.orderId === shown.orderId)) {
+          setOffer(null);
+        }
         setAvailability(data.courier.isAvailable ? "AVAILABLE" : "OFFLINE");
         setBankName(data.courier.bankName ?? "");
         setBankAccountNumber(data.courier.bankAccountNumber ?? "");
@@ -431,6 +440,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           message: ev.bodyAr,
         });
       } else if (ev.eventType === "BROADCAST_ORDER_OFFER" && ev.orderId) {
+        offerRef.current = { orderId: ev.orderId, at: Date.now() };
         setOffer({ orderId: ev.orderId, title: ev.titleAr, body: ev.bodyAr });
       } else if (ev.eventType !== "ORDER_CLAIMED" && ev.eventType !== "PARCEL_ASSIGNED") {
         showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");

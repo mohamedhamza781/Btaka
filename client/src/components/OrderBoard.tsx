@@ -93,9 +93,11 @@ export function defaultFeeHint(order: { quote?: { feeAmount: number } | null } |
   return `إذا تركتها فارغة تُحسب بنسبة عمولة السائق المحفوظة (${pct}%) = ${share} ₪ من ${fee} ₪`;
 }
 
-export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer, commissionPct, sortingHubs }: {
+export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onStage, footer, commissionPct, sortingHubs, onOpenSorting }: {
   /** Saved sorting points; a standard order can be sent to one of them straight from its card. */
   sortingHubs?: SortingHubItem[];
+  /** Opens the sorting section, where every step after the parcel reaches the sorting point is handled. */
+  onOpenSorting?: () => void;
   /** The driver commission saved in the pricing settings, used when no fee is typed. */
   commissionPct?: number | null;
   orders: BoardOrder[];
@@ -288,10 +290,20 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
             </Button>
           </>
         )}
-        {canAssign && current === "assign" && (
+        {canAssign && current === "assign" && !order.sortingStage && (
           <Button variant="contained" disabled={busy} onClick={() => openAssign(order)}>
             تعيين مندوب
           </Button>
+        )}
+        {current === "assign" && order.sortingStage && (
+          <>
+            <Chip size="small" color="info" label={`في نقطة الفرز${order.sortingHub ? `: ${order.sortingHub}` : ""}`} sx={{ fontWeight: 700 }} />
+            {canAssign && onOpenSorting && (
+              <Button variant="contained" onClick={onOpenSorting}>
+                إسناد مندوب التوصيل من الفرز
+              </Button>
+            )}
+          </>
         )}
         {canAssign && order.cancelRequest === "PENDING" && (
           <>

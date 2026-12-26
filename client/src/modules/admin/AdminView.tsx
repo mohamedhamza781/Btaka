@@ -583,6 +583,7 @@ export function AdminView() {
             canAssign
             commissionPct={overview.driverCommissionPct}
             sortingHubs={overview.sortingHubs}
+            onOpenSorting={() => setTab("sorting")}
             onOpen={(id) => setSelectedOrder(older.orders.find((o) => o.orderId === id) ?? null)}
             onChanged={() => loadOverview(true)}
             onStage={(id) => setStageOrder(older.orders.find((o) => o.orderId === id) ?? null)}

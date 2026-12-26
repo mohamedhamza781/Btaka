@@ -549,6 +549,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                 canAssign={canAssign}
                 commissionPct={commissionPct}
                 sortingHubs={sortingHubs}
+                onOpenSorting={() => setTab("sorting")}
                 onOpen={(id) => setTimelineOrder(orders.find((o) => o.orderId === id) ?? null)}
                 onChanged={() => loadData(true)}
                 onStage={(id) => {
