@@ -158,10 +158,14 @@ export function SortingCenterPanel({
       o.opsStatus === "APPROVED" &&
       !["DELIVERED", "CANCELLED", "DELIVERY_FAILED", "RETURNED_TO_SENDER"].includes(o.status),
   );
+  // A delivery courier's decline waits for Operations: the order stays in its sorting group meanwhile.
+  const declinedDelivery = (o: BoardOrder) =>
+    o.sortingStage === "SORTED_FOR_DELIVERY" && o.courierAccept === "REJECT_PENDING";
   const isWaitingOrSorting = (o: BoardOrder) =>
     (!o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT"].includes(o.status)) ||
     o.sortingStage === "PICKUP_FOR_SORTING" ||
-    o.sortingStage === "IN_SORTING_CENTER";
+    o.sortingStage === "IN_SORTING_CENTER" ||
+    declinedDelivery(o);
   const storeCount = openStandard.filter((o) => o.orderType === "B2B" && isWaitingOrSorting(o)).length;
   const customerCount = openStandard.filter((o) => o.orderType !== "B2B" && isWaitingOrSorting(o)).length;
   const isStores = kind === "B2B";
@@ -173,7 +177,7 @@ export function SortingCenterPanel({
   );
 
   const inSorting = b2bStandard.filter(
-    (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER",
+    (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER" || declinedDelivery(o),
   );
 
   // Group in-sorting orders by (sortingHub / pickupArea -> deliveryArea)
@@ -541,10 +545,12 @@ export function SortingCenterPanel({
               2. الفرز حسب النقطة والمنطقة وتعيين مناديب التوصيل
             </Typography>
             {Array.from(routeGroups.entries()).map(([groupKey, group]) => {
+              const declinedIds = group.orders.filter((o) => o.courierAccept === "REJECT_PENDING").map((o) => o.orderId);
+              const usableIds = group.orders.map((o) => o.orderId).filter((id) => !declinedIds.includes(id));
               const awaitingArrivalIds = group.orders
-                .filter((o) => o.sortingStage === "PICKUP_FOR_SORTING")
+                .filter((o) => o.sortingStage === "PICKUP_FOR_SORTING" && o.courierAccept !== "REJECT_PENDING")
                 .map((o) => o.orderId);
-              const selectedIds = selectedByGroup[groupKey] ?? group.orders.map((o) => o.orderId);
+              const selectedIds = (selectedByGroup[groupKey] ?? usableIds).filter((id) => !declinedIds.includes(id));
               const chosenCourier = deliveryCourierByGroup[groupKey] ?? "";
 
               const deliveryHub = hubByGroup[groupKey] ?? group.hub;
@@ -586,6 +592,31 @@ export function SortingCenterPanel({
                   <Stack spacing={0.75} sx={{ mb: 1.5 }}>
                     {group.orders.map((ord) => {
                       const isChecked = selectedIds.includes(ord.orderId);
+                      const declined = ord.courierAccept === "REJECT_PENDING";
+                      if (declined) {
+                        return (
+                          <Stack
+                            key={ord.orderId}
+                            direction="row"
+                            alignItems="center"
+                            spacing={1}
+                            flexWrap="wrap"
+                            useFlexGap
+                            sx={{ p: 1, borderRadius: 1.5, bgcolor: "#FFFBEB", border: "1px solid #FCD34D" }}
+                          >
+                            <Typography variant="body2" fontWeight={700}>{ord.trackingNumber}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {partyName(ord)} · {ord.parcelBrief || "طرد"}
+                            </Typography>
+                            <Chip
+                              size="small"
+                              color="warning"
+                              label={`رفضه المندوب${ord.assignedCourierName ? ` ${ord.assignedCourierName}` : ""}: ${ord.failureReason || "—"} — بانتظار قرارك في لوحة الطلبات`}
+                              sx={{ fontWeight: 700 }}
+                            />
+                          </Stack>
+                        );
+                      }
                       return (
                         <Stack
                           key={ord.orderId}
@@ -600,7 +631,7 @@ export function SortingCenterPanel({
                               checked={isChecked}
                               onChange={() =>
                                 setSelectedByGroup((prev) => {
-                                  const curr = prev[groupKey] ?? group.orders.map((o) => o.orderId);
+                                  const curr = prev[groupKey] ?? usableIds;
                                   return {
                                     ...prev,
                                     [groupKey]: curr.includes(ord.orderId)
