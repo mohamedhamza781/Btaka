@@ -29,7 +29,7 @@ const REMEMBER_TTL_SECONDS: Partial<Record<SessionRole, number>> = {
   ops: 7 * DAY_SECONDS,
 };
 /**
- * A customer stays signed in until they sign out themselves. Browsers cap a cookie at about 400 days, and the
+ * A customer or a courier stays signed in until they sign out themselves. Browsers cap a cookie at about 400 days, and the
  * session is renewed whenever the app is opened, so in practice it never ends while the app is used.
  */
 const CUSTOMER_TTL_SECONDS = 400 * DAY_SECONDS;
@@ -77,7 +77,9 @@ export function startSession(
   options: { remember?: boolean } = {},
 ): void {
   const ttlSeconds =
-    role === "customer" ? CUSTOMER_TTL_SECONDS : (options.remember && REMEMBER_TTL_SECONDS[role]) || TTL_SECONDS;
+    role === "customer" || role === "courier"
+      ? CUSTOMER_TTL_SECONDS
+      : (options.remember && REMEMBER_TTL_SECONDS[role]) || TTL_SECONDS;
   const now = Date.now();
   const session: Session = {
     sub,

@@ -176,7 +176,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
           role,
           identifier,
           password: meta.usesPassword ? password : null,
-          remember: role === "customer" ? undefined : remember,
+          remember: role === "customer" ? undefined : role === "courier" ? true : remember,
         }),
       });
       const data = await res.json();
@@ -191,7 +191,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
         permissions: data.permissions,
       };
       if (role !== "customer") {
-        if (remember) saveRemembered(role as RememberableRole, auth);
+        if (remember || role === "courier") saveRemembered(role as RememberableRole, auth);
         else clearRemembered(role as RememberableRole);
       }
       onSuccess(meta.target, auth);
@@ -331,7 +331,7 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
                 />
               )}
 
-              {role !== "customer" && !registering && (
+              {role !== "customer" && role !== "courier" && !registering && (
                 <FormControlLabel
                   sx={{ mx: 0, justifyContent: "space-between", flexDirection: "row-reverse" }}
                   control={

@@ -49,7 +49,7 @@ type AuthStep =
   | "reset_password"
   | "complete_profile";
 
-type OtpPurpose = "register" | "login" | "reset";
+type OtpPurpose = "register" | "reset";
 
 const GOVERNORATES = [
   { value: "GAZA", label: "غزة" },
@@ -61,7 +61,7 @@ const GOVERNORATES = [
 
 /**
  * Customer Authentication screen preserving the exact minimalist white + BATKA blue layout:
- * - Returning customer: Phone -> Password -> Direct Login (with Forgot Password & Login via OTP).
+ * - Returning customer: Phone -> Password -> Direct Login (the SMS code is only for Forgot Password).
  * - First-time customer: Phone -> SMS OTP -> Verify -> Complete Profile -> Enter App.
  */
 export function CustomerLoginView({ onSuccess }: CustomerLoginViewProps) {
@@ -225,11 +225,6 @@ export function CustomerLoginView({ onSuccess }: CustomerLoginViewProps) {
         setConfirmPassword("");
         setResetError("");
         setStep("reset_password");
-        return;
-      }
-
-      if (otpPurpose === "login" && data.profileComplete && data.customer) {
-        onSuccess(data.customer);
         return;
       }
 
@@ -501,9 +496,6 @@ export function CustomerLoginView({ onSuccess }: CustomerLoginViewProps) {
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Button size="small" disabled={loading} onClick={() => handleSwitchToOtp("reset")}>
                 نسيت كلمة المرور؟
-              </Button>
-              <Button size="small" disabled={loading} onClick={() => handleSwitchToOtp("login")}>
-                الدخول باستخدام OTP
               </Button>
             </Stack>
 

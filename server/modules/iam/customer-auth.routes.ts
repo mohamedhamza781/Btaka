@@ -119,6 +119,11 @@ customerAuthRouter.post("/send-otp", rateLimit(5, 15 * 60_000, (req) => String(r
     });
     return;
   }
+  // The SMS code proves who owns a number when registering or resetting a password; it never signs anyone in.
+  if (req.body?.purpose === "login") {
+    res.status(400).json({ ok: false, error: "OtpLoginDisabled", messageAr: "الدخول بالرمز غير متاح، استخدم كلمة المرور" });
+    return;
+  }
   const sms = smsSender();
   if (sms) {
     const code = String(randomInt(1000, 10_000));
@@ -179,24 +184,15 @@ customerAuthRouter.post("/verify-otp", validate(customerSchemas.verifyOtp), asyn
 
   const existing = await findCustomerByPhone(phone);
   const profileComplete = Boolean(existing?.name && existing?.passwordHash);
-  if (profileComplete && existing) {
-    startSession(res, "customer", existing.customerId);
-  }
 
+  // No session here: a verified code only unlocks registering or choosing a new password.
   res.json({
     ok: true,
     role: "customer",
     phone,
     profileComplete,
     resetToken,
-    customer: profileComplete && existing
-      ? {
-          customerId: existing.customerId,
-          phone: existing.phone,
-          name: existing.name,
-          address: existing.address,
-        }
-      : null,
+    customer: null,
   });
 });
 

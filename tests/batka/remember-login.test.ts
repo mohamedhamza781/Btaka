@@ -31,8 +31,10 @@ const days = (res: Response) => {
 
 describe("Story 36: remember login", () => {
   it("ac_36_2: lifetimes follow the role and the switch", async () => {
-    assert.equal(days(await login("courier", "0500000003")), 0.5);
-    assert.equal(days(await login("courier", "0500000003", true)), 30);
+    // A courier stays signed in until they sign out, with or without the switch.
+    assert.equal(days(await login("courier", "0500000003")), 400);
+    assert.equal(days(await login("courier", "0500000003", true)), 400);
+    assert.equal(days(await login("merchant", "store@example.test")), 0.5);
     assert.equal(days(await login("merchant", "store@example.test", true)), 30);
     assert.equal(days(await login("admin", "ops@example.test", true)), 7);
     assert.equal(days(await login("ops", "ops@example.test", true)), 7);

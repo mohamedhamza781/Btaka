@@ -18,6 +18,7 @@ import { isPushEndpoint, pushSubscriptions, usePush } from "./modules/push/push.
 import { announceChange } from "./modules/support/announce-change.ts";
 import {
   assertSessionConfig,
+  CUSTOMER_RENEW_AFTER_MS,
   endSession,
   readSession,
   requireRole,
@@ -323,6 +324,10 @@ export function createApp() {
     if (!account) {
       res.status(401).json({ ok: false, error: "Unauthenticated", messageAr: "يرجى تسجيل الدخول للمتابعة" });
       return;
+    }
+    // A courier stays signed in until they sign out: opening the app renews an ageing session.
+    if (role === "courier" && session && Date.now() - session.iat > CUSTOMER_RENEW_AFTER_MS) {
+      startSession(res, role, account.id);
     }
     res.json({
       ok: true,

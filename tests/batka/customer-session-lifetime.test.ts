@@ -34,8 +34,14 @@ describe("customer session lifetime", () => {
 
   it("other roles keep their own lifetimes", () => {
     const { res, calls } = capture();
-    startSession(res, "courier", "cr_1");
+    startSession(res, "merchant", "m_1");
     assert.equal(calls[0].options.maxAge, SESSION_TTL_MS);
+  });
+
+  it("a courier also stays signed in until they sign out", () => {
+    const { res, calls } = capture();
+    startSession(res, "courier", "cr_1");
+    assert.equal(calls[0].options.maxAge, MAX_SESSION_TTL_MS);
   });
 
   it("an open app renews a customer session older than a week", () => {
