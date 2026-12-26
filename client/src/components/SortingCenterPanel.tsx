@@ -14,6 +14,8 @@ import {
   Select,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import type { BoardCourier, BoardOrder } from "./OrderBoard.tsx";
@@ -110,6 +112,23 @@ function FeeChoice({
   );
 }
 
+/**
+ * One total for a batch, split equally between its orders to the cent (the last order takes the rounding).
+ * A blank or non-positive total gives blank amounts, which keeps the assign button off.
+ */
+function splitTotal(ids: string[], totalRaw: string): Record<string, string> {
+  const total = Number(totalRaw.trim());
+  const valid = totalRaw.trim() !== "" && Number.isFinite(total) && total > 0 && ids.length > 0;
+  const result: Record<string, string> = {};
+  const cents = valid ? Math.round(total * 100) : 0;
+  const base = ids.length > 0 ? Math.floor(cents / ids.length) : 0;
+  ids.forEach((id, index) => {
+    if (!valid) result[id] = "";
+    else result[id] = String((index === ids.length - 1 ? cents - base * (ids.length - 1) : base) / 100);
+  });
+  return result;
+}
+
 function orderedCouriers<T extends { zone: string }>(list: T[], area: string, strict: boolean): Array<T & { sameArea: boolean }> {
   const tagged = list.map((c) => ({ ...c, sameArea: courierMatchesArea(c.zone, area) }));
   return tagged
@@ -141,6 +160,9 @@ export function SortingCenterPanel({
   const [courierByOrder, setCourierByOrder] = useState<Record<string, string>>({});
   // What each courier earns per order, typed by Operations (blank keeps the order's current fee).
   const [feeByOrder, setFeeByOrder] = useState<Record<string, string>>({});
+  // One total for all the orders of a batch instead of a fee per order, per scope ("pickup" or a sorting group).
+  const [totalOn, setTotalOn] = useState<Record<string, boolean>>({});
+  const [totalAmt, setTotalAmt] = useState<Record<string, string>>({});
   const [feeModeByOrder, setFeeModeByOrder] = useState<Record<string, FeeMode>>({});
   const [busy, setBusy] = useState(false);
 
@@ -148,7 +170,10 @@ export function SortingCenterPanel({
   const modeOf = (orderId: string): FeeMode =>
     feeModeByOrder[orderId] ?? (typeof commissionPct === "number" ? "PERCENT" : "FIXED");
   /** False while a fixed fee is chosen for the order but not typed. */
-  const feeOk = (orderId: string) => feeKey(modeOf(orderId), feeByOrder[orderId]) !== "bad";
+  /** The fee choice of an order as a grouping key; an order inside a batch total uses its share of it. */
+  const keyOf = (orderId: string): string =>
+    orderId in splitById ? feeKey("FIXED", splitById[orderId]) : feeKey(modeOf(orderId), feeByOrder[orderId]);
+  const feeOk = (orderId: string) => keyOf(orderId) !== "bad";
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
 
@@ -198,6 +223,52 @@ export function SortingCenterPanel({
     }
   }
 
+  /** The orders of a section that can be handed out (a declined one waits for Operations). */
+  const groupSelection = (key: string, group: { orders: BoardOrder[] }): string[] => {
+    const usable = group.orders.filter((o) => o.courierAccept !== "REJECT_PENDING").map((o) => o.orderId);
+    return (selectedByGroup[key] ?? usable).filter((id) => usable.includes(id));
+  };
+  const groupSingleCourier = (ids: string[], defaultCourier: string): boolean =>
+    new Set(ids.map((id) => courierByOrder[id] || defaultCourier)).size === 1;
+  // Orders whose courier is paid one batch total: their amount is each order's share of it.
+  const splitById: Record<string, string> = {};
+  if (totalOn.pickup && pickupCourierId && selectedForPickup.length > 1) {
+    Object.assign(splitById, splitTotal(selectedForPickup, totalAmt.pickup ?? ""));
+  }
+  for (const [key, group] of routeGroups) {
+    const ids = groupSelection(key, group);
+    const fallback = deliveryCourierByGroup[key] ?? "";
+    if (totalOn[key] && ids.length > 1 && groupSingleCourier(ids, fallback) && (courierByOrder[ids[0]] || fallback)) {
+      Object.assign(splitById, splitTotal(ids, totalAmt[key] ?? ""));
+    }
+  }
+  const totalControl = (scope: string, count: number) => (
+    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+      <ToggleButtonGroup
+        size="small"
+        exclusive
+        value={totalOn[scope] ? "TOTAL" : "EACH"}
+        onChange={(_e, v: string | null) => v && setTotalOn((prev) => ({ ...prev, [scope]: v === "TOTAL" }))}
+      >
+        <ToggleButton value="EACH">أجرة لكل طلب</ToggleButton>
+        <ToggleButton value="TOTAL">إجمالي للكل</ToggleButton>
+      </ToggleButtonGroup>
+      {totalOn[scope] && (
+        <TextField
+          size="small"
+          type="number"
+          label={`إجمالي أجرة ${count} طلبات ₪`}
+          required
+          value={totalAmt[scope] ?? ""}
+          onChange={(e) => setTotalAmt((prev) => ({ ...prev, [scope]: e.target.value }))}
+          slotProps={{ htmlInput: { min: 0, step: "0.5" } }}
+          sx={{ width: 190 }}
+          helperText="يُقسم بالتساوي على الطلبات"
+        />
+      )}
+    </Stack>
+  );
+
   async function assignGroup(assignments: Array<{ courierId: string; ids: string[] }>, hubName: string) {
     setBusy(true);
     try {
@@ -209,7 +280,7 @@ export function SortingCenterPanel({
       for (const a of assignments) {
         const byFee = new Map<string, string[]>();
         for (const id of a.ids) {
-          const key = feeKey(modeOf(id), feeByOrder[id]);
+          const key = keyOf(id);
           byFee.set(key, [...(byFee.get(key) ?? []), id]);
         }
         for (const [key, ids] of byFee) requests.push({ courierId: a.courierId, ids, key });
@@ -284,7 +355,7 @@ export function SortingCenterPanel({
       // The courier's fee only applies when a courier is named; group the orders that share one.
       const byFee = new Map<string, string[]>();
       for (const id of orderIds) {
-        const key = courierId ? feeKey(modeOf(id), feeByOrder[id]) : "";
+        const key = courierId ? keyOf(id) : "";
         byFee.set(key, [...(byFee.get(key) ?? []), id]);
       }
       let message: string | undefined;
@@ -501,7 +572,10 @@ export function SortingCenterPanel({
                         label={`مسند مباشرة لـ${ord.assignedCourierName || "مندوب"}${ord.courierAccept === "ACCEPTED" ? " (قبله)" : ""} — تحويله للفرز يستبدل المندوب`}
                       />
                     )}
-                    {canAssign && pickupCourierId && (
+                    {canAssign && pickupCourierId && ord.orderId in splitById && (
+                      <Chip size="small" color="primary" variant="outlined" label={`حصته: ${splitById[ord.orderId] || "—"} ₪`} sx={{ ml: "auto", fontWeight: 700 }} />
+                    )}
+                    {canAssign && pickupCourierId && !(ord.orderId in splitById) && (
                       <Box sx={{ ml: "auto" }}>
                         <FeeChoice
                           mode={modeOf(ord.orderId)}
@@ -550,6 +624,8 @@ export function SortingCenterPanel({
                     ))}
                   </Select>
                 </FormControl>
+
+                {pickupCourierId && selectedForPickup.length > 1 && totalControl("pickup", selectedForPickup.length)}
 
                 <Button
                   variant="contained"
@@ -705,7 +781,10 @@ export function SortingCenterPanel({
                             </Typography>
                           </Stack>
                           <Stack direction="row" spacing={1} alignItems="center">
-                            {canAssign && (
+                            {canAssign && ord.orderId in splitById && (
+                              <Chip size="small" color="primary" variant="outlined" label={`حصته: ${splitById[ord.orderId] || "—"} ₪`} sx={{ fontWeight: 700 }} />
+                            )}
+                            {canAssign && !(ord.orderId in splitById) && (
                               <FeeChoice
                                 mode={modeOf(ord.orderId)}
                                 value={feeByOrder[ord.orderId]}
@@ -783,6 +862,8 @@ export function SortingCenterPanel({
                           ))}
                         </Select>
                       </FormControl>
+                      {selectedIds.length > 1 && groupSingleCourier(selectedIds, chosenCourier) && (courierByOrder[selectedIds[0]] || chosenCourier) !== "" &&
+                        totalControl(groupKey, selectedIds.length)}
                       <Button
                         variant="contained"
                         color="primary"
