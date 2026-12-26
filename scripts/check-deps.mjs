@@ -11,7 +11,8 @@ if (!existsSync(pkgPath)) {
   process.exit(0);
 }
 
-const ALLOWED_LICENSES = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"];
+// MPL-2.0 is file-level copyleft: fine for an unmodified dependency, and only for packages a person approved in the table.
+const ALLOWED_LICENSES = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0"];
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
 const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 

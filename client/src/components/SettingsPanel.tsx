@@ -179,7 +179,6 @@ function IntakeCard({ data, canEdit, onSaved }: { data: SettingsData; canEdit: b
     setEnd(data.blackoutEnd ?? "08:00");
     setMessage(data.pauseMessageAr ?? "");
     // Only a changed saved value should reset the form; a refresh with the same data keeps what is typed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
 
   async function save(acceptingOrders: boolean, done: string) {
@@ -290,7 +289,6 @@ function PaymentCard({ settings, canEdit, onSaved }: { settings: PaymentSettings
       eWalletEnabled: settings.eWalletEnabled !== false,
       paymentQr: settings.paymentQr ?? "",
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
