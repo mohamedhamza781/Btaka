@@ -249,6 +249,25 @@ export function SortingCenterPanel({
     }
   }
 
+  /** Operations' answer to a courier who declined a sorted order; approving sends it back to this section. */
+  async function decideDecline(orderId: string, decision: "APPROVED" | "REJECTED") {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/courier-reject-decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await res.json();
+      showToast(data.messageAr ?? (data.ok ? "تم تسجيل القرار" : "تعذر تسجيل القرار"), data.ok ? "success" : "error");
+      await onChanged();
+    } catch {
+      showToast("تعذر الاتصال بالخادم", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitSorting(
     orderIds: string[],
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY",
@@ -611,9 +630,19 @@ export function SortingCenterPanel({
                             <Chip
                               size="small"
                               color="warning"
-                              label={`رفضه المندوب${ord.assignedCourierName ? ` ${ord.assignedCourierName}` : ""}: ${ord.failureReason || "—"} — بانتظار قرارك في لوحة الطلبات`}
+                              label={`رفضه المندوب${ord.assignedCourierName ? ` ${ord.assignedCourierName}` : ""}: ${ord.failureReason || "—"}`}
                               sx={{ fontWeight: 700 }}
                             />
+                            {canAssign && (
+                              <Stack direction="row" spacing={0.75} sx={{ ml: "auto" }}>
+                                <Button size="small" variant="contained" disabled={busy} onClick={() => void decideDecline(ord.orderId, "APPROVED")}>
+                                  قبول الاعتذار وإعادته للفرز
+                                </Button>
+                                <Button size="small" color="error" disabled={busy} onClick={() => void decideDecline(ord.orderId, "REJECTED")}>
+                                  رفض الاعتذار
+                                </Button>
+                              </Stack>
+                            )}
                           </Stack>
                         );
                       }

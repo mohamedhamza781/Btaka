@@ -249,10 +249,13 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
       `/api/admin/orders/${encodeURIComponent(order.orderId)}/courier-reject-decision`,
       { decision },
       decision === "APPROVED"
-        ? "تمت الموافقة على رفض المندوب — يمكنك الآن إسناد الطلب لمندوب جديد أو إرساله للجميع"
+        ? order.sortingStage
+          ? "تمت الموافقة على رفض المندوب — رجع الطلب لقسم الفرز لتحديد مندوب جديد"
+          : "تمت الموافقة على رفض المندوب — يمكنك الآن إسناد الطلب لمندوب جديد أو إرساله للجميع"
         : "تم رفض اعتذار المندوب وإبقاء الطلب مسنداً إليه",
     );
-    if (ok && decision === "APPROVED") {
+    // A sorted order is assigned again from the sorting section, never from here.
+    if (ok && decision === "APPROVED" && !order.sortingStage) {
       openAssign(order);
     }
   }
