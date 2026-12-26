@@ -85,32 +85,6 @@ interface AreaOption {
   fee?: number | null;
 }
 
-interface ZonePairPrice {
-  fromZone: string;
-  toZone: string;
-  fixedFee: number;
-  expressFee?: number | null;
-}
-
-/** The fee shown next to an area while choosing; mirrors the server's zone pricing rule. */
-function zonePrice(
-  zones: readonly AreaOption[],
-  rules: readonly ZonePairPrice[],
-  from: string,
-  to: string,
-  express: boolean,
-): number | null {
-  const rule = rules.find((r) => (r.fromZone === from && r.toZone === to) || (r.fromZone === to && r.toZone === from));
-  if (rule) return express ? (rule.expressFee ?? Math.round(rule.fixedFee * 1.5)) : rule.fixedFee;
-  const fees = zones
-    .filter((z) => z.label === from || z.label === to)
-    .map((z) => z.fee)
-    .filter((fee): fee is number => typeof fee === "number" && fee > 0);
-  if (fees.length === 0) return null;
-  const fee = Math.max(...fees);
-  return express ? Math.round(fee * 1.5) : fee;
-}
-
 const GAZA_AREAS: AreaOption[] = [
   { governorate: "GAZA", label: "أخر الشيخ رضوان" },
   { governorate: "GAZA", label: "اخر النصر" },
@@ -326,7 +300,6 @@ export function CustomerView({
   const [orderDirection, setOrderDirection] = useState<"DELIVER" | "PICKUP">(draft.orderDirection ?? "DELIVER");
   const [storeName, setStoreName] = useState(draft.storeName ?? "");
   const [availableZones, setAvailableZones] = useState<AreaOption[]>(GAZA_AREAS);
-  const [zoneRules, setZoneRules] = useState<ZonePairPrice[]>([]);
   const [paymentSettings, setPaymentSettings] = useState({
     paymentBeneficiary: "",
     bankName: "",
@@ -567,7 +540,6 @@ export function CustomerView({
               fee: z.deliveryFee ?? null,
             })),
           );
-          if (Array.isArray(data.pricingRules)) setZoneRules(data.pricingRules);
         }
       } catch {
         // Fallback to GAZA_AREAS
@@ -2554,13 +2526,6 @@ export function CustomerView({
               </ListItemIcon>
               <ListItemText
                 primary={<Typography fontWeight={600}>{area.label}</Typography>}
-                secondary={(() => {
-                  // With the other end already chosen, every area shows what the delivery costs.
-                  const other = areaSheetFor === "delivery" ? pickupArea : deliveryArea;
-                  if (!other) return undefined;
-                  const price = zonePrice(availableZones, zoneRules, other.label, area.label, serviceType === "EXPRESS");
-                  return price === null ? undefined : `رسوم التوصيل: ${price} ₪`;
-                })()}
               />
             </ListItemButton>
           ))}

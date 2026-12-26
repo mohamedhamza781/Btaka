@@ -812,11 +812,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
               {paid > 0 ? (
                 <Stack spacing={1.5} sx={{ mt: 0.5 }}>
                   <Typography variant="body2" color="text.secondary">
-                    المبلغ المدفوع (المؤكد): <strong>{paid} ₪</strong>. حدّد كم تخصم من رسوم التوصيل مقابل الرحلة، والباقي يُرجع للدافع.
+                    المبلغ المدفوع (المؤكد): <strong>{paid} ₪</strong>. اقترح كم يُخصم من رسوم التوصيل مقابل الرحلة. القرار النهائي (القبول والخصم والإرجاع) للمالية.
                   </Typography>
                   <TextField
                     type="number"
-                    label="المخصوم من رسوم التوصيل (₪)"
+                    label="المخصوم المقترح (₪)"
                     value={returnDeduction}
                     error={invalid}
                     helperText={invalid ? `أدخل مبلغاً بين 0 و${paid}` : undefined}
@@ -825,7 +825,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                     autoFocus
                   />
                   <Stack direction="row" justifyContent="space-between" sx={{ bgcolor: "#F8FAFC", borderRadius: 2, px: 1.5, py: 1 }}>
-                    <Typography variant="body2" fontWeight={700}>يُرجع للدافع</Typography>
+                    <Typography variant="body2" fontWeight={700}>يُرجع للدافع (مقترح)</Typography>
                     <Typography variant="body2" fontWeight={900} color="primary">
                       {invalid ? "—" : `${Math.round((paid - kept) * 100) / 100} ₪`}
                     </Typography>
@@ -849,7 +849,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                   if (order) void handleReturnToSender(order.orderId, paid > 0 ? kept : undefined);
                 }}
               >
-                تأكيد الإعادة
+                إعادة الطرد وإرسال الاقتراح للمالية
               </Button>
             </DialogActions>
           </Dialog>

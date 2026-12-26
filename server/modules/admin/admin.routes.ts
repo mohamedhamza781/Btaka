@@ -830,6 +830,7 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
   const { refundId } = req.params;
   const status = req.body?.status === "APPROVED" ? "APPROVED" : "REJECTED";
   const amount = typeof req.body?.amount === "number" ? req.body.amount : undefined;
+  const refundOrder = prismaAdminRepo ? await prismaAdminRepo.refundOrder(refundId) : null;
   if (!prismaAdminRepo || !(await prismaAdminRepo.decideRefund(refundId, status, amount))) {
     res.status(409).json({
       ok: false,
@@ -846,6 +847,20 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
     afterState: { status, amount: amount ?? null },
     occurredAt: new Date(),
   });
+  if (refundOrder) {
+    const kept = status === "APPROVED" && amount !== undefined ? Math.round((refundOrder.paid - amount) * 100) / 100 : 0;
+    await notifyOrderCustomer({
+      eventType: "RETURN_UPDATED",
+      titleAr: "قرار الاسترجاع",
+      bodyAr:
+        status === "APPROVED"
+          ? kept > 0
+            ? `اعتُمد استرجاع طردك (${refundOrder.trackingNumber}): خُصم ${kept} ₪ من رسوم التوصيل ويُرجع لك ${amount} ₪.`
+            : `اعتُمد استرجاع طردك (${refundOrder.trackingNumber}) ويُرجع لك ${amount ?? refundOrder.paid} ₪.`
+          : `تعذر استرجاع المبلغ لطلبك (${refundOrder.trackingNumber}). تواصل مع الدعم لمعرفة السبب.`,
+      orderId: refundOrder.orderId,
+    });
+  }
   res.json({ ok: true, messageAr: status === "APPROVED" ? "تم اعتماد الاسترجاع، حوّل المبلغ للدافع" : "تم رفض الاسترجاع" });
 });
 
@@ -1556,13 +1571,10 @@ adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.retu
     await notifyOrderCustomer({
       eventType: "RETURN_UPDATED",
       titleAr: "إرجاع طردك",
-      bodyAr:
-        result.kept > 0
-          ? `أُعيد الطرد (${result.trackingNumber}). خُصم ${result.kept} ₪ من رسوم التوصيل ويُرجع لك ${result.refund} ₪.`
-          : `أُعيد الطرد (${result.trackingNumber}) ويُرجع لك المبلغ كاملاً ${result.refund} ₪.`,
+      bodyAr: `أُعيد الطرد (${result.trackingNumber}). المالية تراجع الاسترجاع وسيصلك القرار النهائي قريباً.`,
       orderId: req.params.orderId,
     });
-    messageAr = `تم توثيق إعادة الطرد: خُصم ${result.kept} ₪ من رسوم التوصيل ويُرجع ${result.refund} ₪ (بانتظار اعتماد المالية)`;
+    messageAr = `تم توثيق إعادة الطرد. اقتراحك: خصم ${result.kept} ₪ وإرجاع ${result.refund} ₪ — القرار النهائي للمالية`;
   }
   res.json({ ok: true, messageAr, ...(result ? { paid: result.paid, kept: result.kept, refund: result.refund } : {}) });
 });
@@ -1929,7 +1941,8 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
   } else {
     const courier = courierId ? couriers.find((c) => c.courierId === courierId) : undefined;
     for (const id of orderIds) {
-      const ord = b2bOrders.find((o) => o.orderId === id) as
+      // Standard orders of stores and of customers follow the same sorting route.
+      const ord = [...b2bOrders, ...b2cOrders].find((o) => o.orderId === id) as
         | ((typeof b2bOrders)[number] & { sortingStage?: string | null; sortingHub?: string | null })
         | undefined;
       if (!ord || ord.serviceType !== "STANDARD") continue;
@@ -1980,12 +1993,12 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
       eventType: "PARCEL_ASSIGNED",
       titleAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `استلام ${total} طلب من المتجر للفرز${hubName ? ` (${hubName})` : ""}`
+          ? `استلام ${total} طلب من المرسل للفرز${hubName ? ` (${hubName})` : ""}`
           : `إسناد ${total} طلب للتوصيل من الفرز${hubName ? ` (${hubName})` : ""}`,
       bodyAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `يرجى استلام ${total} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.${feeNote}`
-          : `تم فرز ${total} طلب وإسنادها إليك للتوصيل للزبائن.${feeNote}`,
+          ? `يرجى استلام ${total} طلب من المرسل (متجر أو زبون) وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.${feeNote}`
+          : `تم فرز ${total} طلب وإسنادها إليك للتوصيل للمستلمين.${feeNote}`,
       orderId: updatedIds[0],
     });
   }
@@ -2003,6 +2016,24 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
             ? `وصلت ${updatedIds.length} طلب إلى نقطة الفرز${hubName ? ` (${hubName})` : ""} وجاري فرزها حسب المنطقة.`
             : `تم فرز ${updatedIds.length} طلب وإسنادها لمندوب التوصيل.`,
     });
+  }
+
+  // Customers who sent a standard parcel follow the same route as stores, so they hear about each step too.
+  for (const orderId of updatedIds) {
+    await notifyOrderCustomer(
+      {
+        eventType: "ORDER_SORTING_UPDATED",
+        titleAr: "تحديث طردك",
+        bodyAr:
+          stage === "PICKUP_FOR_SORTING"
+            ? `سيصل مندوب لاستلام طردك وإيصاله إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.`
+            : stage === "IN_SORTING_CENTER"
+              ? `وصل طردك إلى نقطة الفرز${hubName ? ` (${hubName})` : ""} وجاري فرزه.`
+              : "تم فرز طردك وإسناده لمندوب التوصيل.",
+        orderId,
+      },
+      { customerOnly: true },
+    );
   }
 
   res.json({

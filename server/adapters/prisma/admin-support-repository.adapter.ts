@@ -377,6 +377,20 @@ export class PrismaAdminSupportRepository
     }));
   }
 
+  /** The order behind a refund, so the customer can be told how finance decided. */
+  async refundOrder(refundId: string) {
+    const refund = await prisma.refundRequest.findUnique({
+      where: { id: refundId },
+      include: { order: { include: { payment: true } } },
+    });
+    if (!refund) return null;
+    return {
+      orderId: refund.orderId,
+      trackingNumber: refund.order.trackingNumber,
+      paid: Number(refund.order.payment?.amount ?? 0),
+    };
+  }
+
   /** Decides a refund once; an approval needs an amount within what was paid. */
   async decideRefund(refundId: string, status: "APPROVED" | "REJECTED", amount?: number): Promise<boolean> {
     const refund = await prisma.refundRequest.findUnique({

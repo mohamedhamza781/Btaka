@@ -111,7 +111,11 @@ export function RefundsPanel() {
         <Typography variant="body2" color="text.secondary">لا توجد طلبات استرجاع.</Typography>
       )}
       {items.map((r) => {
-        const value = amounts[r.refundId] ?? String(r.amount ?? "");
+        const proposed = r.amount === null ? null : Math.round((r.paidAmount - r.amount) * 100) / 100;
+        const value = amounts[r.refundId] ?? String(proposed ?? "");
+        const kept = Number(value);
+        const invalid = value === "" || !Number.isFinite(kept) || kept < 0 || kept >= r.paidAmount;
+        const refund = invalid ? null : Math.round((r.paidAmount - kept) * 100) / 100;
         return (
           <Stack key={r.refundId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={rowSx}>
             <Box sx={{ flex: 1, minWidth: 180 }}>
@@ -122,11 +126,15 @@ export function RefundsPanel() {
                 {r.payerName} · {r.payerPhone}{r.note ? ` — ${r.note}` : ""}
               </Typography>
             </Box>
-            <TextField size="small" type="number" label="المبلغ (₪)" sx={{ width: 110 }} value={value}
+            <TextField size="small" type="number" label="المخصوم (₪)" sx={{ width: 120 }} value={value} error={invalid && value !== ""}
+              helperText={proposed !== null ? `مقترح العمليات: ${proposed}` : "العمليات لم تقترح خصماً"}
               onChange={(e) => setAmounts({ ...amounts, [r.refundId]: e.target.value })} />
-            <Button size="small" variant="contained" disabled={!(Number(value) > 0)}
-              onClick={() => void decide(`/api/admin/refunds/${r.refundId}/decision`, { status: "APPROVED", amount: Number(value) })}>
-              اعتماد
+            <Typography variant="body2" fontWeight={800} color="primary" sx={{ minWidth: 100 }}>
+              {refund === null ? "—" : `يُرجع ${refund} ₪`}
+            </Typography>
+            <Button size="small" variant="contained" disabled={refund === null}
+              onClick={() => void decide(`/api/admin/refunds/${r.refundId}/decision`, { status: "APPROVED", amount: refund! })}>
+              قبول وخصم
             </Button>
             <Button size="small" variant="outlined" color="error"
               onClick={() => void decide(`/api/admin/refunds/${r.refundId}/decision`, { status: "REJECTED" })}>
