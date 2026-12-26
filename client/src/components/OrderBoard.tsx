@@ -30,6 +30,8 @@ export interface BoardOrder {
   assignedCourierName?: string | null;
   assignedCourierAvatar?: string | null;
   assignedCourierVehicle?: string | null;
+  /** What the courier who carried it from the store to the sorting point earned. */
+  pickupLegFee?: number | null;
   failureReason?: string | null;
   etaMinutes?: number | null;
   rating?: OrderRatingView | null;
@@ -397,6 +399,9 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                           {order.assignedCourierVehicle ? ` · ${order.assignedCourierVehicle}` : ""}
                         </Typography>
                       </Stack>
+                    )}
+                    {typeof order.pickupLegFee === "number" && (
+                      <Chip size="small" variant="outlined" color="info" label={`أجرة الاستلام للفرز: ${order.pickupLegFee} ₪`} sx={{ mt: 0.75, fontWeight: 700 }} />
                     )}
                     {cancelAsked && (
                       <Chip size="small" color="error" label="طلب إلغاء من الزبون — بانتظار القرار" sx={{ mt: 0.75, fontWeight: 800 }} />

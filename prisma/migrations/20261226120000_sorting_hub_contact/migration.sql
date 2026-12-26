@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "SortingHub" ADD COLUMN "contactName" TEXT NOT NULL DEFAULT '',
+ADD COLUMN "address" TEXT NOT NULL DEFAULT '',
+ADD COLUMN "phone" TEXT NOT NULL DEFAULT '';

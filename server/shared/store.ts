@@ -39,7 +39,8 @@ export const operationsState = {
   blackoutEnabled: false,
   blackoutStart: "22:00",
   blackoutEnd: "08:00",
-  driverCommissionPct: 75,
+  // Demo value for the in-memory mode only; the database has no built-in percentage.
+  driverCommissionPct: 75 as number | null,
   pricingRule: {
     baseFee: 10,
     perKmRate: 2,
@@ -307,11 +308,14 @@ export const sortingHubs: Array<{
   id: string;
   name: string;
   governorate: GazaGovernorate;
+  address: string;
+  contactName: string;
+  phone: string;
   isActive: boolean;
 }> = [
-  { id: "hub_1", name: "غزة", governorate: "GAZA", isActive: true },
-  { id: "hub_2", name: "خانيونس", governorate: "KHAN_YUNIS", isActive: true },
-  { id: "hub_3", name: "الوسطى", governorate: "MIDDLE_AREA", isActive: true },
+  { id: "hub_1", name: "غزة", governorate: "GAZA", address: "", contactName: "", phone: "", isActive: true },
+  { id: "hub_2", name: "خانيونس", governorate: "KHAN_YUNIS", address: "", contactName: "", phone: "", isActive: true },
+  { id: "hub_3", name: "الوسطى", governorate: "MIDDLE_AREA", address: "", contactName: "", phone: "", isActive: true },
 ];
 
 export const sharedPorts = {

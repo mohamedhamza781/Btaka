@@ -1,3 +1,4 @@
+import { commissionRatio } from "../../modules/finance/commission.ts";
 import { ADDRESS_CHANGE_STATUSES } from "../../modules/orders/address-change.ts";
 import type { Prisma } from "@prisma/client";
 import type { OrderRepository } from "../../modules/orders/ports.ts";
@@ -11,7 +12,7 @@ import { prisma, type Tx } from "./client.ts";
  */
 async function courierShareOfFullFee(tx: Tx, fullFee: number): Promise<number> {
   const config = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
-  return Math.round(fullFee * ((config?.driverCommissionPct ?? 75) / 100) * 100) / 100;
+  return Math.round(fullFee * (commissionRatio(config?.driverCommissionPct)) * 100) / 100;
 }
 
 const ADDRESS_CHANGE_NOTE = "Order address changed by customer";

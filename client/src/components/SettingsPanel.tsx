@@ -24,8 +24,9 @@ import {
 import {
   CreditCardOutlined as PaymentIcon,
   PriceChangeOutlined as PriceIcon,
-  PublicOutlined as ZoneIcon,
+  PlaceOutlined as ZoneIcon,
   ScheduleOutlined as ScheduleIcon,
+  WarehouseOutlined as HubIcon,
 } from "@mui/icons-material";
 import { useNotify } from "./NotificationProvider.tsx";
 import { BasePricingCard } from "./BasePricingCard.tsx";
@@ -67,7 +68,7 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; mess
   }
 }
 
-type SectionId = "intake" | "pricing" | "zones" | "payment";
+type SectionId = "intake" | "pricing" | "zones" | "hubs" | "payment";
 
 /**
  * One place for the platform settings. Sections sit in a side list on wide screens and in
@@ -79,6 +80,7 @@ export function SettingsPanel({
   canEditPricing,
   onSaved,
   zonesContent,
+  hubsContent,
 }: {
   data: SettingsData | null;
   canEditIntake: boolean;
@@ -86,6 +88,8 @@ export function SettingsPanel({
   onSaved: () => unknown;
   /** Service zones and route prices, owned by the hosting view. */
   zonesContent?: ReactNode;
+  /** Sorting points with their address and contact, owned by the hosting view. */
+  hubsContent?: ReactNode;
 }) {
   const [section, setSection] = useState<SectionId>("intake");
   const wide = useMediaQuery("(min-width:900px)");
@@ -103,6 +107,9 @@ export function SettingsPanel({
     { id: "pricing", label: "التعرفة والعمولة", hint: "السعر الأساسي ونسبة السائق", icon: <PriceIcon fontSize="small" /> },
     ...(zonesContent
       ? [{ id: "zones" as const, label: "المناطق وأسعار المسارات", hint: "مناطق التغطية وتسعيرة كل حي ومسار", icon: <ZoneIcon fontSize="small" /> }]
+      : []),
+    ...(hubsContent
+      ? [{ id: "hubs" as const, label: "نقاط الفرز", hint: "عنوان كل نقطة ورقم مسؤولها", icon: <HubIcon fontSize="small" /> }]
       : []),
     { id: "payment", label: "الدفع والدعم", hint: "حسابات التحويل ورقم الدعم", icon: <PaymentIcon fontSize="small" /> },
   ];
@@ -148,6 +155,7 @@ export function SettingsPanel({
           />
         )}
         {active.id === "zones" && zonesContent}
+        {active.id === "hubs" && hubsContent}
         {active.id === "payment" && (
           <PaymentCard settings={data.paymentSettings ?? {}} canEdit={canEditPricing} onSaved={onSaved} />
         )}

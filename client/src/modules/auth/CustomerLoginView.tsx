@@ -40,7 +40,6 @@ export interface CustomerSession {
 
 interface CustomerLoginViewProps {
   onSuccess: (customer: CustomerSession) => void;
-  onGuest: () => void;
 }
 
 type AuthStep =
@@ -65,7 +64,7 @@ const GOVERNORATES = [
  * - Returning customer: Phone -> Password -> Direct Login (with Forgot Password & Login via OTP).
  * - First-time customer: Phone -> SMS OTP -> Verify -> Complete Profile -> Enter App.
  */
-export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps) {
+export function CustomerLoginView({ onSuccess }: CustomerLoginViewProps) {
   const [step, setStep] = useState<AuthStep>("phone");
   const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>("register");
 
@@ -747,12 +746,6 @@ export function CustomerLoginView({ onSuccess, onGuest }: CustomerLoginViewProps
           <ShieldIcon sx={{ fontSize: 16 }} />
           <Typography variant="caption">بياناتك آمنة ومحمية</Typography>
         </Stack>
-
-        <Box sx={{ textAlign: "center", mt: 1 }}>
-          <Button size="small" onClick={onGuest} sx={{ fontWeight: 700 }}>
-            المتابعة كزائر
-          </Button>
-        </Box>
 
         <InstallAppPrompt />
       </Container>

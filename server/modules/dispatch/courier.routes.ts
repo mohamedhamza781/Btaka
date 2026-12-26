@@ -1,3 +1,4 @@
+import { commissionRatio } from "../finance/commission.ts";
 import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
 import { Router } from "express";
 import { catchAsyncErrors } from "../../shared/http-errors.ts";
@@ -284,7 +285,7 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
       status: o.status,
       parcelBrief: o.parcelBrief,
       serviceType: o.serviceType,
-      driverFee: Math.round(o.quote.feeAmount * (operationsState.driverCommissionPct / 100) * 100) / 100,
+      driverFee: Math.round(o.quote.feeAmount * commissionRatio(operationsState.driverCommissionPct) * 100) / 100,
       feePayer: "CUSTOMER",
       codAmount: 0,
       createdAt: o.createdAt,
@@ -321,7 +322,7 @@ courierRouter.get("/dashboard", validate(courierSchemas.own), async (req, res) =
       status: o.status,
       parcelBrief: o.parcelBrief,
       serviceType: "STANDARD",
-      driverFee: Math.round(o.feeAmount * (operationsState.driverCommissionPct / 100) * 100) / 100,
+      driverFee: Math.round(o.feeAmount * commissionRatio(operationsState.driverCommissionPct) * 100) / 100,
       feePayer: "CUSTOMER",
       codAmount: 0,
       createdAt: new Date(),
@@ -432,7 +433,7 @@ courierRouter.post("/accept", validate(courierSchemas.accept), async (req, res) 
       trackingNumber: memOrder.trackingNumber,
       parcelBrief: memOrder.parcelBrief,
       serviceType: memOrder.serviceType,
-      driverFee: Math.round(memOrder.quote.feeAmount * (operationsState.driverCommissionPct / 100) * 100) / 100,
+      driverFee: Math.round(memOrder.quote.feeAmount * commissionRatio(operationsState.driverCommissionPct) * 100) / 100,
       sender: memOrder.sender,
       recipient: memOrder.recipient,
     },

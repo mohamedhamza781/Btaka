@@ -5,6 +5,7 @@ import {
   address,
   amount,
   contact,
+  contactPhone,
   dateTime,
   governorate,
   id,
@@ -607,14 +608,30 @@ export const adminSchemas = {
       hubName: text(120).optional(),
       /** What the courier earns for these orders, set by Operations. */
       driverFee: amount.optional(),
+      /** Pay the courier the saved commission share instead of a typed fee. */
+      useCommission: z.boolean().optional(),
       /** Address of the sorting point the courier goes to or collects from. */
       sortingAddress: text(300).optional(),
+      /** Requests sent together for one courier carry the same id, so the courier gets one request. */
+      batchId: text(64).optional(),
     }),
   },
   createSortingHub: {
     body: z.strictObject({
       name: text(120).min(1),
       governorate: governorate.optional(),
+      address: text(300).optional(),
+      contactName: text(120).optional(),
+      phone: contactPhone.or(z.literal("")).optional(),
+    }),
+  },
+  updateSortingHub: {
+    params: idParams("hubId"),
+    body: z.strictObject({
+      governorate: governorate.optional(),
+      address: text(300).optional(),
+      contactName: text(120).optional(),
+      phone: contactPhone.or(z.literal("")).optional(),
     }),
   },
   deleteSortingHub: { params: idParams("hubId") },

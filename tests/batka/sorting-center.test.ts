@@ -87,6 +87,7 @@ describe("B2B Sorting Center & Express Bypass", () => {
       stage: "PICKUP_FOR_SORTING",
       courierId: "drv_1",
       hubName: "خانيونس",
+      driverFee: 8,
     });
     assert.equal(s1.status, 200);
     const s1Body = await s1.json();

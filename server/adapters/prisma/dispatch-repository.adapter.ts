@@ -1,3 +1,4 @@
+import { commissionRatio } from "../../modules/finance/commission.ts";
 import { presentImage } from "../cloudflare/media.ts";
 import type {
   CourierRepository,
@@ -14,6 +15,7 @@ import type {
 import type { Address } from "../../shared/types.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
+import { legFeeTotals, pickupLegSnapshot, savePickupLegs } from "./leg-fees.ts";
 import { activeDeductionTotal, driverDue, netEarnings, round2 } from "../../modules/finance/ledger.ts";
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
@@ -224,7 +226,7 @@ export class PrismaDispatchRepository
       }),
       prisma.operationsConfig.findUnique({ where: { id: "singleton" } }),
     ]);
-    const ratio = (config?.driverCommissionPct ?? 75) / 100;
+    const ratio = commissionRatio(config?.driverCommissionPct);
     const ratings = await prisma.orderRating.findMany({
       where: { orderId: { in: events.map((e) => e.orderId) } },
     });
@@ -282,8 +284,13 @@ export class PrismaDispatchRepository
     ]);
 
     if (!courier) return null;
+    // The sorting point's contact person, so the courier can call before arriving.
+    const hubNames = [...new Set(assignedRows.map((r) => r.sortingHub).filter((n): n is string => Boolean(n)))];
+    const hubRows = hubNames.length ? await prisma.sortingHub.findMany({ where: { name: { in: hubNames } } }) : [];
+    const hubPhone = new Map(hubRows.map((h) => [h.name, h.phone]));
+    const hubContact = new Map(hubRows.map((h) => [h.name, h.contactName]));
     // The courier's share is the system-wide percentage unless staff set a fixed fee on the order.
-    const shareRatio = (opsConfig?.driverCommissionPct ?? 75) / 100;
+    const shareRatio = commissionRatio(opsConfig?.driverCommissionPct);
 
     const mapOrder = (row: (typeof assignedRows)[number] | (typeof availableRows)[number]) => {
       const driverFee = row.driverFee ?? Math.round(row.feeAmount * shareRatio * 100) / 100;
@@ -297,6 +304,9 @@ export class PrismaDispatchRepository
         sortingStage: row.sortingStage ?? null,
         sortingHub: row.sortingHub ?? null,
         sortingAddress: row.sortingAddress ?? null,
+        batchId: row.assignBatchId ?? null,
+        sortingPhone: (row.sortingHub && hubPhone.get(row.sortingHub)) || null,
+        sortingContactName: (row.sortingHub && hubContact.get(row.sortingHub)) || null,
         driverFee,
         feePayer: row.feePayer,
         // The delivery fee is always paid in advance (AC 14.4); a store that settles by
@@ -339,7 +349,8 @@ export class PrismaDispatchRepository
       }),
     ]);
     const deductedTotal = activeDeductionTotal(deductions);
-    const earned = delivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const sortingLegTotal = (await legFeeTotals(prisma, { courierId })).get(courierId) ?? 0;
+    const earned = round2(delivered.reduce((sum, o) => sum + o.driverFee, 0) + sortingLegTotal);
     const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
     const earningsBalance = round2(netEarnings(earned, deductedTotal) - paidTotal);
     const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
@@ -400,6 +411,8 @@ export class PrismaDispatchRepository
       historyOrders,
       wallet: {
         earningsBalance,
+        /** Earned on parcels carried from stores to sorting points; part of the balance. */
+        sortingLegTotal,
         deductedTotal,
         paidTotal,
         payouts: payouts.map((p) => ({
@@ -434,6 +447,8 @@ export class PrismaDispatchRepository
    */
   async handoverToSorting(courierId: string, orderId: string) {
     return prisma.$transaction(async (tx) => {
+      // The pickup leg is paid once the hand-over goes through; read it before the courier is released.
+      const pickupLegs = (await pickupLegSnapshot(tx, [orderId])).filter((l) => l.courierId === courierId);
       const { count } = await tx.order.updateMany({
         where: {
           id: orderId,
@@ -452,6 +467,7 @@ export class PrismaDispatchRepository
         },
       });
       if (count === 0) return null;
+      await savePickupLegs(tx, pickupLegs);
       const order = await tx.order.findUnique({ where: { id: orderId } });
       await tx.orderTimelineEvent.create({
         data: {
@@ -513,7 +529,7 @@ export class PrismaDispatchRepository
             serviceType: updated.serviceType,
             driverFee:
               updated.driverFee ??
-              Math.round(updated.feeAmount * ((acceptConfig?.driverCommissionPct ?? 75) / 100) * 100) / 100,
+              Math.round(updated.feeAmount * (commissionRatio(acceptConfig?.driverCommissionPct)) * 100) / 100,
             sender: { name: updated.senderName, phone: updated.senderPhone, address: sender },
             recipient: { name: updated.recipientName, phone: updated.recipientPhone, address: recipient },
           }

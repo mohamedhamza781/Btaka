@@ -12,7 +12,6 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
-  FormControlLabel,
   Grid2,
   InputAdornment,
   InputLabel,
@@ -20,7 +19,6 @@ import {
   MenuItem,
   Select,
   Stack,
-  Switch,
   Table,
   TableBody,
   TableCell,
@@ -41,13 +39,18 @@ import {
   DeleteOutline as DeleteIcon,
   GroupOutlined as EntitiesIcon,
   LocalShippingOutlined as OrdersIcon,
+  FactCheckOutlined as AuditIcon,
+  LocalOfferOutlined as DiscountIcon,
   ManageAccountsOutlined as StaffIcon,
+  PeopleAltOutlined as CustomersIcon,
   PriceChangeOutlined as PriceChangeIcon,
   Search as SearchIcon,
   SecurityOutlined as SecurityIcon,
   SettingsOutlined as SettingsIcon,
   StorefrontOutlined as StoreIcon,
   SupportAgentOutlined as SupportIcon,
+  TwoWheelerOutlined as RiderIcon,
+  WarehouseOutlined as HubIcon,
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
 import { DiscountCodesSection } from "../../components/DiscountCodesSection.tsx";
@@ -75,7 +78,8 @@ import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
 import { LoadOlderButton } from "../../components/LoadOlderButton.tsx";
 import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
-import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
+import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
+import { SortingHubsCard, type SortingHubItem } from "../../components/SortingHubsCard.tsx";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -491,18 +495,18 @@ export function AdminView() {
       pageSubtitle="إدارة الطلبات، التعيين اليدوي للمندوبين، التسعير، وسجل التدقيق"
       navItems={[
         { id: "overview", label: "لوحة التحكم والتعيين", icon: <DashboardIcon fontSize="small" /> },
-        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <EntitiesIcon fontSize="small" /> },
-        { id: "customers", label: "العملاء", icon: <EntitiesIcon fontSize="small" /> },
+        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <HubIcon fontSize="small" /> },
+        { id: "customers", label: "العملاء", icon: <CustomersIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
-        { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
-        { id: "couriers", label: "المناديب", icon: <EntitiesIcon fontSize="small" /> },
-        { id: "discounts", label: "أكواد الخصم", icon: <PriceChangeIcon fontSize="small" /> },
+        { id: "merchants", label: "رسائل المتاجر", icon: <StoreIcon fontSize="small" /> },
+        { id: "couriers", label: "المناديب", icon: <RiderIcon fontSize="small" /> },
+        { id: "discounts", label: "أكواد الخصم", icon: <DiscountIcon fontSize="small" /> },
         { id: "settings", label: "الإعدادات", icon: <SettingsIcon fontSize="small" /> },
-        { id: "audit", label: "سجل التدقيق", icon: <SecurityIcon fontSize="small" /> },
+        { id: "audit", label: "سجل التدقيق", icon: <AuditIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
@@ -970,7 +974,7 @@ export function AdminView() {
           Math.round(
             financeOrders.reduce((s, o) => {
               const totalFee = o.quote?.feeAmount ?? 0;
-              return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100);
+              return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
             }, 0) * 100,
           ) / 100;
         const filteredPlatformNet = Math.round((filteredRevenue - filteredCourierDues) * 100) / 100;
@@ -981,7 +985,7 @@ export function AdminView() {
           const headers = ["رقم التتبع", "الوصف", "المندوب", "الحالة", "الأجرة الكلية", "استحقاق المندوب", "صافي المنصة", "التاريخ"];
           const rows = financeOrders.map((ord) => {
             const totalFee = ord.quote?.feeAmount ?? 0;
-            const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+            const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
             const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
             return [
               ord.trackingNumber,
@@ -1014,7 +1018,7 @@ export function AdminView() {
           const rowsHtml = financeOrders
             .map((ord) => {
               const totalFee = ord.quote?.feeAmount ?? 0;
-              const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+              const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
               const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
               return `<tr><td>${ord.trackingNumber}</td><td>${ord.parcelBrief || "طرد"}</td><td>${ord.assignedCourierName || "—"}</td><td>${orderStatusAr(ord.status)}</td><td>${totalFee} ₪</td><td>${cDue} ₪</td><td>${pNet} ₪</td></tr>`;
             })
@@ -1143,7 +1147,7 @@ export function AdminView() {
                         const courierDue =
                           ord.courierDue ??
                           ord.driverFee ??
-                          Math.round(totalFee * ((overview.driverCommissionPct ?? 75) / 100) * 100) / 100;
+                          Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
                         const platformNet = ord.platformNet ?? Math.round((totalFee - courierDue) * 100) / 100;
                         const statusLabels: Record<
                           string,
@@ -1349,6 +1353,7 @@ export function AdminView() {
           canEditIntake
           canEditPricing
           onSaved={() => loadOverview(true)}
+          hubsContent={<SortingHubsCard hubs={overview.sortingHubs ?? []} canEdit onChanged={() => loadOverview(true)} />}
           zonesContent={
             <Grid2 container spacing={3}>
               <Grid2 size={{ xs: 12, md: 7 }}>

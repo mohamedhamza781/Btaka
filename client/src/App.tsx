@@ -185,7 +185,6 @@ export function App() {
           {(route === "/" || route === "/login/customer") && !customerSession && (
             <CustomerLoginView
               onSuccess={handleCustomerAuthSuccess}
-              onGuest={() => navigate("/customer")}
             />
           )}
           {(route === "/customer" ||

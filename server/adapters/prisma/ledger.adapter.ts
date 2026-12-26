@@ -1,3 +1,4 @@
+import { commissionRatio } from "../../modules/finance/commission.ts";
 import { Prisma } from "@prisma/client";
 import { prisma, type Tx } from "./client.ts";
 import { presentImage } from "../cloudflare/media.ts";
@@ -16,12 +17,14 @@ import {
   type PayoutResult,
 } from "../../modules/finance/ledger.ts";
 import { merchantSettlementOwed, summarizeOrders } from "../../modules/admin/order-totals.ts";
+import { legFeeTotals } from "./leg-fees.ts";
 import { groupOrders } from "./order-groups.ts";
 
 async function owed(tx: Tx, partyType: PartyType, partyId: string): Promise<number> {
   const groups = await groupOrders(tx, partyType === "COURIER" ? { courierId: partyId } : { merchantId: partyId });
   const config = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
-  const totals = summarizeOrders(groups, (config?.driverCommissionPct ?? 75) / 100);
+  const legs = partyType === "COURIER" ? await legFeeTotals(tx, { courierId: partyId }) : undefined;
+  const totals = summarizeOrders(groups, commissionRatio(config?.driverCommissionPct), legs);
   if (partyType === "MERCHANT") {
     const agreement = await tx.merchantAgreement.findUnique({
       where: { merchantId: partyId },

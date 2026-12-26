@@ -1,3 +1,4 @@
+import { commissionRatio } from "../finance/commission.ts";
 import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
 import { getLiveB2CPorts } from "../orders/b2c.routes.ts";
 import { quoteB2COrder } from "../orders/create-b2c-order.ts";
@@ -153,7 +154,7 @@ export const ledger: LedgerRepository = useDb
   ? new PrismaLedger()
   : new MemoryLedger((partyType, partyId) =>
       partyType === "COURIER"
-        ? courierOwed(memoryEarningOrders(partyType, partyId), operationsState.driverCommissionPct / 100)
+        ? courierOwed(memoryEarningOrders(partyType, partyId), commissionRatio(operationsState.driverCommissionPct))
         : merchantOwed(memoryEarningOrders(partyType, partyId)),
     );
 
@@ -318,7 +319,7 @@ function memoryPerformanceData(from: Date, to: Date) {
         outcome: e.status as "DELIVERED" | "DELIVERY_FAILED",
         earned: driverDue(
           { feeAmount: o.quote?.feeAmount ?? 0 },
-          operationsState.driverCommissionPct / 100,
+          commissionRatio(operationsState.driverCommissionPct),
         ),
       }));
   });
@@ -410,7 +411,7 @@ adminRouter.get("/orders", validate(adminSchemas.olderOrders), async (req, res) 
     return;
   }
   const config = await prismaAdminRepo.getOperationsConfig();
-  const list = await prismaAdminRepo.listDashboardOrders((config.driverCommissionPct ?? 75) / 100, after);
+  const list = await prismaAdminRepo.listDashboardOrders(commissionRatio(config.driverCommissionPct), after);
   res.json({ ok: true, orders: list.orders, olderOrdersCursor: list.nextCursor });
 });
 
@@ -451,7 +452,7 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
       const deductedTotal = deductedCouriers.get(c.courierId) ?? 0;
       const earned = courierOwed(
         memoryEarningOrders("COURIER", c.courierId),
-        operationsState.driverCommissionPct / 100,
+        commissionRatio(operationsState.driverCommissionPct),
       );
       const owed = netEarnings(earned, deductedTotal);
       return { ...c, earningsBalance: owed, deductedTotal, paidTotal, balanceDue: balanceDue(owed, paidTotal) };
@@ -598,7 +599,7 @@ adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast)
       parcelBrief: ord.parcelBrief,
       serviceType: ord.serviceType,
       feeAmount: ord.quote.feeAmount,
-      driverFee: parsedDriverFee ?? Math.round(ord.quote.feeAmount * (operationsState.driverCommissionPct / 100) * 100) / 100,
+      driverFee: parsedDriverFee ?? Math.round(ord.quote.feeAmount * commissionRatio(operationsState.driverCommissionPct) * 100) / 100,
     };
   }
 
@@ -962,9 +963,9 @@ adminRouter.post("/pricing", validate(adminSchemas.pricing), async (req, res) =>
   const current = await currentConfig();
   const baseFee = Number(req.body?.baseFee ?? current.pricingRule.baseFee);
   const perKmRate = Number(req.body?.perKmRate ?? current.pricingRule.perKmRate);
-  const driverCommissionPct = Number(
-    req.body?.driverCommissionPct ?? current.driverCommissionPct,
-  );
+  // Left unchanged when the request does not carry it; never replaced by a built-in value.
+  const driverCommissionPct: number | null =
+    req.body?.driverCommissionPct !== undefined ? Number(req.body.driverCommissionPct) : current.driverCommissionPct;
   operationsState.pricingRule = { ...operationsState.pricingRule, baseFee, perKmRate };
   operationsState.driverCommissionPct = driverCommissionPct;
 
@@ -1821,23 +1822,37 @@ adminRouter.post(
 );
 
 adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, res) => {
-  const { orderIds, stage, courierId, hubName, driverFee, sortingAddress } = req.body as {
+  const { orderIds, stage, courierId, hubName, driverFee, sortingAddress, batchId, useCommission } = req.body as {
     orderIds: string[];
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY";
     courierId?: string;
     hubName?: string;
     driverFee?: number;
+    useCommission?: boolean;
     sortingAddress?: string;
+    batchId?: string;
   };
   if (stage === "SORTED_FOR_DELIVERY" && !courierId) {
     res.status(400).json({ ok: false, messageAr: "يرجى اختيار مندوب التوصيل لإسناد طلبات الفرز" });
     return;
   }
 
+  // The courier who carries the parcel to the sorting point is paid for that leg: Operations either types
+  // the fee or explicitly chooses the saved commission share, it is never left to chance.
+  if (stage === "PICKUP_FOR_SORTING" && courierId && !useCommission && !(typeof driverFee === "number" && driverFee > 0)) {
+    res.status(400).json({ ok: false, messageAr: "حدد أجرة مندوب الاستلام (أكبر من صفر) أو اعتمد نسبة العمولة قبل الإسناد" });
+    return;
+  }
+
+  if (useCommission && courierId && (await currentConfig()).driverCommissionPct === null) {
+    res.status(409).json({ ok: false, messageAr: "نسبة عمولة السائق غير محددة. حدّدها من الإعدادات › التعرفة والعمولة أو اكتب أجرة للطلب" });
+    return;
+  }
+
   let updatedIds: string[] = [];
   let merchantIds: string[] = [];
   if (prismaAdminRepo) {
-    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId, hubName, driverFee, sortingAddress);
+    const out = await prismaAdminRepo.updateSortingStage(orderIds, stage, courierId, hubName, driverFee, sortingAddress, batchId, useCommission);
     updatedIds = out.updatedIds;
     merchantIds = out.merchantIds;
   } else {
@@ -1849,7 +1864,8 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
       if (!ord || ord.serviceType !== "STANDARD") continue;
       ord.sortingStage = stage;
       if (hubName?.trim()) ord.sortingHub = hubName.trim();
-      if (sortingAddress?.trim()) (ord as { sortingAddress?: string }).sortingAddress = sortingAddress.trim();
+      const savedAddress = sortingAddress?.trim() || sortingHubs.find((h) => h.name === hubName?.trim())?.address.trim();
+      if (hubName?.trim() || savedAddress) (ord as { sortingAddress?: string }).sortingAddress = savedAddress ?? "";
       if (courierId && typeof driverFee === "number") (ord as { driverFee?: number }).driverFee = driverFee;
       if (stage === "SORTED_FOR_DELIVERY" && courier) {
         ord.status = "COURIER_ASSIGNED";
@@ -1938,25 +1954,49 @@ adminRouter.post("/sorting-hubs", validate(adminSchemas.createSortingHub), async
     | "MIDDLE_AREA"
     | "KHAN_YUNIS"
     | "RAFAH";
+  const address = String(req.body?.address ?? "").trim();
+  const phone = String(req.body?.phone ?? "").trim();
+  const contactName = String(req.body?.contactName ?? "").trim();
   if (!name) {
     res.status(400).json({ ok: false, messageAr: "يرجى كتابة اسم نقطة الفرز" });
     return;
   }
   if (prismaAdminRepo) {
-    const hub = await prismaAdminRepo.createSortingHub(name, governorate);
+    const hub = await prismaAdminRepo.createSortingHub(name, governorate, address, phone, contactName);
     res.status(201).json({ ok: true, hub });
     return;
   }
   const existing = sortingHubs.find((h) => h.name === name);
   if (existing) {
-    existing.governorate = governorate;
-    existing.isActive = true;
+    Object.assign(existing, { governorate, address, phone, contactName, isActive: true });
     res.status(201).json({ ok: true, hub: existing });
     return;
   }
-  const hub = { id: nextId("hub"), name, governorate, isActive: true };
+  const hub = { id: nextId("hub"), name, governorate, address, phone, contactName, isActive: true };
   sortingHubs.push(hub);
   res.status(201).json({ ok: true, hub });
+});
+
+adminRouter.patch("/sorting-hubs/:hubId", validate(adminSchemas.updateSortingHub), async (req, res) => {
+  const body = req.body as { governorate?: (typeof sortingHubs)[number]["governorate"]; address?: string; phone?: string; contactName?: string };
+  const data = {
+    ...(body.governorate ? { governorate: body.governorate } : {}),
+    ...(body.address !== undefined ? { address: body.address.trim() } : {}),
+    ...(body.phone !== undefined ? { phone: body.phone.trim() } : {}),
+    ...(body.contactName !== undefined ? { contactName: body.contactName.trim() } : {}),
+  };
+  const hub = prismaAdminRepo
+    ? await prismaAdminRepo.updateSortingHub(req.params.hubId, data)
+    : (() => {
+        const found = sortingHubs.find((h) => h.id === req.params.hubId);
+        if (found) Object.assign(found, data);
+        return found ?? null;
+      })();
+  if (!hub) {
+    res.status(404).json({ ok: false, messageAr: "نقطة الفرز غير موجودة" });
+    return;
+  }
+  res.json({ ok: true, hub });
 });
 
 adminRouter.delete("/sorting-hubs/:hubId", validate(adminSchemas.deleteSortingHub), async (req, res) => {

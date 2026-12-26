@@ -55,7 +55,11 @@ function entry<T>(map: Map<string, T>, key: string, start: () => T): T {
   return value;
 }
 
-export function summarizeOrders(groups: readonly OrderGroup[], ratio: number) {
+/**
+ * `legFees` are what couriers earned carrying parcels from stores to a sorting point; they count as
+ * earnings and as courier dues like a delivered order does.
+ */
+export function summarizeOrders(groups: readonly OrderGroup[], ratio: number, legFees?: ReadonlyMap<string, number>) {
   const couriers = new Map<string, CourierTotals>();
   const merchants = new Map<string, MerchantTotals>();
   let b2c = 0;
@@ -95,6 +99,12 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number) {
         merchant.owed = round2(merchant.owed + g.feeAmount * g.count);
       }
     }
+  }
+
+  for (const [courierId, amount] of legFees ?? []) {
+    const courier = entry(couriers, courierId, () => ({ active: 0, delivered: 0, earned: 0 }));
+    courier.earned = round2(courier.earned + amount);
+    courierDues += amount;
   }
 
   const closed = delivered + failed;

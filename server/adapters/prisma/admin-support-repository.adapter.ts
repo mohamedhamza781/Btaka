@@ -1,3 +1,6 @@
+import { commissionRatio } from "../../modules/finance/commission.ts";
+import { randomUUID } from "node:crypto";
+import { legFeeTotals, pickupLegSnapshot, savePickupLegs } from "./leg-fees.ts";
 import { periodRange } from "../../modules/dispatch/performance.ts";
 import { PrismaLedger } from "./ledger.adapter.ts";
 import { FINISHED_PAGE_SIZE, FINISHED_STATUSES } from "../../modules/admin/order-paging.ts";
@@ -195,12 +198,12 @@ export class PrismaAdminSupportRepository
   async updatePricing(
     baseFee: number,
     perKmRate: number,
-    driverCommissionPct = 75,
+    driverCommissionPct?: number | null,
   ) {
     return prisma.operationsConfig.upsert({
       where: { id: "singleton" },
-      update: { baseFee, perKmRate, driverCommissionPct },
-      create: { id: "singleton", baseFee, perKmRate, driverCommissionPct },
+      update: { baseFee, perKmRate, ...(driverCommissionPct !== undefined ? { driverCommissionPct } : {}) },
+      create: { id: "singleton", baseFee, perKmRate, driverCommissionPct: driverCommissionPct ?? null },
     });
   }
 
@@ -575,7 +578,7 @@ export class PrismaAdminSupportRepository
       const recipient = (updated.recipientAddress as Record<string, unknown>) ?? {};
       const cfg = await tx.operationsConfig.findUnique({ where: { id: "singleton" } });
       const resolvedDriverFee =
-        updated.driverFee ?? Math.round(updated.feeAmount * ((cfg?.driverCommissionPct ?? 75) / 100) * 100) / 100;
+        updated.driverFee ?? Math.round(updated.feeAmount * (commissionRatio(cfg?.driverCommissionPct)) * 100) / 100;
       return {
         trackingNumber: updated.trackingNumber,
         fromArea: String(sender.area ?? "—"),
@@ -595,6 +598,8 @@ export class PrismaAdminSupportRepository
     hubName?: string,
     driverFee?: number,
     sortingAddress?: string,
+    batchId?: string,
+    useCommission?: boolean,
   ): Promise<{ updatedIds: string[]; merchantIds: string[]; courierId: string | null }> {
     return prisma.$transaction(async (tx: Tx) => {
       const orders = await tx.order.findMany({
@@ -612,21 +617,36 @@ export class PrismaAdminSupportRepository
         return { updatedIds: [], merchantIds: [], courierId: null };
       }
 
+      // Closing the pickup leg pays the courier who carried the parcel; read it before they are released.
+      const pickupLegs = stage === "IN_SORTING_CENTER" ? await pickupLegSnapshot(tx, validIds) : [];
       const trimmedHub = hubName?.trim() || undefined;
-      const trimmedAddress = sortingAddress?.trim() || undefined;
+      // Without a typed address the point's saved address is used, so Operations writes it only once.
+      const savedHub = trimmedHub ? await tx.sortingHub.findUnique({ where: { name: trimmedHub } }) : null;
+      const trimmedAddress = sortingAddress?.trim() || savedHub?.address?.trim() || undefined;
+      // Naming a point always replaces the earlier address, even when the new point has none yet.
+      // One batch id per hand-over, so a courier given several orders answers them together.
+      const batchData = { assignBatchId: courierId ? (batchId?.trim() || (validIds.length > 1 ? randomUUID() : null)) : null };
+      const addressData = trimmedHub ? { sortingAddress: trimmedAddress ?? "" } : {};
       // Operations may set what the courier earns; without it the order keeps its current fee.
-      const feeData = courierId && typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0 ? { driverFee } : {};
+      // A typed fee wins; choosing the commission share clears any earlier fee so the saved percentage applies.
+      const feeData =
+        courierId && typeof driverFee === "number" && Number.isFinite(driverFee) && driverFee >= 0
+          ? { driverFee }
+          : courierId && useCommission
+            ? { driverFee: null }
+            : {};
       if (stage === "PICKUP_FOR_SORTING") {
         await tx.order.updateMany({
           where: { id: { in: validIds } },
           data: {
             sortingStage: "PICKUP_FOR_SORTING",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
-            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
+            ...addressData,
             opsStatus: "APPROVED",
             // With a courier the parcel follows the normal accept → pickup flow, ending at the sorting centre.
             status: courierId ? "COURIER_ASSIGNED" : "AWAITING_COURIER_ASSIGNMENT",
             ...(courierId ? { courierId, courierAccept: "PENDING" as const } : {}),
+            ...batchData,
             ...feeData,
           },
         });
@@ -636,11 +656,12 @@ export class PrismaAdminSupportRepository
           data: {
             sortingStage: "IN_SORTING_CENTER",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
-            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
+            ...addressData,
             opsStatus: "APPROVED",
             status: "AWAITING_COURIER_ASSIGNMENT",
             courierId: null,
             courierAccept: "NONE",
+            assignBatchId: null,
           },
         });
       } else if (stage === "SORTED_FOR_DELIVERY" && courierId) {
@@ -649,15 +670,18 @@ export class PrismaAdminSupportRepository
           data: {
             sortingStage: "SORTED_FOR_DELIVERY",
             ...(trimmedHub ? { sortingHub: trimmedHub } : {}),
-            ...(trimmedAddress ? { sortingAddress: trimmedAddress } : {}),
+            ...addressData,
             opsStatus: "APPROVED",
             status: "COURIER_ASSIGNED",
             courierId,
             courierAccept: "PENDING",
+            ...batchData,
             ...feeData,
           },
         });
       }
+
+      await savePickupLegs(tx, pickupLegs);
 
       const hubSuffix = trimmedHub ? ` (${trimmedHub})` : "";
       const noteMap = {
@@ -703,12 +727,26 @@ export class PrismaAdminSupportRepository
     return hubs;
   }
 
-  async createSortingHub(name: string, governorate: "GAZA" | "NORTH_GAZA" | "MIDDLE_AREA" | "KHAN_YUNIS" | "RAFAH") {
+  async createSortingHub(
+    name: string,
+    governorate: "GAZA" | "NORTH_GAZA" | "MIDDLE_AREA" | "KHAN_YUNIS" | "RAFAH",
+    address = "",
+    phone = "",
+    contactName = "",
+  ) {
     return prisma.sortingHub.upsert({
       where: { name },
-      update: { governorate, isActive: true },
-      create: { name, governorate, isActive: true },
+      update: { governorate, address, phone, contactName, isActive: true },
+      create: { name, governorate, address, phone, contactName, isActive: true },
     });
+  }
+
+  async updateSortingHub(
+    hubId: string,
+    data: { governorate?: "GAZA" | "NORTH_GAZA" | "MIDDLE_AREA" | "KHAN_YUNIS" | "RAFAH"; address?: string; phone?: string; contactName?: string },
+  ) {
+    const { count } = await prisma.sortingHub.updateMany({ where: { id: hubId }, data });
+    return count === 0 ? null : prisma.sortingHub.findUnique({ where: { id: hubId } });
   }
 
   async deleteSortingHub(hubId: string) {
@@ -1229,14 +1267,16 @@ export class PrismaAdminSupportRepository
       new PrismaLedger().deductedByCourier(),
       groupOrders(prisma),
     ]);
-    const ratio = (config?.driverCommissionPct ?? 75) / 100;
-    const totals = summarizeOrders(groups, ratio);
+    const [legsAll, legsInRange] = await Promise.all([legFeeTotals(prisma), legFeeTotals(prisma, { range: inRange })]);
+    const ratio = commissionRatio(config?.driverCommissionPct);
+    const totals = summarizeOrders(groups, ratio, legsAll);
     const sum = (rows: Array<{ amount: unknown }>) =>
       Math.round(rows.reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
     return couriers.map((c) => {
       const mine = delivered.filter((o) => o.courierId === c.id);
       const earned =
         Math.round(
+          (legsInRange.get(c.id) ?? 0) * 100 +
           mine.reduce(
             (s, o) =>
               s +
@@ -1727,6 +1767,9 @@ export class PrismaAdminSupportRepository
         await prisma.orderRating.findMany({ where: { orderId: { in: rows.map((r) => r.id) } } })
       ).map((r) => [r.orderId, { stars: r.stars, courierStars: r.courierStars, comment: r.comment }]),
     );
+    const pickupLegByOrder = new Map(
+      (await prisma.sortingLegFee.findMany({ where: { orderId: { in: rows.map((r) => r.id) } } })).map((l) => [l.orderId, Number(l.amount)]),
+    );
     const batchIds = [...new Set(rows.flatMap((r) => (r.batchId ? [r.batchId] : [])))];
     const batches = new Map(
       (batchIds.length
@@ -1774,6 +1817,8 @@ export class PrismaAdminSupportRepository
         assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
         assignedCourierVehicle: row.courier?.vehicleName ?? null,
         driverFee: row.driverFee ?? null,
+        /** What the courier who carried it from the store to the sorting point earned. */
+        pickupLegFee: pickupLegByOrder.get(row.id) ?? null,
         courierDue,
         platformNet,
         recipient: {
@@ -1837,8 +1882,8 @@ export class PrismaAdminSupportRepository
         this.listSortingHubs(),
       ]);
 
-    const defaultDriverRatio = (config.driverCommissionPct ?? 75) / 100;
-    const totals = summarizeOrders(groups, defaultDriverRatio);
+    const defaultDriverRatio = commissionRatio(config.driverCommissionPct);
+    const totals = summarizeOrders(groups, defaultDriverRatio, await legFeeTotals(prisma));
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
     const [paidCouriers, paidMerchants, deductedCouriers] = await Promise.all([

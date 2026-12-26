@@ -77,6 +77,10 @@ interface DriverOrder {
   sortingStage?: string | null;
   sortingHub?: string | null;
   sortingAddress?: string | null;
+  sortingPhone?: string | null;
+  sortingContactName?: string | null;
+  /** Orders handed over together share it; the courier answers them as one request. */
+  batchId?: string | null;
   driverFee: number;
   feePayer: string;
   codAmount: number;
@@ -152,6 +156,8 @@ interface DriverDashboardData {
   redirectedOrders: Array<{ orderId: string; trackingNumber: string; route: string; at: string }>;
   wallet: {
     earningsBalance: number;
+    /** Earned on parcels carried from stores to sorting points; already part of the balance. */
+    sortingLegTotal?: number;
     deductedTotal?: number;
     paidTotal?: number;
     payouts?: WalletPayoutRow[];
@@ -195,7 +201,7 @@ const VEHICLE_LABELS: Record<string, string> = {
 };
 
 /** The sorting point as Operations set it when assigning: its name and the address to go to. */
-function SortingPointCard({ title, order }: { title: string; order: { sortingHub?: string | null; sortingAddress?: string | null } }) {
+function SortingPointCard({ title, order }: { title: string; order: { sortingHub?: string | null; sortingAddress?: string | null; sortingPhone?: string | null; sortingContactName?: string | null } }) {
   return (
     <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "info.main" }}>
       <CardContent sx={{ p: 2 }}>
@@ -211,6 +217,16 @@ function SortingPointCard({ title, order }: { title: string; order: { sortingHub
         <Typography variant="caption" color="text.secondary" display="block">
           {order.sortingAddress || "لم تحدد العمليات عنوان النقطة بعد، تواصل مع العمليات."}
         </Typography>
+        {order.sortingContactName && (
+          <Typography variant="caption" color="text.secondary" display="block">
+            المسؤول: {order.sortingContactName}
+          </Typography>
+        )}
+        {order.sortingPhone && (
+          <Button size="small" variant="outlined" startIcon={<CallIcon />} href={`tel:${order.sortingPhone}`} sx={{ mt: 1 }}>
+            {order.sortingContactName ? `اتصال بـ${order.sortingContactName}` : "اتصال بمسؤول النقطة"}: {order.sortingPhone}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );
@@ -291,6 +307,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [offer, setOffer] = useState<{ orderId: string; title: string; body: string } | null>(null);
+  // Assignments the courier postponed; they stay in the approval list on the dashboard.
+  const [postponedIds, setPostponedIds] = useState<string[]>([]);
+  const [rejectBatchIds, setRejectBatchIds] = useState<string[] | null>(null);
   const [claimedOrderDialog, setClaimedOrderDialog] = useState<{
     orderId: string;
     trackingNumber: string;
@@ -394,7 +413,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         });
       } else if (ev.eventType === "BROADCAST_ORDER_OFFER" && ev.orderId) {
         setOffer({ orderId: ev.orderId, title: ev.titleAr, body: ev.bodyAr });
-      } else if (ev.eventType !== "ORDER_CLAIMED") {
+      } else if (ev.eventType !== "ORDER_CLAIMED" && ev.eventType !== "PARCEL_ASSIGNED") {
         showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
       }
       // Someone else took the offered order: close the offer.
@@ -566,7 +585,54 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     }
   }
 
+  /** Answers every order of a batch with the same decision; one summary dialog instead of one per order. */
+  async function respondBatch(batch: DriverOrder[], decision: "ACCEPTED" | "REJECTED", reason?: string) {
+    if (decision === "REJECTED" && !reason?.trim()) {
+      setRejectBatchIds(batch.map((o) => o.orderId));
+      setRejectReason("");
+      return;
+    }
+    let done = 0;
+    let failure: string | undefined;
+    for (const o of batch) {
+      const data = await postCourier("respond", {
+        orderId: o.orderId,
+        decision,
+        ...(reason ? { reason: reason.trim() } : {}),
+      });
+      if (!data) return;
+      if (data.ok) done += 1;
+      else failure = data.messageAr ?? "حدث خطأ أثناء إرسال الرد.";
+    }
+    setRejectBatchIds(null);
+    setRejectReason("");
+    showDialog({
+      kind: failure ? "error" : decision === "ACCEPTED" ? "success" : "info",
+      title: decision === "ACCEPTED" ? "تم قبول المهمة" : "تم إرسال طلب الرفض للإدارة",
+      message: failure ? `${done} من ${batch.length} تمت. ${failure}` : `تم الرد على ${done} طلب.`,
+    });
+    await loadDashboard();
+  }
+
   const profile = dashboard?.courier;
+  // The oldest unanswered assignment opens as a dialog; the courier answers it or postpones it.
+  const unansweredOrders = (dashboard?.activeOrders ?? []).filter(
+    (o) => o.courierAccept === "PENDING" && !postponedIds.includes(o.orderId),
+  );
+  const firstUnanswered = unansweredOrders[0] ?? null;
+  // Orders handed over together open as one request.
+  const assignmentBatch = firstUnanswered
+    ? firstUnanswered.batchId
+      ? unansweredOrders.filter((o) => o.batchId === firstUnanswered.batchId)
+      : [firstUnanswered]
+    : [];
+  const assignmentDialogId = firstUnanswered ? (firstUnanswered.batchId ?? firstUnanswered.orderId) : null;
+  useEffect(() => {
+    if (!assignmentDialogId) return;
+    triggerOrderAlert();
+    const timer = window.setInterval(triggerOrderAlert, 7000);
+    return () => window.clearInterval(timer);
+  }, [assignmentDialogId]);
   const activeOrders = dashboard?.activeOrders ?? [];
   // An unanswered or pending-rejection assignment is shown only in the approval list, never twice (Story 25).
   const pendingOrders = activeOrders.filter(
@@ -995,6 +1061,11 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 <Typography variant="h4" fontWeight={800} sx={{ my: 0.75 }}>
                   {wallet.earningsBalance} ₪
                 </Typography>
+                {(wallet.sortingLegTotal ?? 0) > 0 && (
+                  <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.9 }}>
+                    يشمل {wallet.sortingLegTotal} ₪ من توصيل الطرود إلى نقاط الفرز
+                  </Typography>
+                )}
                 {(wallet.deductedTotal ?? 0) > 0 && (
                   <Typography variant="caption" sx={{ display: "block", mb: 1, opacity: 0.9 }}>
                     بعد خصم {wallet.deductedTotal} ₪ (تفاصيل الخصومات في الأسفل)
@@ -1897,10 +1968,133 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         </DialogActions>
       </Dialog>
 
+      {/* New assignment: one request, even when several orders were handed over together */}
+      <Dialog
+        open={assignmentBatch.length > 0 && !rejectTargetOrderId && !rejectBatchIds}
+        onClose={(_e, reason) => {
+          if (reason === "backdropClick" || reason === "escapeKeyDown") return;
+        }}
+        fullWidth
+        maxWidth={false}
+        PaperProps={{ sx: { width: "92vw", maxWidth: 420, borderRadius: 3, m: 1, overflow: "hidden", maxHeight: "92vh" } }}
+      >
+        {assignmentBatch.length > 0 && (() => {
+          const batch = assignmentBatch;
+          const many = batch.length > 1;
+          const totalFee = batch.reduce((sum, o) => sum + (Number(o.driverFee) || 0), 0);
+          const totalCod = batch.reduce((sum, o) => sum + (Number(o.codAmount) || 0), 0);
+          return (
+            <>
+              <Box sx={{ bgcolor: "primary.main", color: "primary.contrastText", px: 2, py: 1.5 }}>
+                <Stack direction="row" alignItems="center" spacing={1}>
+                  <BellIcon />
+                  <Box sx={{ flex: 1 }}>
+                    <Typography sx={{ fontSize: 16, fontWeight: 900, lineHeight: 1.2 }}>
+                      {many ? `${batch.length} طلبات مسندة إليك دفعة واحدة` : "طلب جديد مسند إليك"}
+                    </Typography>
+                    <Typography variant="caption" sx={{ opacity: 0.9 }}>
+                      {many ? "تجيب عليها كلها بقرار واحد" : batch[0].trackingNumber}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Box>
+              <Box sx={{ px: 2, pt: 1.5, overflowY: "auto", flex: 1 }}>
+                <Stack spacing={1.5}>
+                  {batch.map((ord, index) => {
+                    const fromSortingPoint = ord.sortingStage === "SORTED_FOR_DELIVERY";
+                    const rows = [
+                      { label: "الغرض", value: ord.parcelBrief },
+                      { label: "الخدمة", value: ord.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي" },
+                      fromSortingPoint
+                        ? { label: "الاستلام من", value: `نقطة الفرز${ord.sortingHub ? ` (${ord.sortingHub})` : ""}${ord.sortingAddress ? ` — ${ord.sortingAddress}` : ""}` }
+                        : { label: "الاستلام من", value: `${ord.sender.name} — ${ord.sender.address?.area ?? ""}` },
+                      ...(fromSortingPoint && ord.sortingContactName
+                        ? [{ label: "مسؤول النقطة", value: `${ord.sortingContactName}${ord.sortingPhone ? ` — ${ord.sortingPhone}` : ""}` }]
+                        : []),
+                      { label: "التسليم إلى", value: `${ord.recipient.name} — ${ord.recipient.address?.area ?? ""}` },
+                      ...(!fromSortingPoint && ord.sortingAddress
+                        ? [{ label: "عنوان نقطة الفرز", value: ord.sortingAddress }]
+                        : []),
+                    ];
+                    return (
+                      <Box key={ord.orderId} sx={many ? { border: "1px solid #E2E8F0", borderRadius: 2, p: 1.25 } : undefined}>
+                        {many && (
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                            <Typography variant="body2" fontWeight={900}>
+                              الطلب {index + 1} · {ord.trackingNumber}
+                            </Typography>
+                            <Chip size="small" color="primary" label={`${ord.driverFee} ₪`} sx={{ fontWeight: 800 }} />
+                          </Stack>
+                        )}
+                        <Typography variant="body2" fontWeight={800} sx={{ bgcolor: "action.hover", borderRadius: 2, px: 1.25, py: 0.75, mb: 0.75 }}>
+                          {routeLine(ord)}
+                        </Typography>
+                        <Stack spacing={0.5}>
+                          {rows.map((r) => (
+                            <Stack key={r.label} direction="row" justifyContent="space-between" alignItems="center" spacing={1}
+                              sx={{ bgcolor: "action.hover", borderRadius: 1.5, px: 1.25, py: 0.5 }}>
+                              <Typography variant="caption" color="text.secondary">{r.label}</Typography>
+                              <Typography variant="body2" fontWeight={700} sx={{ textAlign: "end" }}>{r.value}</Typography>
+                            </Stack>
+                          ))}
+                        </Stack>
+                        {many && ord.codAmount > 0 && (
+                          <Typography variant="caption" display="block" fontWeight={800} color="warning.main" sx={{ mt: 0.5 }}>
+                            تحصيل نقدي: {ord.codAmount} ₪
+                          </Typography>
+                        )}
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              </Box>
+              <Box sx={{ px: 2, pt: 1, pb: 2 }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between"
+                  sx={{ bgcolor: "#e8f0fe", border: "1px solid #b6ccf5", borderRadius: 2, px: 1.5, py: 0.6 }}>
+                  <Typography variant="body2" fontWeight={700}>{many ? "إجمالي أجرتك" : "أجرتك"}</Typography>
+                  <Typography sx={{ fontSize: 22, fontWeight: 900, lineHeight: 1.1 }} color="primary">{totalFee} ₪</Typography>
+                </Stack>
+                {totalCod > 0 && (
+                  <Typography variant="caption" display="block" align="center" fontWeight={800} color="warning.main" sx={{ mt: 0.5 }}>
+                    {many ? "إجمالي التحصيل النقدي" : "تحصيل نقدي"}: {totalCod} ₪
+                  </Typography>
+                )}
+                <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    onClick={() => void respondBatch(batch, "REJECTED")}
+                    sx={{ flex: 1, py: 1, fontWeight: 800, borderRadius: 2 }}
+                  >
+                    {many ? "رفض الكل" : "رفض"}
+                  </Button>
+                  <Button
+                    variant="contained"
+                    startIcon={<CheckIcon />}
+                    onClick={() => void respondBatch(batch, "ACCEPTED")}
+                    sx={{ flex: 1.6, py: 1, fontWeight: 800, borderRadius: 2 }}
+                  >
+                    {many ? "قبول الكل" : "قبول"}
+                  </Button>
+                </Stack>
+                <Button
+                  fullWidth
+                  size="small"
+                  onClick={() => setPostponedIds((cur) => [...cur, ...batch.map((o) => o.orderId)])}
+                  sx={{ mt: 0.75, fontWeight: 700, color: "text.secondary" }}
+                >
+                  لاحقاً
+                </Button>
+              </Box>
+            </>
+          );
+        })()}
+      </Dialog>
+
       {/* Courier Rejection Reason Dialog (Pending Admin/Ops Approval) */}
       <Dialog
-        open={Boolean(rejectTargetOrderId)}
-        onClose={() => setRejectTargetOrderId(null)}
+        open={Boolean(rejectTargetOrderId) || Boolean(rejectBatchIds)}
+        onClose={() => { setRejectTargetOrderId(null); setRejectBatchIds(null); }}
         fullWidth
         maxWidth="xs"
       >
@@ -1919,12 +2113,17 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setRejectTargetOrderId(null)}>إلغاء</Button>
+          <Button onClick={() => { setRejectTargetOrderId(null); setRejectBatchIds(null); }}>إلغاء</Button>
           <Button
             variant="contained"
             color="error"
             disabled={rejectReason.trim().length < 2}
             onClick={() => {
+              if (rejectBatchIds) {
+                const ids = rejectBatchIds;
+                void respondBatch(activeOrders.filter((o) => ids.includes(o.orderId)), "REJECTED", rejectReason);
+                return;
+              }
               if (!rejectTargetOrderId) return;
               void handleRespondAssignment(rejectTargetOrderId, "REJECTED", rejectReason);
             }}

@@ -32,18 +32,25 @@ import {
   Typography,
 } from "@mui/material";
 import {
+  AssignmentIndOutlined as PipelineIcon,
   AssignmentReturnOutlined as ReturnIcon,
   CallOutlined as CallIcon,
   CampaignOutlined as AdIcon,
+  FactCheckOutlined as AuditIcon,
+  LocalOfferOutlined as DiscountIcon,
   LocalShippingOutlined as CourierIcon,
-  LocationOnOutlined as ZoneIcon,
   MapOutlined as MapIcon,
   MonitorHeartOutlined as MonitorIcon,
   NotificationsActiveOutlined as AlertIcon,
   NotificationsNoneOutlined as BellIcon,
+  PeopleAltOutlined as CustomersIcon,
   Refresh as RefreshIcon,
+  SettingsOutlined as SettingsIcon,
+  StorefrontOutlined as StoreIcon,
   SupportAgentOutlined as SupportIcon,
   TimelineOutlined as TimelineIcon,
+  TwoWheelerOutlined as RiderIcon,
+  WarehouseOutlined as HubIcon,
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
 import { DiscountCodesSection } from "../../components/DiscountCodesSection.tsx";
@@ -72,7 +79,8 @@ import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
 import { mergeCourierLive, useCourierLive } from "../../hooks/useCourierLive.ts";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
-import { SortingCenterPanel, type SortingHubItem } from "../../components/SortingCenterPanel.tsx";
+import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
+import { SortingHubsCard, type SortingHubItem } from "../../components/SortingHubsCard.tsx";
 import { AuditLogPanel, type AuditEntryView } from "../../components/AuditLogPanel.tsx";
 import { SettingsPanel, type SettingsData } from "../../components/SettingsPanel.tsx";
 import { useOlderOrders } from "../../hooks/useOlderOrders.ts";
@@ -437,19 +445,19 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
       pageTitle="لوحة العمليات والمتابعة (Dispatch)"
       pageSubtitle="مراقبة الخريطة الحية، الإسناد وإعادة الإسناد، معالجة التأخير والمرتجعات"
       navItems={[
-        { id: "pipeline", label: "الإسناد وسير العمليات", icon: <MonitorIcon fontSize="small" /> },
-        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <CourierIcon fontSize="small" /> },
+        { id: "pipeline", label: "الإسناد وسير العمليات", icon: <PipelineIcon fontSize="small" /> },
+        { id: "sorting", label: "الفرز ونقاط الفرز", icon: <HubIcon fontSize="small" /> },
         { id: "map", label: "الخريطة الحية للسائقين", icon: <MapIcon fontSize="small" /> },
         { id: "alerts", label: `تنبيهات التأخير والعناوين (${delayedOrders.length + returnOrders.length})`, icon: <AlertIcon fontSize="small" /> },
         { id: "returns", label: `الطرود المرتجعة (${returnOrders.length})`, icon: <ReturnIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
-        { id: "merchants", label: "رسائل المتاجر", icon: <SupportIcon fontSize="small" /> },
-        { id: "customers", label: "العملاء", icon: <CourierIcon fontSize="small" /> },
-        { id: "couriers", label: "المناديب", icon: <CourierIcon fontSize="small" /> },
-        { id: "discounts", label: "أكواد الخصم", icon: <ZoneIcon fontSize="small" /> },
-        ...(canViewSettings ? [{ id: "settings", label: "الإعدادات", icon: <MonitorIcon fontSize="small" /> }] : []),
-        ...(canViewAudit ? [{ id: "audit", label: "سجل التدقيق", icon: <MonitorIcon fontSize="small" /> }] : []),
+        { id: "merchants", label: "رسائل المتاجر", icon: <StoreIcon fontSize="small" /> },
+        { id: "customers", label: "العملاء", icon: <CustomersIcon fontSize="small" /> },
+        { id: "couriers", label: "المناديب", icon: <RiderIcon fontSize="small" /> },
+        { id: "discounts", label: "أكواد الخصم", icon: <DiscountIcon fontSize="small" /> },
+        ...(canViewSettings ? [{ id: "settings", label: "الإعدادات", icon: <SettingsIcon fontSize="small" /> }] : []),
+        ...(canViewAudit ? [{ id: "audit", label: "سجل التدقيق", icon: <AuditIcon fontSize="small" /> }] : []),
       ]}
       activeNavId={tab}
       onSelectNav={(id) =>
@@ -839,6 +847,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
           canEditIntake={canAssign}
           canEditPricing={canEditPricing}
           onSaved={() => loadData(true)}
+          hubsContent={<SortingHubsCard hubs={sortingHubs} canEdit={canAssign} onChanged={() => loadData(true)} />}
           zonesContent={
             <Grid2 container spacing={3}>
               <Grid2 size={{ xs: 12, md: 5 }}>

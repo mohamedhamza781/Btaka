@@ -48,6 +48,9 @@ function createClient() {
       discountRedemption: {
         amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
       },
+      sortingLegFee: {
+        amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
+      },
       courierDeduction: {
         amount: { needs: { amount: true }, compute: (row) => toNumber(row.amount) },
       },

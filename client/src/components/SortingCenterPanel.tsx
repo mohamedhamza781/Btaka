@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -18,12 +19,7 @@ import {
 import type { BoardCourier, BoardOrder } from "./OrderBoard.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
 
-export interface SortingHubItem {
-  id: string;
-  name: string;
-  governorate: string;
-  isActive: boolean;
-}
+import type { SortingHubItem } from "./SortingHubsCard.tsx";
 
 interface SortingCenterPanelProps {
   orders: BoardOrder[];
@@ -34,14 +30,6 @@ interface SortingCenterPanelProps {
   /** The driver commission saved in the pricing settings; shown as the fee used when none is typed. */
   commissionPct?: number | null;
 }
-
-const GOV_OPTIONS = [
-  { value: "GAZA", label: "غزة" },
-  { value: "NORTH_GAZA", label: "شمال غزة" },
-  { value: "MIDDLE_AREA", label: "الوسطى" },
-  { value: "KHAN_YUNIS", label: "خانيونس" },
-  { value: "RAFAH", label: "رفح" },
-] as const;
 
 const DEFAULT_HUBS: SortingHubItem[] = [
   { id: "hub_1", name: "غزة", governorate: "GAZA", isActive: true },
@@ -58,29 +46,68 @@ function courierMatchesArea(courierZone: string, areaOrHub: string): boolean {
 }
 
 /** Couriers of the area come first; the rest stay selectable unless the strict filter is on. */
-/** A typed fee as a stable grouping key; blank or invalid means "keep the current fee". */
-function feeKey(raw: string | undefined): string {
-  const text = (raw ?? "").trim();
-  if (text === "") return "";
-  const n = Number(text);
-  return Number.isFinite(n) && n >= 0 ? String(n) : "";
+type FeeMode = "PERCENT" | "FIXED";
+
+/**
+ * How one order's courier is paid, as a stable grouping key: "pct" for the saved commission share,
+ * the amount for a fixed fee, "bad" while a fixed fee is blank or not above zero.
+ */
+function feeKey(mode: FeeMode, raw: string | undefined): string {
+  if (mode === "PERCENT") return "pct";
+  const n = Number((raw ?? "").trim());
+  return (raw ?? "").trim() !== "" && Number.isFinite(n) && n > 0 ? String(n) : "bad";
 }
 
-/** The courier's fee if the field is left blank: the saved commission share of the order's fee. */
-function defaultFeePlaceholder(order: { quote?: { feeAmount: number } | null }, pct?: number | null): string {
+/** What the courier gets for the order in the saved commission share, as text. */
+function percentAmountText(order: { quote?: { feeAmount: number } | null }, pct?: number | null): string {
   const fee = order.quote?.feeAmount ?? 0;
-  if (typeof pct !== "number" || !(fee > 0)) return "حسب نسبة العمولة";
-  return `${Math.round(fee * pct) / 100} (نسبة ${pct}%)`;
+  if (typeof pct !== "number") return "نسبة العمولة المحفوظة";
+  return fee > 0 ? `${Math.round(fee * pct) / 100} ₪ (${pct}%)` : `${pct}% من أجرة التوصيل`;
 }
 
-const HUB_ADDRESS_KEY = "batka.sortingAddressByHub";
-
-function readHubAddresses(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(HUB_ADDRESS_KEY) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
+/** Per order: pay the saved commission share, or a fee typed for this order. */
+function FeeChoice({
+  mode,
+  value,
+  onMode,
+  onValue,
+  order,
+  pct,
+}: {
+  mode: FeeMode;
+  value: string | undefined;
+  onMode: (m: FeeMode) => void;
+  onValue: (v: string) => void;
+  order: { quote?: { feeAmount: number } | null };
+  pct?: number | null;
+}) {
+  const current = mode;
+  const hasPct = typeof pct === "number";
+  return (
+    <Stack direction="row" spacing={0.75} alignItems="center">
+      <FormControl size="small" sx={{ minWidth: 190 }}>
+        <Select value={current} onChange={(e) => onMode(e.target.value as FeeMode)} renderValue={(v) => (v === "PERCENT" ? `نسبة الإعدادات: ${percentAmountText(order, pct)}` : "أجرة محددة")}>
+          <MenuItem value="PERCENT" disabled={!hasPct}>
+            {hasPct ? `اعتماد نسبة العمولة (${pct}%)` : "نسبة العمولة غير محددة في الإعدادات"}
+          </MenuItem>
+          <MenuItem value="FIXED">تحديد أجرة لهذا الطلب</MenuItem>
+        </Select>
+      </FormControl>
+      {current === "FIXED" && (
+        <TextField
+          size="small"
+          type="number"
+          label="الأجرة ₪"
+          required
+          error={feeKey("FIXED", value) === "bad"}
+          value={value ?? ""}
+          onChange={(e) => onValue(e.target.value)}
+          slotProps={{ htmlInput: { min: 0, step: "0.5" } }}
+          sx={{ width: 110 }}
+        />
+      )}
+    </Stack>
+  );
 }
 
 function orderedCouriers<T extends { zone: string }>(list: T[], area: string, strict: boolean): Array<T & { sameArea: boolean }> {
@@ -101,11 +128,11 @@ export function SortingCenterPanel({
   const { showToast } = useNotify();
   const hubs = sortingHubs && sortingHubs.length > 0 ? sortingHubs : DEFAULT_HUBS;
 
-  const [newHubName, setNewHubName] = useState("");
-  const [newHubGov, setNewHubGov] = useState("GAZA");
   const [selectedHub, setSelectedHub] = useState<string>(hubs[0]?.name ?? "غزة");
   const [selectedForPickup, setSelectedForPickup] = useState<string[]>([]);
   const [pickupCourierId, setPickupCourierId] = useState("");
+  // Operations may move a group to another sorting point before handing it to delivery couriers.
+  const [hubByGroup, setHubByGroup] = useState<Record<string, string>>({});
   const [deliveryCourierByGroup, setDeliveryCourierByGroup] = useState<Record<string, string>>({});
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
   const [strictZoneMatch, setStrictZoneMatch] = useState(false);
@@ -113,10 +140,15 @@ export function SortingCenterPanel({
   const [kind, setKind] = useState<"B2B" | "B2C">("B2B");
   const [courierByOrder, setCourierByOrder] = useState<Record<string, string>>({});
   // What each courier earns per order, typed by Operations (blank keeps the order's current fee).
-  // The address of each sorting point as Operations typed it; the courier sees it with the order.
-  const [addressByHub, setAddressByHub] = useState<Record<string, string>>(readHubAddresses);
   const [feeByOrder, setFeeByOrder] = useState<Record<string, string>>({});
+  const [feeModeByOrder, setFeeModeByOrder] = useState<Record<string, FeeMode>>({});
   const [busy, setBusy] = useState(false);
+
+  /** The commission share exists only once Operations saved it in the settings; until then a fee is typed. */
+  const modeOf = (orderId: string): FeeMode =>
+    feeModeByOrder[orderId] ?? (typeof commissionPct === "number" ? "PERCENT" : "FIXED");
+  /** False while a fixed fee is chosen for the order but not typed. */
+  const feeOk = (orderId: string) => feeKey(modeOf(orderId), feeByOrder[orderId]) !== "bad";
 
   const activeCouriers = couriers.filter((c) => c.isActive !== false);
 
@@ -158,73 +190,21 @@ export function SortingCenterPanel({
     }
   }
 
-  async function handleAddHub() {
-    const name = newHubName.trim();
-    if (!name) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/admin/sorting-hubs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, governorate: newHubGov }),
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showToast(data.messageAr ?? "تعذر إضافة نقطة الفرز", "error");
-        return;
-      }
-      setNewHubName("");
-      setSelectedHub(data.hub?.name ?? name);
-      showToast(`تمت إضافة نقطة الفرز: ${name}`, "success");
-      await onChanged();
-    } catch {
-      showToast("تعذر الاتصال بالخادم", "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteHub(hubId: string, name: string) {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/sorting-hubs/${encodeURIComponent(hubId)}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (data.ok) {
-        showToast(`تم حذف نقطة الفرز: ${name}`, "info");
-        await onChanged();
-      }
-    } catch {
-      showToast("تعذر الاتصال بالخادم", "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** Hands the selected orders of a group to delivery couriers, one request per courier. */
-  function setHubAddress(hub: string, value: string) {
-    setAddressByHub((prev) => {
-      const next = { ...prev, [hub]: value };
-      try {
-        localStorage.setItem(HUB_ADDRESS_KEY, JSON.stringify(next));
-      } catch {
-        // Storage can be full or blocked; the field still works for this session.
-      }
-      return next;
-    });
-  }
-
   async function assignGroup(assignments: Array<{ courierId: string; ids: string[] }>, hubName: string) {
     setBusy(true);
     try {
       let done = 0;
+      // Everything one courier is given in this click is one request for them.
+      const batchByCourier = new Map(assignments.map((a) => [a.courierId, crypto.randomUUID()]));
       // One request per courier and fee, so every order keeps the fee typed for it.
-      const requests: Array<{ courierId: string; ids: string[]; fee?: number }> = [];
+      const requests: Array<{ courierId: string; ids: string[]; key: string }> = [];
       for (const a of assignments) {
         const byFee = new Map<string, string[]>();
-        for (const id of a.ids) byFee.set(feeKey(feeByOrder[id]), [...(byFee.get(feeKey(feeByOrder[id])) ?? []), id]);
-        for (const [key, ids] of byFee) requests.push({ courierId: a.courierId, ids, ...(key === "" ? {} : { fee: Number(key) }) });
+        for (const id of a.ids) {
+          const key = feeKey(modeOf(id), feeByOrder[id]);
+          byFee.set(key, [...(byFee.get(key) ?? []), id]);
+        }
+        for (const [key, ids] of byFee) requests.push({ courierId: a.courierId, ids, key });
       }
       for (const a of requests) {
         const res = await fetch("/api/admin/sorting", {
@@ -235,8 +215,8 @@ export function SortingCenterPanel({
             stage: "SORTED_FOR_DELIVERY",
             courierId: a.courierId,
             hubName,
-            ...(addressByHub[hubName]?.trim() ? { sortingAddress: addressByHub[hubName].trim() } : {}),
-            ...(a.fee !== undefined ? { driverFee: a.fee } : {}),
+            batchId: batchByCourier.get(a.courierId),
+            ...(a.key === "pct" ? { useCommission: true } : { driverFee: Number(a.key) }),
           }),
         });
         const data = await res.json();
@@ -250,6 +230,8 @@ export function SortingCenterPanel({
       setSelectedByGroup({});
       setCourierByOrder({});
       setFeeByOrder({});
+      setFeeModeByOrder({});
+      setHubByGroup({});
       await onChanged();
     } catch {
       showToast("تعذر الاتصال بالخادم", "error");
@@ -270,10 +252,11 @@ export function SortingCenterPanel({
       // The courier's fee only applies when a courier is named; group the orders that share one.
       const byFee = new Map<string, string[]>();
       for (const id of orderIds) {
-        const key = courierId ? feeKey(feeByOrder[id]) : "";
+        const key = courierId ? feeKey(modeOf(id), feeByOrder[id]) : "";
         byFee.set(key, [...(byFee.get(key) ?? []), id]);
       }
       let message: string | undefined;
+      const batchId = courierId ? crypto.randomUUID() : undefined;
       for (const [key, ids] of byFee) {
         const res = await fetch("/api/admin/sorting", {
           method: "POST",
@@ -282,9 +265,9 @@ export function SortingCenterPanel({
             orderIds: ids,
             stage,
             ...(courierId ? { courierId } : {}),
+            ...(batchId ? { batchId } : {}),
             ...(hubName ? { hubName } : {}),
-            ...(hubName && addressByHub[hubName]?.trim() ? { sortingAddress: addressByHub[hubName].trim() } : {}),
-            ...(key !== "" ? { driverFee: Number(key) } : {}),
+            ...(key === "pct" ? { useCommission: true } : key !== "" ? { driverFee: Number(key) } : {}),
           }),
         });
         const data = await res.json();
@@ -297,6 +280,7 @@ export function SortingCenterPanel({
       }
       showToast(message ?? "تم تحديث مرحلة الفرز", "success");
       setFeeByOrder({});
+      setFeeModeByOrder({});
       setSelectedForPickup([]);
       setSelectedByGroup({});
       await onChanged();
@@ -348,12 +332,18 @@ export function SortingCenterPanel({
           </Button>
         </Stack>
 
-        {/* Sorting Hubs Management */}
+        {typeof commissionPct !== "number" && (
+          <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
+            نسبة عمولة السائق غير محددة في الإعدادات (الإعدادات › التعرفة والعمولة). إلى أن تُحدَّد اكتب أجرة المندوب لكل طلب.
+          </Alert>
+        )}
+
+        {/* Sorting points are managed under Settings; here one is picked for the next assignment. */}
         <Box sx={{ p: 2, borderRadius: 2, bgcolor: "#F8FAFC", border: "1px solid #E2E8F0", mb: 2 }}>
           <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
-            نقاط الفرز المعتمدة
+            نقاط الفرز
           </Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: canAssign ? 1.5 : 0 }}>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {hubs.map((hub) => (
               <Chip
                 key={hub.id}
@@ -361,47 +351,13 @@ export function SortingCenterPanel({
                 color={selectedHub === hub.name ? "primary" : "default"}
                 variant={selectedHub === hub.name ? "filled" : "outlined"}
                 onClick={() => setSelectedHub(hub.name)}
-                onDelete={
-                  canAssign && hubs.length > 1
-                    ? () => void handleDeleteHub(hub.id, hub.name)
-                    : undefined
-                }
               />
             ))}
           </Stack>
-
-          {canAssign && (
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="center">
-              <TextField
-                size="small"
-                label="إضافة نقطة فرز جديدة"
-                placeholder="مثال: شمال غزة، رفح..."
-                value={newHubName}
-                onChange={(e) => setNewHubName(e.target.value)}
-                sx={{ minWidth: 200 }}
-              />
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <InputLabel>المحافظة</InputLabel>
-                <Select
-                  label="المحافظة"
-                  value={newHubGov}
-                  onChange={(e) => setNewHubGov(e.target.value)}
-                >
-                  {GOV_OPTIONS.map((g) => (
-                    <MenuItem key={g.value} value={g.value}>
-                      {g.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <Button
-                variant="outlined"
-                disabled={busy || !newHubName.trim()}
-                onClick={() => void handleAddHub()}
-              >
-                إضافة نقطة فرز
-              </Button>
-            </Stack>
+          {hubs.filter((h) => !h.address?.trim()).length > 0 && (
+            <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 1 }}>
+              بعض النقاط بدون عنوان ({hubs.filter((h) => !h.address?.trim()).map((h) => h.name).join("، ")}). أضفه من الإعدادات › نقاط الفرز ليعرف المندوب أين يذهب.
+            </Typography>
           )}
         </Box>
 
@@ -506,16 +462,16 @@ export function SortingCenterPanel({
                       {ord.recipient?.address?.area || "—"}
                     </Typography>
                     {canAssign && pickupCourierId && (
-                      <TextField
-                        size="small"
-                        type="number"
-                        label="أجرة المندوب ₪"
-                        placeholder={defaultFeePlaceholder(ord, commissionPct)}
-                        value={feeByOrder[ord.orderId] ?? ""}
-                        onChange={(e) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: e.target.value }))}
-                        slotProps={{ htmlInput: { min: 0, step: "0.5" }, inputLabel: { shrink: true } }}
-                        sx={{ width: 130, ml: "auto" }}
-                      />
+                      <Box sx={{ ml: "auto" }}>
+                        <FeeChoice
+                          mode={modeOf(ord.orderId)}
+                          value={feeByOrder[ord.orderId]}
+                          onMode={(m) => setFeeModeByOrder((prev) => ({ ...prev, [ord.orderId]: m }))}
+                          onValue={(v) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: v }))}
+                          order={ord}
+                          pct={commissionPct}
+                        />
+                      </Box>
                     )}
                   </Stack>
                 );
@@ -555,20 +511,9 @@ export function SortingCenterPanel({
                   </Select>
                 </FormControl>
 
-                {pickupCourierId && (
-                  <TextField
-                    size="small"
-                    label={`عنوان نقطة الفرز ${selectedHub}`}
-                    value={addressByHub[selectedHub] ?? ""}
-                    onChange={(e) => setHubAddress(selectedHub, e.target.value)}
-                    slotProps={{ htmlInput: { maxLength: 300 } }}
-                    sx={{ minWidth: 260 }}
-                  />
-                )}
-
                 <Button
                   variant="contained"
-                  disabled={busy || selectedForPickup.length === 0}
+                  disabled={busy || selectedForPickup.length === 0 || (Boolean(pickupCourierId) && !selectedForPickup.every(feeOk))}
                   onClick={() =>
                     void submitSorting(
                       selectedForPickup,
@@ -597,7 +542,8 @@ export function SortingCenterPanel({
               const selectedIds = selectedByGroup[groupKey] ?? group.orders.map((o) => o.orderId);
               const chosenCourier = deliveryCourierByGroup[groupKey] ?? "";
 
-              const matchedCouriers = orderedCouriers(activeCouriers, group.hub, strictZoneMatch);
+              const deliveryHub = hubByGroup[groupKey] ?? group.hub;
+              const matchedCouriers = orderedCouriers(activeCouriers, deliveryHub, strictZoneMatch);
 
               return (
                 <Box
@@ -670,15 +616,13 @@ export function SortingCenterPanel({
                           </Stack>
                           <Stack direction="row" spacing={1} alignItems="center">
                             {canAssign && (
-                              <TextField
-                                size="small"
-                                type="number"
-                                label="أجرة المندوب ₪"
-                        placeholder={defaultFeePlaceholder(ord, commissionPct)}
-                                value={feeByOrder[ord.orderId] ?? ""}
-                                onChange={(e) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: e.target.value }))}
-                                slotProps={{ htmlInput: { min: 0, step: "0.5" }, inputLabel: { shrink: true } }}
-                                sx={{ width: 130 }}
+                              <FeeChoice
+                                mode={modeOf(ord.orderId)}
+                                value={feeByOrder[ord.orderId]}
+                                onMode={(m) => setFeeModeByOrder((prev) => ({ ...prev, [ord.orderId]: m }))}
+                                onValue={(v) => setFeeByOrder((prev) => ({ ...prev, [ord.orderId]: v }))}
+                                order={ord}
+                                pct={commissionPct}
                               />
                             )}
                             {canAssign && (
@@ -734,18 +678,25 @@ export function SortingCenterPanel({
                           )}
                         </Select>
                       </FormControl>
-                      <TextField
-                        size="small"
-                        label={`عنوان نقطة الفرز ${group.hub}`}
-                        value={addressByHub[group.hub] ?? ""}
-                        onChange={(e) => setHubAddress(group.hub, e.target.value)}
-                        slotProps={{ htmlInput: { maxLength: 300 } }}
-                        sx={{ minWidth: 260 }}
-                      />
+                      <FormControl size="small" sx={{ minWidth: 170 }}>
+                        <InputLabel>نقطة الفرز للتسليم</InputLabel>
+                        <Select
+                          label="نقطة الفرز للتسليم"
+                          value={deliveryHub}
+                          onChange={(e) => setHubByGroup((prev) => ({ ...prev, [groupKey]: e.target.value }))}
+                        >
+                          {!hubs.some((h) => h.name === group.hub) && <MenuItem value={group.hub}>{group.hub}</MenuItem>}
+                          {hubs.map((h) => (
+                            <MenuItem key={h.id} value={h.name}>
+                              {h.name}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
                       <Button
                         variant="contained"
                         color="primary"
-                        disabled={busy || selectedIds.length === 0 || selectedIds.some((id) => !(courierByOrder[id] || chosenCourier))}
+                        disabled={busy || selectedIds.length === 0 || selectedIds.some((id) => !(courierByOrder[id] || chosenCourier) || !feeOk(id))}
                         onClick={() => {
                           const byCourier = new Map<string, string[]>();
                           for (const id of selectedIds) {
@@ -754,7 +705,7 @@ export function SortingCenterPanel({
                           }
                           void assignGroup(
                             Array.from(byCourier, ([courierId, ids]) => ({ courierId, ids })),
-                            group.hub,
+                            deliveryHub,
                           );
                         }}
                       >

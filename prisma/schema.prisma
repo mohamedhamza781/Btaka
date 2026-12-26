@@ -77,7 +77,8 @@ model OperationsConfig {
   perKmRate           Decimal    @default(2) @db.Decimal(12, 2)
   expressMult         Float    @default(1.5)
   minFee              Decimal    @default(10) @db.Decimal(12, 2)
-  driverCommissionPct Float    @default(75)
+  /// Set by Operations in the pricing settings; no value is assumed until they do.
+  driverCommissionPct Float?
   paymentBeneficiary  String   @default("")
   bankName            String   @default("")
   bankAccountNumber   String   @default("")
@@ -175,6 +176,7 @@ model MerchantAgreement {
 
 model Courier {
   id                 String              @id @default(cuid())
+  sortingLegFees     SortingLegFee[]
   name               String
   phone              String              @unique
   passwordHash       String
@@ -238,9 +240,11 @@ model Order {
   sortingStage    String? // PICKUP_FOR_SORTING | IN_SORTING_CENTER | SORTED_FOR_DELIVERY
   sortingHub      String? // Sorting hub name (e.g. غزة، خانيونس، الوسطى)
   sortingAddress  String? // Where the courier meets the sorting point, typed by Operations
+  assignBatchId   String? // Orders handed to a courier in one request share it; the courier answers them as one
   etaMinutes      Int? // delivery time set by Operations
   etaSetAt        DateTime?
   timeline        OrderTimelineEvent[]
+  sortingLegFee   SortingLegFee?
   payment         PaymentTransaction?
   refunds         RefundRequest[]
   complaints      Complaint[]
@@ -429,6 +433,11 @@ model SortingHub {
   id          String          @id @default(cuid())
   name        String          @unique
   governorate GazaGovernorate @default(GAZA)
+  /// Where couriers go; filled in once by Operations and reused on every assignment.
+  address     String          @default("")
+  /// The person in charge of the point, so a courier can ask for them and call before arriving.
+  contactName String          @default("")
+  phone       String          @default("")
   isActive    Boolean         @default(true)
   createdAt   DateTime        @default(now())
 }
@@ -535,4 +544,18 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   @@index([channel, targetId])
+}
+
+/// What a courier earns for carrying a parcel from a store to a sorting point. Recorded once the
+/// parcel is handed over, so the delivery leg can carry its own fee on the order.
+model SortingLegFee {
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courierId String
+  courier   Courier  @relation(fields: [courierId], references: [id])
+  amount    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+
+  @@index([courierId])
 }
