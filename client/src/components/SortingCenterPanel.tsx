@@ -185,17 +185,16 @@ export function SortingCenterPanel({
     (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER" || declinedDelivery(o) || unassignedSorted(o),
   );
 
-  // Group in-sorting orders by (sortingHub / pickupArea -> deliveryArea)
-  const routeGroups = new Map<string, { hub: string; toArea: string; orders: BoardOrder[] }>();
+  // One section per sorting point: every order there can be picked and given to one courier together.
+  const routeGroups = new Map<string, { hub: string; orders: BoardOrder[] }>();
   for (const ord of inSorting) {
     const hub = ord.sortingHub?.trim() || ord.senderAddress?.area?.trim() || "غير محدد";
-    const toArea = ord.recipient?.address?.area?.trim() || "غير محدد";
-    const key = `${hub}__${toArea}`;
+    const key = hub;
     const existing = routeGroups.get(key);
     if (existing) {
       existing.orders.push(ord);
     } else {
-      routeGroups.set(key, { hub, toArea, orders: [ord] });
+      routeGroups.set(key, { hub, orders: [ord] });
     }
   }
 
@@ -603,9 +602,22 @@ export function SortingCenterPanel({
                   >
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Typography variant="subtitle2" fontWeight={800} color="primary">
-                        نقطة الفرز: {group.hub} ← منطقة التسليم: {group.toArea}
+                        نقطة الفرز: {group.hub}
                       </Typography>
                       <Chip size="small" label={`${group.orders.length} طلب`} color="primary" variant="outlined" />
+                      {usableIds.length > 1 && (
+                        <Button
+                          size="small"
+                          onClick={() =>
+                            setSelectedByGroup((prev) => ({
+                              ...prev,
+                              [groupKey]: selectedIds.length === usableIds.length ? [] : usableIds,
+                            }))
+                          }
+                        >
+                          {selectedIds.length === usableIds.length ? "إلغاء التحديد" : "تحديد الكل"}
+                        </Button>
+                      )}
                     </Stack>
                     {canAssign && awaitingArrivalIds.length > 0 && (
                       <Button
