@@ -14,12 +14,11 @@ import {
   Select,
   Stack,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import type { BoardCourier, BoardOrder } from "./OrderBoard.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 import type { SortingHubItem } from "./SortingHubsCard.tsx";
 
@@ -244,15 +243,11 @@ export function SortingCenterPanel({
   }
   const totalControl = (scope: string, count: number) => (
     <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-      <ToggleButtonGroup
-        size="small"
-        exclusive
+      <Segmented
         value={totalOn[scope] ? "TOTAL" : "EACH"}
-        onChange={(_e, v: string | null) => v && setTotalOn((prev) => ({ ...prev, [scope]: v === "TOTAL" }))}
-      >
-        <ToggleButton value="EACH">أجرة لكل طلب</ToggleButton>
-        <ToggleButton value="TOTAL">إجمالي للكل</ToggleButton>
-      </ToggleButtonGroup>
+        options={[{ value: "EACH", label: "أجرة لكل طلب" }, { value: "TOTAL", label: "إجمالي للكل" }]}
+        onChange={(v) => setTotalOn((prev) => ({ ...prev, [scope]: v === "TOTAL" }))}
+      />
       {totalOn[scope] && (
         <TextField
           size="small"
@@ -262,7 +257,7 @@ export function SortingCenterPanel({
           value={totalAmt[scope] ?? ""}
           onChange={(e) => setTotalAmt((prev) => ({ ...prev, [scope]: e.target.value }))}
           slotProps={{ htmlInput: { min: 0, step: "0.5" } }}
-          sx={{ width: 190 }}
+          sx={{ width: 220 }}
           helperText="يُقسم بالتساوي على الطلبات"
         />
       )}

@@ -26,8 +26,6 @@ import {
   TableHead,
   TableRow,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import {
@@ -44,6 +42,7 @@ import {
   ManageAccountsOutlined as StaffIcon,
   PeopleAltOutlined as CustomersIcon,
   PriceChangeOutlined as PriceChangeIcon,
+  ReceiptLongOutlined as DuesIcon,
   Search as SearchIcon,
   SecurityOutlined as SecurityIcon,
   SettingsOutlined as SettingsIcon,
@@ -81,6 +80,9 @@ import { PayoutDialog, type PayoutTarget } from "./PayoutDialog.tsx";
 import { canEditOrderAddress, OrderAddressEditDialog } from "../../components/OrderAddressEditDialog.tsx";
 import { SortingCenterPanel } from "../../components/SortingCenterPanel.tsx";
 import { SortingHubsCard, type SortingHubItem } from "../../components/SortingHubsCard.tsx";
+import { Segmented } from "../../components/Segmented.tsx";
+import { MerchantDuesPanel } from "../../components/MerchantDuesPanel.tsx";
+import { downloadExcel, downloadWord, printPdf, type ExportDoc } from "../../utils/export-table.ts";
 
 interface AdminOverview {
   acceptingOrders: boolean;
@@ -285,7 +287,7 @@ export function AdminView() {
   const [stageOrder, setStageOrder] = useState<StageOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "sorting" | "customers" | "entities" | "finance" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit" | "settings"
+    "overview" | "sorting" | "customers" | "entities" | "finance" | "merchantDues" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit" | "settings"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -501,6 +503,7 @@ export function AdminView() {
         { id: "customers", label: "العملاء", icon: <CustomersIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
+        { id: "merchantDues", label: "استحقاقات المتاجر", icon: <DuesIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
@@ -519,6 +522,7 @@ export function AdminView() {
           | "customers"
           | "entities"
           | "finance"
+          | "merchantDues"
           | "couriers"
           | "discounts"
           | "pricing"
@@ -985,55 +989,49 @@ export function AdminView() {
         const deliveredCnt = financeOrders.filter((o) => o.status === "DELIVERED").length;
         const filteredRate = financeOrders.length > 0 ? Math.round((deliveredCnt / financeOrders.length) * 100) : 100;
 
-        const exportFinanceExcel = () => {
-          const headers = ["رقم التتبع", "الوصف", "المندوب", "الحالة", "الأجرة الكلية", "استحقاق المندوب", "صافي المنصة", "التاريخ"];
+        const periodLabel =
+          financePeriod === "MONTH" ? `شهر ${financeMonth}` : financePeriod === "YEAR" ? `سنة ${financeYear}` : "كل الفترات";
+        const financeDoc = (): ExportDoc => {
           const rows = financeOrders.map((ord) => {
             const totalFee = ord.quote?.feeAmount ?? 0;
             const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
             const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
             return [
               ord.trackingNumber,
-              (ord.parcelBrief || "طرد").replace(/"/g, '""'),
-              (ord.assignedCourierName || "—").replace(/"/g, '""'),
-              ord.status,
+              ord.parcelBrief || "طرد",
+              ord.assignedCourierName || "—",
+              orderStatusAr(ord.status),
               totalFee,
               cDue,
               pNet,
               ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("ar-PS") : "",
-            ]
-              .map((v) => `"${v}"`)
-              .join(",");
+            ];
           });
-          const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
-          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `batka-finance-${financePeriod === "MONTH" ? financeMonth : financePeriod === "YEAR" ? financeYear : "all"}.csv`;
-          a.click();
-          URL.revokeObjectURL(url);
+          const sumAt = (i: number) => Math.round(rows.reduce((s, r) => s + Number(r[i]), 0) * 100) / 100;
+          return {
+            title: "التقرير المالي — منصة بتكه",
+            subtitle: periodLabel,
+            summary: [
+              ["الإيرادات (₪)", filteredRevenue],
+              ["استحقاقات المناديب (₪)", filteredCourierDues],
+              ["صافي المنصة (₪)", filteredPlatformNet],
+              ["نسبة التسليم", `${filteredRate}%`],
+            ],
+            columns: [
+              { header: "رقم التتبع", width: 20 },
+              { header: "الوصف", width: 26 },
+              { header: "المندوب", width: 20 },
+              { header: "الحالة", width: 16 },
+              { header: "الأجرة الكلية (₪)", numeric: true, width: 16 },
+              { header: "استحقاق المندوب (₪)", numeric: true, width: 18 },
+              { header: "صافي المنصة (₪)", numeric: true, width: 16 },
+              { header: "التاريخ", width: 14 },
+            ],
+            rows,
+            totals: ["الإجمالي", "", "", `${rows.length} طلب`, sumAt(4), sumAt(5), sumAt(6), ""],
+          };
         };
-
-        const exportFinancePdf = () => {
-          const win = window.open("", "_blank", "width=900,height=700");
-          if (!win) return;
-          const periodLabel =
-            financePeriod === "MONTH" ? `شهر ${financeMonth}` : financePeriod === "YEAR" ? `سنة ${financeYear}` : "كل الفترات";
-          const rowsHtml = financeOrders
-            .map((ord) => {
-              const totalFee = ord.quote?.feeAmount ?? 0;
-              const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
-              const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
-              return `<tr><td>${ord.trackingNumber}</td><td>${ord.parcelBrief || "طرد"}</td><td>${ord.assignedCourierName || "—"}</td><td>${orderStatusAr(ord.status)}</td><td>${totalFee} ₪</td><td>${cDue} ₪</td><td>${pNet} ₪</td></tr>`;
-            })
-            .join("");
-          win.document.write(
-            `<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>التقرير المالي - بتكه</title><style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:right;font-size:13px}th{background:#f1f5f9}.kpis{display:flex;gap:16px;margin:12px 0}.kpi{border:1px solid #cbd5e1;padding:10px 14px;border-radius:8px}</style></head><body><h2>التقرير المالي — منصة بتكه (${periodLabel})</h2><div class="kpis"><div class="kpi">الإيرادات: <b>${filteredRevenue} ₪</b></div><div class="kpi">صافي المنصة: <b>${filteredPlatformNet} ₪</b></div><div class="kpi">استحقاقات المناديب: <b>${filteredCourierDues} ₪</b></div><div class="kpi">نسبة التسليم: <b>${filteredRate}%</b></div></div><table><thead><tr><th>رقم التتبع</th><th>الطرد</th><th>المندوب</th><th>الحالة</th><th>الأجرة</th><th>للمندوب</th><th>للمنصة</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`,
-          );
-          win.document.close();
-          win.focus();
-          win.print();
-        };
+        const financeFile = `batka-finance-${financePeriod === "MONTH" ? financeMonth : financePeriod === "YEAR" ? financeYear : "all"}`;
 
         return (
         <Stack spacing={3}>
@@ -1044,16 +1042,11 @@ export function AdminView() {
             <CardContent sx={{ p: 2.5 }}>
               <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} justifyContent="space-between" alignItems={{ md: "center" }}>
                 <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <ToggleButtonGroup
-                    size="small"
-                    exclusive
+                  <Segmented
                     value={financePeriod}
-                    onChange={(_, v: "ALL" | "MONTH" | "YEAR" | null) => v && setFinancePeriod(v)}
-                  >
-                    <ToggleButton value="MONTH">شهري</ToggleButton>
-                    <ToggleButton value="YEAR">سنوي</ToggleButton>
-                    <ToggleButton value="ALL">الكل</ToggleButton>
-                  </ToggleButtonGroup>
+                    options={[{ value: "MONTH", label: "شهري" }, { value: "YEAR", label: "سنوي" }, { value: "ALL", label: "الكل" }]}
+                    onChange={(v) => setFinancePeriod(v as "ALL" | "MONTH" | "YEAR")}
+                  />
                   {financePeriod === "MONTH" && (
                     <TextField
                       size="small"
@@ -1076,10 +1069,13 @@ export function AdminView() {
                   )}
                 </Stack>
                 <Stack direction="row" spacing={1}>
-                  <Button variant="outlined" size="small" onClick={exportFinanceExcel}>
+                  <Button variant="outlined" size="small" onClick={() => downloadExcel(financeFile, financeDoc())}>
                     تصدير Excel
                   </Button>
-                  <Button variant="contained" size="small" onClick={exportFinancePdf}>
+                  <Button variant="outlined" size="small" onClick={() => downloadWord(financeFile, financeDoc())}>
+                    تصدير Word
+                  </Button>
+                  <Button variant="contained" size="small" onClick={() => printPdf(financeDoc())}>
                     تصدير PDF
                   </Button>
                 </Stack>
@@ -2216,6 +2212,7 @@ export function AdminView() {
       )}
 
       {tab === "merchants" && <MerchantInbox />}
+      {overview && tab === "merchantDues" && <MerchantDuesPanel merchants={overview.merchants ?? []} />}
       {tab === "customers" && <CustomersSection />}
       {tab === "couriers" && <CouriersSection balances={overview?.couriers} />}
       {tab === "discounts" && <DiscountCodesSection />}

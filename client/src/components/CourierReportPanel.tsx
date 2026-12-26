@@ -3,6 +3,7 @@ import {
   Alert, Box, Button, Card, CardContent, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, TextField, Typography,
 } from "@mui/material";
+import { downloadExcel, downloadWord, printPdf, type ExportDoc } from "../utils/export-table.ts";
 
 interface ReportRow {
   courierId: string;
@@ -53,21 +54,31 @@ export function CourierReportPanel() {
     }
   }
 
-  function exportExcel() {
-    if (!rows) return;
-    const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [HEADERS, ...rows.map(toCells)].map((cells) => cells.map(cell).join(","));
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `batka-couriers-${from}_${to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
   const sum = (pick: (r: ReportRow) => number) =>
     Math.round((rows ?? []).reduce((s, r) => s + pick(r), 0) * 100) / 100;
+
+  /** The statement as a table document for Excel, Word or PDF. */
+  function reportDoc(): ExportDoc | null {
+    if (!rows) return null;
+    return {
+      title: "تقرير المناديب — بتكه",
+      subtitle: `الفترة من ${from} إلى ${to}`,
+      summary: [
+        ["عدد المناديب", rows.length],
+        ["إجمالي المستحقات (₪)", sum((r) => r.earned)],
+        ["تم صرفه (₪)", sum((r) => r.paid)],
+        ["لم يُصرف (₪)", sum((r) => r.unpaid)],
+      ],
+      columns: HEADERS.map((header, i) => ({ header, numeric: i >= 3, width: i === 0 ? 22 : i < 3 ? 16 : 14 })),
+      rows: rows.map(toCells),
+      totals: ["الإجمالي", "", "", sum((r) => r.deliveredCount), sum((r) => r.earned), sum((r) => r.deducted), sum((r) => r.net), sum((r) => r.paid), sum((r) => r.unpaid), sum((r) => r.currentBalanceDue)],
+      notes: ["المستحقات = أجرة الطرود المسلّمة داخل الفترة، والمصروف = دفعات سُجّلت داخل الفترة، وغير المصروف = الصافي − المصروف."],
+    };
+  }
+  const exportWith = (run: (doc: ExportDoc) => void) => {
+    const doc = reportDoc();
+    if (doc) run(doc);
+  };
 
   return (
     <Card sx={{ borderRadius: 2 }}>
@@ -86,8 +97,16 @@ export function CourierReportPanel() {
           <Button variant="contained" size="small" disabled={busy || !from || !to} onClick={() => void load()}>
             عرض التقرير
           </Button>
-          <Button variant="outlined" size="small" disabled={!rows?.length} onClick={exportExcel}>
+          <Button variant="outlined" size="small" disabled={!rows?.length}
+            onClick={() => exportWith((d) => downloadExcel(`batka-couriers-${from}_${to}`, d))}>
             تصدير Excel
+          </Button>
+          <Button variant="outlined" size="small" disabled={!rows?.length}
+            onClick={() => exportWith((d) => downloadWord(`batka-couriers-${from}_${to}`, d))}>
+            تصدير Word
+          </Button>
+          <Button variant="contained" size="small" disabled={!rows?.length} onClick={() => exportWith(printPdf)}>
+            تصدير PDF
           </Button>
         </Stack>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}

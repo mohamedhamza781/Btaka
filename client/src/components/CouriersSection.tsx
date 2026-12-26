@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Alert, Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   Rating, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
-  ToggleButton, ToggleButtonGroup, Typography,
+  Typography,
 } from "@mui/material";
+import { Segmented } from "./Segmented.tsx";
 import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
 import { mergeCourierLive, useCourierLive } from "../hooks/useCourierLive.ts";
 import { CourierRequestsPanel } from "./CourierRequestsPanel.tsx";
@@ -118,11 +119,11 @@ export function CouriersSection({ balances = [] }: {
   return (
     <Stack spacing={3}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-        <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v: Period | null) => v && setPeriod(v)}>
-          <ToggleButton value="day">يومي</ToggleButton>
-          <ToggleButton value="month">شهري</ToggleButton>
-          <ToggleButton value="year">سنوي</ToggleButton>
-        </ToggleButtonGroup>
+        <Segmented
+          value={period}
+          options={[{ value: "day", label: "يومي" }, { value: "month", label: "شهري" }, { value: "year", label: "سنوي" }]}
+          onChange={(v) => setPeriod(v as Period)}
+        />
         {period === "year" ? (
           <TextField size="small" type="number" label="السنة" value={date.slice(0, 4)} sx={{ width: 120 }}
             onChange={(e) => /^20\d\d$/.test(e.target.value) && setDate(`${e.target.value}-01-01`)} />

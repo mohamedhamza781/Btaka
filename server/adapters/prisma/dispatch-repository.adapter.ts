@@ -233,7 +233,9 @@ export class PrismaDispatchRepository
     const ratings = await prisma.orderRating.findMany({
       where: { orderId: { in: events.map((e) => e.orderId) } },
     });
+    const legFees = [...(await legFeeTotals(prisma, { range: { gte: from, lt: to } })).entries()];
     return {
+      legFees,
       couriers: couriers.map((c) => ({
         courierId: c.id,
         name: c.name,
@@ -359,7 +361,8 @@ export class PrismaDispatchRepository
     const paidTotal = payouts.reduce((sum, p) => sum + p.amount, 0);
     const earningsBalance = round2(netEarnings(earned, deductedTotal) - paidTotal);
     const codCustody = delivered.reduce((sum, o) => sum + o.codAmount, 0);
-    const todayEarnings = todayDelivered.reduce((sum, o) => sum + o.driverFee, 0);
+    const todayLegs = (await legFeeTotals(prisma, { courierId, range: { gte: todayStart, lt: new Date(todayStart.getTime() + 86_400_000) } })).get(courierId) ?? 0;
+    const todayEarnings = round2(todayDelivered.reduce((sum, o) => sum + o.driverFee, 0) + todayLegs);
     const ratingCount = ratings.length;
     const ratingAverage =
       ratingCount > 0

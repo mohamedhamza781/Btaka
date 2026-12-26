@@ -1,0 +1,34 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+process.env.DATABASE_URL = ""; // in-memory mode
+
+describe("A returned parcel: Operations decide what to keep of the delivery fee", () => {
+  it("accepts a deduction and rejects a negative amount or an unknown field", async () => {
+    const { createApp } = await import("../../server/app.ts");
+    const server = createApp().listen(0);
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("Expected numeric port");
+    const base = `http://127.0.0.1:${addr.port}`;
+    const login = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "admin", identifier: "ops@example.test", password: "123456" }),
+    });
+    const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const post = (body: unknown) =>
+      fetch(`${base}/api/admin/orders/none_1/return-to-sender`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    try {
+      assert.notEqual((await post({ deduction: 5 })).status, 400);
+      assert.notEqual((await post({})).status, 400);
+      assert.equal((await post({ deduction: -1 })).status, 400);
+      assert.equal((await post({ deduction: 5, extra: true })).status, 400);
+    } finally {
+      server.close();
+    }
+  });
+});

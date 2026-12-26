@@ -280,6 +280,9 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   const [selectedMapDriver, setSelectedMapDriver] = useState<MonitorCourier | null>(null);
 
   const [timelineOrder, setTimelineOrder] = useState<MonitorOrder | null>(null);
+  // The returned parcel being closed, and what Operations keep of its delivery fee.
+  const [returnFor, setReturnFor] = useState<MonitorOrder | null>(null);
+  const [returnDeduction, setReturnDeduction] = useState("0");
   const [addressEditOpen, setAddressEditOpen] = useState(false);
   const [issueOrder, setIssueOrder] = useState<MonitorOrder | null>(null);
   const [issueDetails, setIssueDetails] = useState("");
@@ -389,9 +392,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
-  async function handleReturnToSender(orderId: string) {
+  async function handleReturnToSender(orderId: string, deduction?: number) {
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/return-to-sender`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(deduction === undefined ? {} : { deduction }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -795,6 +800,62 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         </Stack>
       )}
 
+      {/* What to keep of the delivery fee for a returned parcel, and what goes back */}
+      {(() => {
+        const paid = returnFor?.payment?.status === "CONFIRMED" ? Number(returnFor.payment.amount) : 0;
+        const kept = Math.min(Math.max(0, Number(returnDeduction) || 0), paid);
+        const invalid = !Number.isFinite(Number(returnDeduction)) || Number(returnDeduction) < 0 || Number(returnDeduction) > paid;
+        return (
+          <Dialog open={Boolean(returnFor)} onClose={() => setReturnFor(null)} fullWidth maxWidth="xs">
+            <DialogTitle fontWeight={800}>إعادة طرد مرتجع — {returnFor?.trackingNumber}</DialogTitle>
+            <DialogContent>
+              {paid > 0 ? (
+                <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    المبلغ المدفوع (المؤكد): <strong>{paid} ₪</strong>. حدّد كم تخصم من رسوم التوصيل مقابل الرحلة، والباقي يُرجع للدافع.
+                  </Typography>
+                  <TextField
+                    type="number"
+                    label="المخصوم من رسوم التوصيل (₪)"
+                    value={returnDeduction}
+                    error={invalid}
+                    helperText={invalid ? `أدخل مبلغاً بين 0 و${paid}` : undefined}
+                    onChange={(e) => setReturnDeduction(e.target.value)}
+                    slotProps={{ htmlInput: { min: 0, max: paid, step: "0.5" } }}
+                    autoFocus
+                  />
+                  <Stack direction="row" justifyContent="space-between" sx={{ bgcolor: "#F8FAFC", borderRadius: 2, px: 1.5, py: 1 }}>
+                    <Typography variant="body2" fontWeight={700}>يُرجع للدافع</Typography>
+                    <Typography variant="body2" fontWeight={900} color="primary">
+                      {invalid ? "—" : `${Math.round((paid - kept) * 100) / 100} ₪`}
+                    </Typography>
+                  </Stack>
+                </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  لا يوجد مبلغ مدفوع مؤكد لهذا الطلب، فلا يوجد استرجاع. سيُسجَّل الطرد كمُعاد للمُرسِل / المتجر.
+                </Typography>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setReturnFor(null)}>تراجع</Button>
+              <Button
+                variant="contained"
+                color="warning"
+                disabled={paid > 0 && invalid}
+                onClick={() => {
+                  const order = returnFor;
+                  setReturnFor(null);
+                  if (order) void handleReturnToSender(order.orderId, paid > 0 ? kept : undefined);
+                }}
+              >
+                تأكيد الإعادة
+              </Button>
+            </DialogActions>
+          </Dialog>
+        );
+      })()}
+
       {/* TAB 4: RETURNED PARCELS */}
       {tab === "returns" && <ReturnTrackingPanel orders={orders} onChanged={() => loadData()} />}
       {tab === "returns" && (
@@ -821,7 +882,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                       size="small"
                       variant="contained"
                       color="warning"
-                      onClick={() => void handleReturnToSender(ord.orderId)}
+                      onClick={() => { setReturnFor(ord); setReturnDeduction("0"); }}
                     >
                       تأكيد إعادة الطرد للمُرسِل / المتجر
                     </Button>

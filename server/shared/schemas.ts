@@ -498,6 +498,12 @@ export const adminSchemas = {
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
+  merchantDues: { query: z.strictObject({ merchantId: id.optional() }) },
+  returnToSender: {
+    params: idParams("orderId"),
+    /** What Operations keep of the delivery fee for the trip; the rest is refunded. */
+    body: z.strictObject({ deduction: amount.optional() }),
+  },
   courierDeduction: {
     params: idParams("orderId"),
     body: z.strictObject({

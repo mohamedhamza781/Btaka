@@ -69,6 +69,8 @@ export function summarizeCouriers(
   couriers: readonly CourierProfile[],
   deliveries: readonly FinishedDelivery[],
   ratings: readonly DeliveryRating[],
+  /** What each courier earned in the period carrying parcels from stores to a sorting point. */
+  legFees: ReadonlyMap<string, number> = new Map(),
 ) {
   const rows = couriers.map((courier) => {
     // An order counts once per outcome, even if the event was recorded twice.
@@ -87,7 +89,8 @@ export function summarizeCouriers(
       ...courier,
       delivered: delivered.length,
       failed: own.length - delivered.length,
-      earned: Math.round(delivered.reduce((sum, d) => sum + d.earned, 0) * 100) / 100,
+      earned:
+        Math.round((delivered.reduce((sum, d) => sum + d.earned, 0) + (legFees.get(courier.courierId) ?? 0)) * 100) / 100,
       rating: average(courierStars),
       ratingCount: courierStars.length,
       serviceRating: average(rated.map((r) => r.stars)),

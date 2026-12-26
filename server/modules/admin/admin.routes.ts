@@ -345,7 +345,8 @@ adminRouter.get("/courier-performance", validate(adminSchemas.courierPerformance
     ? await courierRequests.courierPerformanceData(from, to)
     : memoryPerformanceData(from, to);
   const lifetime = prismaAdminRepo ? await prismaAdminRepo.courierLifetime() : {};
-  const couriers = summarizeCouriers(data.couriers, data.deliveries, data.ratings).map((c) => ({
+  const legFees = new Map<string, number>((data as { legFees?: Array<[string, number]> }).legFees ?? []);
+  const couriers = summarizeCouriers(data.couriers, data.deliveries, data.ratings, legFees).map((c) => ({
     ...c,
     // The overall rating covers every delivery the courier ever made, not just the chosen period.
     overall: (lifetime as Record<string, unknown>)[c.courierId] ?? null,
@@ -783,6 +784,42 @@ adminRouter.post("/merchant-messages/:merchantId/reply", validate(adminSchemas.m
   const msg = { id: nextId("chat"), merchantId: req.params.merchantId, sender: "ADMIN" as const, text, attachment: null, at: new Date() };
   merchantChats.push(msg);
   res.status(201).json({ ok: true, message: { id: msg.id, sender: msg.sender, text, at: msg.at, hasAttachment: false } });
+});
+
+adminRouter.get("/merchant-dues", validate(adminSchemas.merchantDues), async (req, res) => {
+  const merchantId = typeof req.query.merchantId === "string" && req.query.merchantId ? req.query.merchantId : undefined;
+  if (prismaAdminRepo) {
+    res.json({ ok: true, rows: await prismaAdminRepo.merchantDues(merchantId) });
+    return;
+  }
+  // In-memory mode: the store orders kept in the demo data, with their payment notice.
+  const rows = b2bOrders
+    .filter((o) => !merchantId || o.merchantId === merchantId)
+    .map((o) => {
+      const receipt = (o as { receipt?: { status?: string; amount?: number; method?: string; transactionId?: string } }).receipt;
+      return {
+        orderId: o.orderId,
+        trackingNumber: o.trackingNumber,
+        merchantId: o.merchantId,
+        merchantName: "—",
+        settlementMode: "DELIVERY_ONLY",
+        createdAt: new Date().toISOString(),
+        status: o.status,
+        opsStatus: "APPROVED",
+        parcelBrief: o.parcelBrief,
+        recipientName: o.recipient?.name ?? "",
+        feeAmount: o.feeAmount ?? 0,
+        parcelValue: 0,
+        failureReason: null,
+        returnStage: null,
+        payment: receipt
+          ? { transactionId: receipt.transactionId ?? "", amount: receipt.amount ?? o.feeAmount ?? 0, currency: "ILS", method: receipt.method ?? "E_WALLET", status: receipt.status, paidAt: null, hasReceipt: false, receiptUrl: null }
+          : null,
+        paidConfirmed: receipt?.status === "CONFIRMED" ? (receipt.amount ?? o.feeAmount ?? 0) : 0,
+        refund: null,
+      };
+    });
+  res.json({ ok: true, rows });
 });
 
 adminRouter.get("/refunds", validate(), async (_req, res) => {
@@ -1498,12 +1535,36 @@ adminRouter.post("/orders/return-tracking", validate(adminSchemas.returnTracking
   res.json({ ok: true, messageAr: "تم توثيق حالة المرتجع" });
 });
 
-adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.orderOnly), async (req, res) => {
-  if (prismaAdminRepo && !(await prismaAdminRepo.markReturnedToSender(req.params.orderId))) {
+adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.returnToSender), async (req, res) => {
+  const deduction = typeof req.body?.deduction === "number" ? req.body.deduction : undefined;
+  const result = prismaAdminRepo ? await prismaAdminRepo.markReturnedToSender(req.params.orderId, deduction) : null;
+  if (prismaAdminRepo && !result) {
     rejectState(res);
     return;
   }
-  res.json({ ok: true, messageAr: "تم توثيق إعادة الطرد المرتجع إلى المُرسِل / المتجر" });
+  let messageAr = "تم توثيق إعادة الطرد المرتجع إلى المُرسِل / المتجر";
+  if (result && result.paid > 0 && deduction !== undefined) {
+    await auditPort.append({
+      entryId: nextId("aud"),
+      actorId: res.locals.staff.staffId,
+      actionType: "RETURN_SETTLED",
+      targetEntityId: req.params.orderId,
+      beforeState: { paid: result.paid },
+      afterState: { kept: result.kept, refund: result.refund },
+      occurredAt: new Date(),
+    });
+    await notifyOrderCustomer({
+      eventType: "RETURN_UPDATED",
+      titleAr: "إرجاع طردك",
+      bodyAr:
+        result.kept > 0
+          ? `أُعيد الطرد (${result.trackingNumber}). خُصم ${result.kept} ₪ من رسوم التوصيل ويُرجع لك ${result.refund} ₪.`
+          : `أُعيد الطرد (${result.trackingNumber}) ويُرجع لك المبلغ كاملاً ${result.refund} ₪.`,
+      orderId: req.params.orderId,
+    });
+    messageAr = `تم توثيق إعادة الطرد: خُصم ${result.kept} ₪ من رسوم التوصيل ويُرجع ${result.refund} ₪ (بانتظار اعتماد المالية)`;
+  }
+  res.json({ ok: true, messageAr, ...(result ? { paid: result.paid, kept: result.kept, refund: result.refund } : {}) });
 });
 
 const STAGE_MESSAGES: Record<StaffStage, string> = {

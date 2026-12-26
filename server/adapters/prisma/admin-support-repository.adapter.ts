@@ -1487,9 +1487,16 @@ export class PrismaAdminSupportRepository
     });
   }
 
-  async markReturnedToSender(orderId: string): Promise<boolean> {
+  /**
+   * Closes a returned parcel. `deduction` is what Operations keep of the delivery fee for the trip; the
+   * rest of a confirmed payment goes back to the payer. Without it the refund amount is left to finance.
+   */
+  async markReturnedToSender(
+    orderId: string,
+    deduction?: number,
+  ): Promise<false | { trackingNumber: string; paid: number; kept: number; refund: number }> {
     return prisma.$transaction(async (tx: Tx) => {
-      const row = await tx.order.findUnique({ where: { id: orderId } });
+      const row = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true } });
       if (!row) return false;
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: { in: ALLOWED_FROM.returnToSender } },
@@ -1501,11 +1508,22 @@ export class PrismaAdminSupportRepository
         },
       });
       if (count === 0) return false;
+      const confirmed = row.payment?.status === "CONFIRMED";
+      const paid = confirmed ? Number(row.payment?.amount ?? 0) : 0;
+      const kept = deduction === undefined ? 0 : Math.min(Math.max(0, deduction), paid);
+      const refund = Math.round((paid - kept) * 100) / 100;
       await tx.orderTimelineEvent.create({
-        data: { orderId, status: "CANCELLED", note: "أُعيد الطرد للمُرسِل أو المتجر من العمليات" },
+        data: {
+          orderId,
+          status: "CANCELLED",
+          note:
+            deduction !== undefined && confirmed
+              ? `أُعيد الطرد للمُرسِل أو المتجر: خُصم ${kept} ₪ من رسوم التوصيل ويُرجع ${refund} ₪`
+              : "أُعيد الطرد للمُرسِل أو المتجر من العمليات",
+        },
       });
-      await openRefundIfDue(tx, orderId);
-      return true;
+      await openRefundIfDue(tx, orderId, deduction ?? 0, deduction !== undefined);
+      return { trackingNumber: row.trackingNumber, paid, kept, refund };
     });
   }
 
@@ -1869,6 +1887,72 @@ export class PrismaAdminSupportRepository
       };
     });
     return { orders, nextCursor: older.length > FINISHED_PAGE_SIZE ? page[page.length - 1].id : null };
+  }
+
+  /**
+   * What stores owe, order by order: the delivery fee, the payment notice they sent and its review,
+   * and for returned parcels what was kept of the fee and what is refunded.
+   */
+  async merchantDues(merchantId?: string) {
+    const rows = await prisma.order.findMany({
+      where: { isB2B: true, merchantId: merchantId ?? { not: null } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 600,
+      include: {
+        merchant: { select: { name: true, agreement: { select: { settlementMode: true } } } },
+        payment: { select: { transactionId: true, amount: true, currency: true, method: true, status: true, paidAt: true } },
+        refunds: { orderBy: { createdAt: "desc" as const } },
+      },
+    });
+    const withImage = new Set(
+      (
+        await prisma.paymentTransaction.findMany({
+          where: { receiptUrl: { not: null }, orderId: { in: rows.map((r) => r.id) } },
+          select: { orderId: true },
+        })
+      ).map((p) => p.orderId),
+    );
+    return rows.map((row) => {
+      const refund = row.refunds.find((r) => r.status !== "REJECTED") ?? null;
+      const paid = row.payment?.status === "CONFIRMED" ? Number(row.payment.amount) : 0;
+      return {
+        orderId: row.id,
+        trackingNumber: row.trackingNumber,
+        merchantId: row.merchantId,
+        merchantName: row.merchant?.name ?? "—",
+        settlementMode: row.merchant?.agreement?.settlementMode ?? "DELIVERY_ONLY",
+        createdAt: row.createdAt,
+        status: row.status,
+        opsStatus: row.opsStatus,
+        parcelBrief: row.parcelBrief,
+        recipientName: row.recipientName,
+        feeAmount: Number(row.feeAmount),
+        parcelValue: Number(row.parcelValue),
+        failureReason: row.failureReason ?? null,
+        returnStage: row.returnStage ?? null,
+        payment: row.payment
+          ? {
+              transactionId: row.payment.transactionId,
+              amount: Number(row.payment.amount),
+              currency: row.payment.currency,
+              method: row.payment.method,
+              status: row.payment.status,
+              paidAt: row.payment.paidAt,
+              hasReceipt: withImage.has(row.id),
+              receiptUrl: null,
+            }
+          : null,
+        paidConfirmed: paid,
+        refund: refund
+          ? {
+              refundId: refund.id,
+              status: refund.status,
+              amount: refund.amount === null ? null : Number(refund.amount),
+              note: refund.adminNote,
+            }
+          : null,
+      };
+    });
   }
 
   async getOverview() {
