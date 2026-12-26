@@ -416,10 +416,11 @@ export class PrismaAdminSupportRepository
   ): Promise<{ courierId: string | null } | null> {
     return prisma.$transaction(async (tx: Tx) => {
       const approved = decision === "APPROVED";
+      const asked = await tx.order.findUnique({ where: { id: orderId }, select: { isB2B: true } });
       const { count } = await tx.order.updateMany({
         where: { id: orderId, cancelRequest: "PENDING", status: { notIn: ["DELIVERED", "CANCELLED"] } },
         data: approved
-          ? { cancelRequest: "APPROVED", status: "CANCELLED", failureReason: "أُلغي بطلب الزبون" }
+          ? { cancelRequest: "APPROVED", status: "CANCELLED", failureReason: asked?.isB2B ? "أُلغي بطلب المتجر" : "أُلغي بطلب الزبون" }
           : { cancelRequest: "REJECTED" },
       });
       if (count === 0) return null;

@@ -359,6 +359,60 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
   });
 });
 
+/**
+ * The store asks Operations to cancel an order. Allowed only until a courier accepts it; after that
+ * the store must call Operations. Operations decide, so the order stays until they approve.
+ */
+b2bRouter.post("/orders/:orderId/cancel-request", validate(b2bSchemas.cancelRequest), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  const reason = String(req.body?.reason ?? "").trim();
+  const order = await b2bOrderRepo.findById(req.params.orderId);
+  if (!order || order.merchantId !== merchantId) {
+    res.status(404).json({ ok: false, error: "OrderNotFound", messageAr: "الطلب غير موجود" });
+    return;
+  }
+  const supportPhone = prismaConfigRepo ? (await prismaConfigRepo.getOperationsConfig()).supportPhone : "";
+  const phoneNote = supportPhone ? ` تواصل مع العمليات: ${supportPhone}` : "";
+  const open = ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"].includes(order.status);
+  if (!open || order.courierAccept === "ACCEPTED" || order.opsStatus === "REJECTED") {
+    res.status(409).json({
+      ok: false,
+      error: "NotCancellable",
+      supportPhone,
+      messageAr: `لا يمكن إلغاء الطلب من التطبيق بعد أن وافق المندوب عليه أو انتهى.${phoneNote}`,
+    });
+    return;
+  }
+  if (order.cancelRequest) {
+    res.status(409).json({ ok: false, error: "AlreadyRequested", supportPhone, messageAr: "يوجد طلب إلغاء سابق على هذا الطلب" });
+    return;
+  }
+  if (prismaMerchant) {
+    if ((await prismaMerchant.requestCancel(order.orderId, merchantId, reason)) === "NOT_ALLOWED") {
+      res.status(409).json({
+        ok: false,
+        error: "NotCancellable",
+        supportPhone,
+        messageAr: `وافق المندوب على الطلب قبل إرسال الإلغاء.${phoneNote}`,
+      });
+      return;
+    }
+  } else {
+    order.cancelRequest = "PENDING";
+  }
+  for (const channel of ["ops", "admin"] as const) {
+    publishNotification({
+      channel,
+      eventType: "CANCEL_REQUESTED",
+      titleAr: "طلب إلغاء من متجر",
+      bodyAr: `طلب المتجر إلغاء الطلب (${order.trackingNumber}) بانتظار قراركم.${reason ? ` السبب: ${reason}` : ""}`,
+      orderId: order.orderId,
+      trackingNumber: order.trackingNumber,
+    });
+  }
+  res.status(201).json({ ok: true, messageAr: "تم إرسال طلب الإلغاء إلى العمليات وهو بانتظار قرارهم", supportPhone });
+});
+
 /** Messages as the merchant sees them: no photo bytes in the list. */
 const plain = (c: (typeof merchantChats)[number]) => ({
   id: c.id,

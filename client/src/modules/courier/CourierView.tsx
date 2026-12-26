@@ -154,6 +154,7 @@ interface DriverDashboardData {
   availableOrders: DriverOrder[];
   historyOrders: DriverOrder[];
   redirectedOrders: Array<{ orderId: string; trackingNumber: string; route: string; at: string }>;
+  supportPhone?: string;
   wallet: {
     earningsBalance: number;
     /** Earned on parcels carried from stores to sorting points; already part of the balance. */
@@ -239,6 +240,20 @@ const SORTED_LEG_LABELS: Record<string, string> = {
   OUT_FOR_DELIVERY: "في الطريق للمستلم",
 };
 
+/**
+ * A store's standard parcel is first carried to a sorting point. That courier never sees the final
+ * recipient: the delivery courier meets them later, from the sorting point.
+ */
+function isPickupLeg(o: { serviceType?: string; sortingStage?: string | null }): boolean {
+  return o.serviceType !== "EXPRESS" && (!o.sortingStage || o.sortingStage === "PICKUP_FOR_SORTING");
+}
+
+/** The sorting point as one line: its name, address and the person in charge. */
+function sortingPointText(o: { sortingHub?: string | null; sortingAddress?: string | null; sortingContactName?: string | null }): string {
+  const parts = [o.sortingHub ? `نقطة الفرز (${o.sortingHub})` : "نقطة الفرز", o.sortingAddress, o.sortingContactName ? `المسؤول: ${o.sortingContactName}` : ""];
+  return parts.filter(Boolean).join(" — ");
+}
+
 /** The route line of an active parcel: sorted parcels start at the sorting point, store pickups end there. */
 function routeLine(o: { sender: { address?: { area?: string } }; recipient: { address?: { area?: string } }; serviceType?: string; sortingStage?: string | null; sortingHub?: string | null }): string {
   const hub = o.sortingHub ? `نقطة الفرز (${o.sortingHub})` : "نقطة الفرز";
@@ -316,6 +331,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     parcelBrief: string;
     serviceType: string;
     driverFee: number;
+    sortingStage?: string | null;
+    sortingHub?: string | null;
+    sortingAddress?: string | null;
+    sortingContactName?: string | null;
     sender: { name: string; phone: string; address: AddressInfo };
     recipient: { name: string; phone: string; address: AddressInfo };
   } | null>(null);
@@ -716,6 +735,17 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       </Stack>
                     </Box>
                   </Stack>
+                  {dashboard?.supportPhone && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      startIcon={<CallIcon />}
+                      href={`tel:${dashboard.supportPhone}`}
+                      sx={{ bgcolor: "#FFFFFF", color: "#1D41A1", fontWeight: 800, "&:hover": { bgcolor: "#E8F0FE" }, whiteSpace: "nowrap" }}
+                    >
+                      العمليات
+                    </Button>
+                  )}
                 </Stack>
 
                 {primaryActive && (
@@ -883,12 +913,30 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                           </Stack>
                           <Divider />
                           <Box>
-                            <Typography variant="caption" color="text.secondary" display="block">
-                              <strong>المستلم / التسليم:</strong> {ord.recipient.name} ({ord.recipient.phone})
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {ord.recipient.address?.area} {ord.recipient.address?.details ? `— ${ord.recipient.address.details}` : ""}
-                            </Typography>
+                            {isPickupLeg(ord) ? (
+                              <>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  <strong>التسليم إلى:</strong> نقطة الفرز{ord.sortingHub ? ` (${ord.sortingHub})` : ""}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  {ord.sortingAddress || "لم تحدد العمليات عنوان النقطة بعد"}
+                                </Typography>
+                                {ord.sortingContactName && (
+                                  <Typography variant="caption" color="text.secondary" display="block">
+                                    المسؤول: {ord.sortingContactName}{ord.sortingPhone ? ` (${ord.sortingPhone})` : ""}
+                                  </Typography>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  <strong>المستلم / التسليم:</strong> {ord.recipient.name} ({ord.recipient.phone})
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {ord.recipient.address?.area} {ord.recipient.address?.details ? `— ${ord.recipient.address.details}` : ""}
+                                </Typography>
+                              </>
+                            )}
                           </Box>
                         </Stack>
 
@@ -1009,7 +1057,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   </Stack>
 
                   <Typography variant="body2" fontWeight={700} sx={{ mb: 0.75 }}>
-                    {ord.sender.address?.area || "غزة"} ← {ord.recipient.address?.area || "غزة"}
+                    {routeLine(ord)}
                   </Typography>
 
                   <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.75 }}>
@@ -1287,7 +1335,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     />
                   </Stack>
                   <Typography variant="body2" sx={{ mb: 0.5 }}>
-                    {ord.sender.address?.area || "غزة"} ← {ord.recipient.address?.area || "غزة"}
+                    {routeLine(ord)}
                   </Typography>
                   <Stack direction="row" justifyContent="space-between" alignItems="center">
                     <Typography variant="caption" color="text.secondary">
@@ -2011,10 +2059,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       ...(fromSortingPoint && ord.sortingContactName
                         ? [{ label: "مسؤول النقطة", value: `${ord.sortingContactName}${ord.sortingPhone ? ` — ${ord.sortingPhone}` : ""}` }]
                         : []),
-                      { label: "التسليم إلى", value: `${ord.recipient.name} — ${ord.recipient.address?.area ?? ""}` },
-                      ...(!fromSortingPoint && ord.sortingAddress
-                        ? [{ label: "عنوان نقطة الفرز", value: ord.sortingAddress }]
-                        : []),
+                      isPickupLeg(ord)
+                        ? { label: "التسليم إلى", value: sortingPointText(ord) }
+                        : { label: "التسليم إلى", value: `${ord.recipient.name} — ${ord.recipient.address?.area ?? ""}` },
                     ];
                     return (
                       <Box key={ord.orderId} sx={many ? { border: "1px solid #E2E8F0", borderRadius: 2, p: 1.25 } : undefined}>
@@ -2246,9 +2293,16 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 {claimedOrderDialog.sender.address?.details ? ` · ${claimedOrderDialog.sender.address.details}` : ""}
               </Typography>
               <Typography variant="body2">
-                <strong>التسليم إلى:</strong> {claimedOrderDialog.recipient.name} ({claimedOrderDialog.recipient.phone}) —{" "}
-                {claimedOrderDialog.recipient.address?.area || "—"}
-                {claimedOrderDialog.recipient.address?.details ? ` · ${claimedOrderDialog.recipient.address.details}` : ""}
+                <strong>التسليم إلى:</strong>{" "}
+                {isPickupLeg(claimedOrderDialog) ? (
+                  sortingPointText(claimedOrderDialog)
+                ) : (
+                  <>
+                    {claimedOrderDialog.recipient.name} ({claimedOrderDialog.recipient.phone}) —{" "}
+                    {claimedOrderDialog.recipient.address?.area || "—"}
+                    {claimedOrderDialog.recipient.address?.details ? ` · ${claimedOrderDialog.recipient.address.details}` : ""}
+                  </>
+                )}
               </Typography>
             </Stack>
           )}

@@ -13,6 +13,7 @@ import type {
   MaintenanceReport,
 } from "../../modules/dispatch/types.ts";
 import type { Address } from "../../shared/types.ts";
+import { isPickupLeg } from "../../modules/dispatch/pickup-leg.ts";
 import { ALLOWED_FROM, canAct } from "../../modules/orders/state-guards.ts";
 import type { Prisma } from "@prisma/client";
 import { legFeeTotals, pickupLegSnapshot, savePickupLegs } from "./leg-fees.ts";
@@ -24,6 +25,8 @@ import { prisma } from "./client.ts";
 /**
  * PostgreSQL / Prisma adapter implementing Courier, Task, Idempotency & Request Ports.
  */
+const HIDDEN_RECIPIENT = { name: "", phone: "", address: {} as unknown as Address };
+
 export class PrismaDispatchRepository
   implements
     CourierRepository,
@@ -319,11 +322,13 @@ export class PrismaDispatchRepository
           phone: row.senderPhone,
           address: row.senderAddress as unknown as Address,
         },
-        recipient: {
-          name: row.recipientName,
-          phone: row.recipientPhone,
-          address: row.recipientAddress as unknown as Address,
-        },
+        recipient: isPickupLeg(row)
+          ? HIDDEN_RECIPIENT
+          : {
+              name: row.recipientName,
+              phone: row.recipientPhone,
+              address: row.recipientAddress as unknown as Address,
+            },
       };
     };
 
@@ -384,6 +389,8 @@ export class PrismaDispatchRepository
 
     return {
       redirectedOrders,
+      /** The Operations number set in the settings, so the courier can always reach them. */
+      supportPhone: opsConfig?.supportPhone ?? "",
       courier: {
         courierId: courier.id,
         name: courier.name,
@@ -531,7 +538,12 @@ export class PrismaDispatchRepository
               updated.driverFee ??
               Math.round(updated.feeAmount * (commissionRatio(acceptConfig?.driverCommissionPct)) * 100) / 100,
             sender: { name: updated.senderName, phone: updated.senderPhone, address: sender },
-            recipient: { name: updated.recipientName, phone: updated.recipientPhone, address: recipient },
+            sortingStage: updated.sortingStage ?? null,
+            sortingHub: updated.sortingHub ?? null,
+            sortingAddress: updated.sortingAddress ?? null,
+            recipient: isPickupLeg(updated)
+              ? HIDDEN_RECIPIENT
+              : { name: updated.recipientName, phone: updated.recipientPhone, address: recipient },
           }
         : null,
     };

@@ -119,6 +119,37 @@ export class PrismaMerchantRepository
     });
   }
 
+  /**
+   * The store asks Operations to cancel an order no courier has accepted yet. One conditional write:
+   * a courier accepting first keeps the order.
+   */
+  async requestCancel(orderId: string, merchantId: string, reason: string): Promise<"REQUESTED" | "NOT_ALLOWED"> {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          merchantId,
+          isB2B: true,
+          cancelRequest: null,
+          opsStatus: { not: "REJECTED" },
+          courierAccept: { not: "ACCEPTED" },
+          status: { in: ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"] },
+        },
+        data: { cancelRequest: "PENDING" },
+      });
+      if (count === 0) return "NOT_ALLOWED" as const;
+      const row = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+      await tx.orderTimelineEvent.create({
+        data: {
+          orderId,
+          status: row?.status ?? "CREATED",
+          note: `طلب المتجر إلغاء الطلب، بانتظار قرار العمليات${reason ? `: ${reason}` : ""}`,
+        },
+      });
+      return "REQUESTED" as const;
+    });
+  }
+
   async findById(orderId: string): Promise<B2BOrder | null> {
     const row = await prisma.order.findUnique({
       where: { id: orderId },
@@ -150,6 +181,9 @@ export class PrismaMerchantRepository
       feePayer: row.feePayer,
       currency: "ILS",
       status: row.status,
+      opsStatus: row.opsStatus,
+      courierAccept: row.courierAccept,
+      cancelRequest: row.cancelRequest ?? null,
       batchId: row.batchId,
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
@@ -268,6 +302,7 @@ export class PrismaMerchantRepository
       opsStatus: row.opsStatus,
       opsNote: row.opsNote,
       courierAccept: row.courierAccept,
+      cancelRequest: row.cancelRequest ?? null,
       failureReason: row.failureReason ?? null,
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }

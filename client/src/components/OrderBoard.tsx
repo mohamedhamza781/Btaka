@@ -404,7 +404,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                       <Chip size="small" variant="outlined" color="info" label={`أجرة الاستلام للفرز: ${order.pickupLegFee} ₪`} sx={{ mt: 0.75, fontWeight: 700 }} />
                     )}
                     {cancelAsked && (
-                      <Chip size="small" color="error" label="طلب إلغاء من الزبون — بانتظار القرار" sx={{ mt: 0.75, fontWeight: 800 }} />
+                      <Chip size="small" color="error" label={order.orderType === "B2B" ? "طلب إلغاء من المتجر — بانتظار القرار" : "طلب إلغاء من الزبون — بانتظار القرار"} sx={{ mt: 0.75, fontWeight: 800 }} />
                     )}
                     {order.courierAccept === "REJECT_PENDING" && (
                       <Chip

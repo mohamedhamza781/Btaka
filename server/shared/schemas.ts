@@ -163,6 +163,10 @@ export const b2bSchemas = {
     params: idParams("orderId"),
     body: z.strictObject({ paymentMethod, receiptUrl }),
   },
+  cancelRequest: {
+    params: idParams("orderId"),
+    body: z.strictObject({ reason: text(300).optional() }),
+  },
   chat: {
     body: z.strictObject({
       text: text(2000).optional(),

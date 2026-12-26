@@ -42,6 +42,7 @@ import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
 import { PaymentNoticeDialog, type PaymentNoticeTarget } from "./PaymentNoticeDialog.tsx";
+import { CancelRequestDialog, type CancelRequestTarget } from "./CancelRequestDialog.tsx";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
 import { useOutbox } from "../../hooks/useOutbox.ts";
 import { useOnline } from "../../hooks/useOnline.ts";
@@ -60,6 +61,7 @@ interface MerchantOrderItem {
   opsStatus?: "PENDING" | "APPROVED" | "REJECTED";
   opsNote?: string | null;
   courierAccept?: string;
+  cancelRequest?: string | null;
   failureReason?: string | null;
   etaMinutes?: number | null;
   etaSetAt?: string | null;
@@ -106,6 +108,8 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [chatInput, setChatInput] = useState("");
   const [chatPhoto, setChatPhoto] = useState("");
   const [noticeFor, setNoticeFor] = useState<PaymentNoticeTarget | null>(null);
+  const [cancelFor, setCancelFor] = useState<CancelRequestTarget | null>(null);
+  const [supportPhone, setSupportPhone] = useState("");
 
   async function loadOrders(silent = false) {
     if (!silent) setLoading(true);
@@ -136,6 +140,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
         if (data.ok && data.intake) {
           setIntakeStatus(data.intake);
         }
+        if (typeof data.paymentSettings?.supportPhone === "string") setSupportPhone(data.paymentSettings.supportPhone);
       } catch {
         // Fallback to accepting
       }
@@ -538,6 +543,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                     <TableCell>المندوب المعين</TableCell>
                     <TableCell>الرسوم</TableCell>
                     <TableCell>إشعار الدفع</TableCell>
+                    <TableCell>إلغاء</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -586,11 +592,14 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                       <TableCell>
                         <PaymentNoticeCell order={o} onUpload={() => setNoticeFor({ orderId: o.orderId, trackingNumber: o.trackingNumber, feeAmount: o.feeAmount })} />
                       </TableCell>
+                      <TableCell>
+                        <CancelCell order={o} supportPhone={supportPhone} onCancel={() => setCancelFor({ orderId: o.orderId, trackingNumber: o.trackingNumber })} />
+                      </TableCell>
                     </TableRow>
                   ))}
                   {filteredOrders.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                      <TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>
                         لا توجد طلبات مطابقة للبحث.
                       </TableCell>
                     </TableRow>
@@ -654,8 +663,31 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
           </CardContent>
         </Card>
       )}
+      <CancelRequestDialog order={cancelFor} supportPhone={supportPhone} onClose={() => setCancelFor(null)} onDone={() => void loadOrders(true)} />
       <PaymentNoticeDialog order={noticeFor} onClose={() => setNoticeFor(null)} onDone={() => void loadOrders(true)} />
     </DashboardShell>
+  );
+}
+
+/** The store may ask for a cancel until a courier accepts; afterwards it phones Operations. */
+function CancelCell({ order, supportPhone, onCancel }: { order: MerchantOrderItem; supportPhone: string; onCancel: () => void }) {
+  if (["CANCELLED", "DELIVERED", "DELIVERY_FAILED", "RETURNED_TO_SENDER"].includes(order.status)) {
+    return <Typography variant="caption" color="text.secondary">—</Typography>;
+  }
+  if (order.cancelRequest === "PENDING") return <Chip label="بانتظار قرار العمليات" size="small" color="warning" />;
+  if (order.cancelRequest === "REJECTED") return <Chip label="رفضت العمليات الإلغاء" size="small" color="error" />;
+  const open = ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"].includes(order.status);
+  if (open && order.courierAccept !== "ACCEPTED" && order.opsStatus !== "REJECTED") {
+    return (
+      <Button size="small" color="error" variant="outlined" onClick={onCancel} sx={{ whiteSpace: "nowrap" }}>
+        إلغاء الطلب
+      </Button>
+    );
+  }
+  return (
+    <Typography variant="caption" color="text.secondary">
+      للإلغاء اتصل بالعمليات{supportPhone ? <> <a href={`tel:${supportPhone}`}>{supportPhone}</a></> : ""}
+    </Typography>
   );
 }
 

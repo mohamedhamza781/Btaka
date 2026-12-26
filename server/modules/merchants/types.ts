@@ -56,6 +56,8 @@ export interface B2BOrder {
   opsStatus?: string;
   opsNote?: string | null;
   courierAccept?: string;
+  /** PENDING while the store waits for Operations to decide on its cancel request. */
+  cancelRequest?: string | null;
   failureReason?: string | null;
   receipt: PaymentReceipt | null;
   /** Set when several parcels were paid with one transfer (Story 30). */
