@@ -663,10 +663,10 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     return () => window.clearInterval(timer);
   }, [assignmentDialogId]);
   const activeOrders = dashboard?.activeOrders ?? [];
-  // An unanswered or pending-rejection assignment is shown only in the approval list, never twice (Story 25).
-  const pendingOrders = activeOrders.filter(
-    (o) => o.courierAccept === "PENDING" || o.courierAccept === "REJECT_PENDING",
-  );
+  // An unanswered assignment is shown only in the approval list, never twice (Story 25).
+  const pendingOrders = activeOrders.filter((o) => o.courierAccept === "PENDING");
+  // Orders this courier already declined wait for Operations: they stay out of every list and come back only if Operations refuse the decline.
+  const declinedCount = activeOrders.filter((o) => o.courierAccept === "REJECT_PENDING").length;
   const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING" && o.courierAccept !== "REJECT_PENDING") ?? null;
   const availableOrders = dashboard?.availableOrders ?? [];
   const historyOrders = dashboard?.historyOrders ?? [];
@@ -873,6 +873,11 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               />
             </KpiGrid>
 
+            {declinedCount > 0 && (
+              <Typography variant="caption" color="text.secondary" align="center" display="block">
+                لديك {declinedCount} طلب اعتذرت عنه بانتظار قرار العمليات
+              </Typography>
+            )}
             {/* Pending Assigned Orders Awaiting Driver Acceptance */}
             {pendingOrders.length > 0 && (
               <Stack spacing={1.5}>

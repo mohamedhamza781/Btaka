@@ -618,6 +618,10 @@ export const adminSchemas = {
       sortingAddress: text(300).optional(),
       /** Requests sent together for one courier carry the same id, so the courier gets one request. */
       batchId: text(64).optional(),
+      /** False when more requests of the same batch follow, so the courier is alerted once for the whole batch. */
+      notify: z.boolean().optional(),
+      /** How many orders the whole batch holds, used in the one alert the courier gets. */
+      batchCount: z.number().int().min(1).max(500).optional(),
     }),
   },
   createSortingHub: {

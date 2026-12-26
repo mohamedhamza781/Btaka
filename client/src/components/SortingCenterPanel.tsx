@@ -206,7 +206,10 @@ export function SortingCenterPanel({
         }
         for (const [key, ids] of byFee) requests.push({ courierId: a.courierId, ids, key });
       }
-      for (const a of requests) {
+      const totalFor = (courierId: string) =>
+        requests.filter((r) => r.courierId === courierId).reduce((sum, r) => sum + r.ids.length, 0);
+      for (const [index, a] of requests.entries()) {
+        const lastForCourier = !requests.slice(index + 1).some((r) => r.courierId === a.courierId);
         const res = await fetch("/api/admin/sorting", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -216,6 +219,8 @@ export function SortingCenterPanel({
             courierId: a.courierId,
             hubName,
             batchId: batchByCourier.get(a.courierId),
+            notify: lastForCourier,
+            batchCount: totalFor(a.courierId),
             ...(a.key === "pct" ? { useCommission: true } : { driverFee: Number(a.key) }),
           }),
         });
@@ -257,7 +262,7 @@ export function SortingCenterPanel({
       }
       let message: string | undefined;
       const batchId = courierId ? crypto.randomUUID() : undefined;
-      for (const [key, ids] of byFee) {
+      for (const [index, [key, ids]] of [...byFee.entries()].entries()) {
         const res = await fetch("/api/admin/sorting", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -265,7 +270,7 @@ export function SortingCenterPanel({
             orderIds: ids,
             stage,
             ...(courierId ? { courierId } : {}),
-            ...(batchId ? { batchId } : {}),
+            ...(batchId ? { batchId, notify: index === byFee.size - 1, batchCount: orderIds.length } : {}),
             ...(hubName ? { hubName } : {}),
             ...(key === "pct" ? { useCommission: true } : key !== "" ? { driverFee: Number(key) } : {}),
           }),

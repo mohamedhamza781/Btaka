@@ -58,6 +58,7 @@ import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
 import { CurrencyText, TableActionsCell } from "../../components/TablePrimitives.tsx";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
+import { triggerOrderAlert } from "../../utils/alertFeedback.ts";
 import {
   PaymentReceiptSection,
   type OrderPaymentInfo,
@@ -388,6 +389,7 @@ export function AdminView() {
   );
 
   useRealtimeNotifications("admin", "admin", (ev) => {
+    if (ev.eventType === "NEW_B2B_ORDER" || ev.eventType === "NEW_B2C_ORDER") triggerOrderAlert();
     showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
     void loadOverview();
   });

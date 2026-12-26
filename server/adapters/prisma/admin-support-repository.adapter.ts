@@ -770,13 +770,22 @@ export class PrismaAdminSupportRepository
     orderId: string,
     decision: "APPROVED" | "REJECTED",
     note?: string,
-  ): Promise<{ ok: true; courierId: string | null; trackingNumber: string } | { ok: false }> {
+  ): Promise<{ ok: true; courierId: string | null; trackingNumber: string; backTo: "SORTING" | "PICKUP" | null } | { ok: false }> {
     return prisma.$transaction(async (tx: Tx) => {
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order || order.courierAccept !== "REJECT_PENDING") {
         return { ok: false as const };
       }
       if (decision === "APPROVED") {
+        // A sorted order goes back to the sorting section so Operations pick another courier there:
+        // a rejected delivery from the sorting point returns to the sorting point, a rejected
+        // pickup returns to the list of orders waiting to be sent to sorting.
+        const sortingReset =
+          order.sortingStage === "SORTED_FOR_DELIVERY"
+            ? { sortingStage: "IN_SORTING_CENTER", assignBatchId: null, driverFee: null }
+            : order.sortingStage === "PICKUP_FOR_SORTING"
+              ? { sortingStage: null, assignBatchId: null, driverFee: null }
+              : {};
         await tx.order.update({
           where: { id: orderId },
           data: {
@@ -784,6 +793,7 @@ export class PrismaAdminSupportRepository
             courierAccept: "NONE",
             status: "AWAITING_COURIER_ASSIGNMENT",
             failureReason: null,
+            ...sortingReset,
           },
         });
         await tx.orderTimelineEvent.create({
@@ -809,7 +819,15 @@ export class PrismaAdminSupportRepository
           },
         });
       }
-      return { ok: true as const, courierId: order.courierId, trackingNumber: order.trackingNumber };
+      const backTo =
+        decision !== "APPROVED"
+          ? null
+          : order.sortingStage === "SORTED_FOR_DELIVERY"
+            ? ("SORTING" as const)
+            : order.sortingStage === "PICKUP_FOR_SORTING"
+              ? ("PICKUP" as const)
+              : null;
+      return { ok: true as const, courierId: order.courierId, trackingNumber: order.trackingNumber, backTo };
     });
   }
 

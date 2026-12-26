@@ -1747,6 +1747,7 @@ adminRouter.post(
 
     let courierId: string | null = null;
     let trackingNumber = orderId;
+    let backTo: "SORTING" | "PICKUP" | null = null;
 
     if (prismaAdminRepo) {
       const out = await prismaAdminRepo.decideCourierReject(orderId, decision, note);
@@ -1756,6 +1757,7 @@ adminRouter.post(
       }
       courierId = out.courierId;
       trackingNumber = out.trackingNumber;
+      backTo = out.backTo;
     } else {
       const memOrder = b2cOrders.find((o) => o.orderId === orderId) as
         | ((typeof b2cOrders)[number] & { courierAccept?: string; failureReason?: string | null })
@@ -1815,14 +1817,18 @@ adminRouter.post(
       decision,
       messageAr:
         decision === "APPROVED"
-          ? "تمت الموافقة على رفض المندوب — يمكنك الآن إسناده لمندوب جديد أو إرساله للجميع"
+          ? backTo === "SORTING"
+            ? "تمت الموافقة على رفض المندوب — رجع الطلب لقسم الفرز، حدّد له مندوب توصيل جديداً من هناك"
+            : backTo === "PICKUP"
+              ? "تمت الموافقة على رفض المندوب — رجع الطلب لقسم الفرز (الخطوة 1)، حدّد له مندوب استلام جديداً"
+              : "تمت الموافقة على رفض المندوب — يمكنك الآن إسناده لمندوب جديد أو إرساله للجميع"
           : "تم رفض اعتذار المندوب وإبقاء الطلب مسنداً إليه",
     });
   },
 );
 
 adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, res) => {
-  const { orderIds, stage, courierId, hubName, driverFee, sortingAddress, batchId, useCommission } = req.body as {
+  const { orderIds, stage, courierId, hubName, driverFee, sortingAddress, batchId, useCommission, notify, batchCount } = req.body as {
     orderIds: string[];
     stage: "PICKUP_FOR_SORTING" | "IN_SORTING_CENTER" | "SORTED_FOR_DELIVERY";
     courierId?: string;
@@ -1831,6 +1837,8 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
     useCommission?: boolean;
     sortingAddress?: string;
     batchId?: string;
+    notify?: boolean;
+    batchCount?: number;
   };
   if (stage === "SORTED_FOR_DELIVERY" && !courierId) {
     res.status(400).json({ ok: false, messageAr: "يرجى اختيار مندوب التوصيل لإسناد طلبات الفرز" });
@@ -1899,20 +1907,22 @@ adminRouter.post("/sorting", validate(adminSchemas.sortingStage), async (req, re
     occurredAt: new Date(),
   });
 
-  if (courierId) {
-    const feeNote = typeof driverFee === "number" ? ` أجرتك: ${driverFee} ₪ للطلب.` : "";
+  if (courierId && notify !== false) {
+    // One alert per batch: its count covers every request sent together for this courier.
+    const total = batchCount ?? updatedIds.length;
+    const feeNote = total === updatedIds.length && typeof driverFee === "number" ? ` أجرتك: ${driverFee} ₪ للطلب.` : "";
     publishNotification({
       channel: "courier",
       targetId: courierId,
       eventType: "PARCEL_ASSIGNED",
       titleAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `استلام ${updatedIds.length} طلب من المتجر للفرز${hubName ? ` (${hubName})` : ""}`
-          : `إسناد ${updatedIds.length} طلب للتوصيل من الفرز${hubName ? ` (${hubName})` : ""}`,
+          ? `استلام ${total} طلب من المتجر للفرز${hubName ? ` (${hubName})` : ""}`
+          : `إسناد ${total} طلب للتوصيل من الفرز${hubName ? ` (${hubName})` : ""}`,
       bodyAr:
         stage === "PICKUP_FOR_SORTING"
-          ? `يرجى استلام ${updatedIds.length} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.${feeNote}`
-          : `تم فرز ${updatedIds.length} طلب وإسنادها إليك للتوصيل للزبائن.${feeNote}`,
+          ? `يرجى استلام ${total} طلب من المتجر وإيصالها إلى نقطة الفرز${hubName ? ` (${hubName})` : ""}.${feeNote}`
+          : `تم فرز ${total} طلب وإسنادها إليك للتوصيل للزبائن.${feeNote}`,
       orderId: updatedIds[0],
     });
   }

@@ -60,6 +60,7 @@ import { AdBannerManager } from "../../components/AdBannerManager.tsx";
 import type { AdBannerItem } from "../../components/AdBannerCarousel.tsx";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { useRealtimeNotifications } from "../../hooks/useRealtimeNotifications.ts";
+import { triggerOrderAlert } from "../../utils/alertFeedback.ts";
 import { useNotify } from "../../components/NotificationProvider.tsx";
 import {
   PaymentReceiptSection,
@@ -356,6 +357,8 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     "ops",
     staff?.userId ?? "ops-monitor",
     (ev) => {
+      // Every new order from a store or a customer rings once so Operations notice it at once.
+      if (ev.eventType === "NEW_B2B_ORDER" || ev.eventType === "NEW_B2C_ORDER") triggerOrderAlert();
       showToast(`${ev.titleAr}: ${ev.bodyAr}`, "info");
       void loadData();
     },
