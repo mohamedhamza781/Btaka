@@ -40,7 +40,6 @@ import {
   Inventory2Outlined as ParcelIcon,
   LocationOnOutlined as LocationIcon,
   Logout as LogoutIcon,
-  MapOutlined as MapIcon,
   NotificationsActiveOutlined as SoundIcon,
   PersonOutline as ProfileIcon,
   SupportAgentOutlined as SupportIcon,
@@ -305,12 +304,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [dashboard, setDashboard] = useState<DriverDashboardData | null>(null);
   const [availability, setAvailability] = useState<AvailabilityMode>("AVAILABLE");
   const [activeParcel, setActiveParcel] = useState<DriverOrder | null>(null);
-  // A non-urgent parcel is collected and handed to the sorting centre; the delivery leg starts after sorting.
-  const fromSorting = activeParcel?.sortingStage === "SORTED_FOR_DELIVERY";
-  const toSorting =
-    activeParcel !== null &&
-    activeParcel.serviceType !== "EXPRESS" &&
-    (!activeParcel.sortingStage || activeParcel.sortingStage === "PICKUP_FOR_SORTING");
 
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -318,6 +311,8 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const [historyFilter, setHistoryFilter] = useState<"ALL" | "DELIVERED" | "FAILED">("ALL");
 
   const [failOpen, setFailOpen] = useState(false);
+  // The parcel a failed delivery is being recorded for (several can be open together).
+  const [failTarget, setFailTarget] = useState<DriverOrder | null>(null);
   const [failReason, setFailReason] = useState(FAIL_REASONS[0]);
   const [rejectTargetOrderId, setRejectTargetOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -398,7 +393,11 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         setBankAccountNumber(data.courier.bankAccountNumber ?? "");
         setWalletNumber(data.courier.walletNumber ?? "");
         if (activeParcel) {
-          const updated = next.activeOrders.find((o) => o.orderId === activeParcel.orderId) ?? null;
+          // A finished parcel closes only its own page: another accepted parcel takes its place, if any.
+          const updated =
+            next.activeOrders.find((o) => o.orderId === activeParcel.orderId) ??
+            next.activeOrders.find((o) => o.courierAccept !== "PENDING" && o.courierAccept !== "REJECT_PENDING") ??
+            null;
           setActiveParcel(updated);
         }
       }
@@ -450,14 +449,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
       void loadDashboard();
     },
   );
-
-  function openMap(address: AddressInfo) {
-    const query = encodeURIComponent(
-      `${address.area || "Gaza"} ${address.details || ""} Gaza Strip`,
-    );
-    const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
 
   /** Sends a courier action; without a connection it says so and returns null. */
   async function postCourier(path: string, body: object) {
@@ -513,7 +504,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
     const data = await postCourier("handover-sorting", { orderId });
     if (!data) return;
     if (data.ok) {
-      setActiveParcel(null);
       showDialog({
         kind: "success",
         title: "تم التسليم للفرز",
@@ -544,7 +534,6 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         message: "مرحلة هذا الطرد تحدّثت من قبل، ربما من العمليات. تم تحديث الشاشة.",
       });
     } else if (targetStatus === "DELIVERED") {
-      setActiveParcel(null);
       showDialog({
         kind: "success",
         title: "تم التوصيل والتسليم بنجاح",
@@ -564,12 +553,13 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   }
 
   async function handleConfirmFail() {
-    if (!activeParcel) return;
-    const tn = activeParcel.trackingNumber;
-    const data = await postCourier("fail", { orderId: activeParcel.orderId, reason: failReason });
+    const target = failTarget ?? activeParcel;
+    if (!target) return;
+    const tn = target.trackingNumber;
+    const data = await postCourier("fail", { orderId: target.orderId, reason: failReason });
     if (data?.ok) {
       setFailOpen(false);
-      setActiveParcel(null);
+      setFailTarget(null);
       showDialog({
         kind: "warning",
         title: "تم تسجيل تعذر التسليم",
@@ -697,6 +687,215 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   });
   const periodEarnings = periodOrders.reduce((s, o) => s + o.driverFee, 0);
   const periodAvg = periodOrders.length > 0 ? Math.round((periodEarnings / periodOrders.length) * 10) / 10 : 0;
+
+  /** One parcel's details and its own pickup / delivery buttons. */
+  function renderParcel(p: DriverOrder) {
+    // A non-urgent parcel is collected and handed to the sorting centre; the delivery leg starts after sorting.
+    const fromSorting = p.sortingStage === "SORTED_FOR_DELIVERY";
+    const toSorting =
+      p.serviceType !== "EXPRESS" && (!p.sortingStage || p.sortingStage === "PICKUP_FOR_SORTING");
+    return (
+      <Stack spacing={2} key={p.orderId}>
+            {/* Parcel Info */}
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  معلومات الطرد
+                </Typography>
+                <Typography variant="body2" fontWeight={700}>
+                  {p.parcelBrief}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  نوع الخدمة: {p.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي"}
+                </Typography>
+              </CardContent>
+            </Card>
+
+            {/* Pickup Point: the store, or the sorting point on the delivery leg of a sorted parcel */}
+            {fromSorting ? (
+              <SortingPointCard title="نقطة الاستلام (نقطة الفرز)" order={p} />
+            ) : (
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+                  <LocationIcon color="primary" fontSize="small" />
+                  <Typography variant="subtitle2" fontWeight={800}>
+                    {toSorting ? "نقطة الاستلام (المتجر)" : "نقطة الاستلام (المُرسِل)"}
+                  </Typography>
+                </Stack>
+                <Typography variant="body2" fontWeight={700}>
+                  {p.sender.name} — {p.sender.phone}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                  {p.sender.address?.area} · {p.sender.address?.details}
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CallIcon />}
+                    href={`tel:${p.sender.phone}`}
+                  >
+                    اتصال
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+            )}
+
+            {/* Delivery Point: the sorting point while the courier is bringing the parcel to sorting */}
+            {toSorting ? (
+              <SortingPointCard title="نقطة التسليم (نقطة الفرز)" order={p} />
+            ) : (
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+                  <LocationIcon color="warning" fontSize="small" />
+                  <Typography variant="subtitle2" fontWeight={800}>
+                    نقطة التسليم (المستلِم)
+                  </Typography>
+                </Stack>
+                <Typography variant="body2" fontWeight={700}>
+                  {p.recipient.name} — {p.recipient.phone}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                  {p.recipient.address?.area} · {p.recipient.address?.details}
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CallIcon />}
+                    href={`tel:${p.recipient.phone}`}
+                  >
+                    اتصال
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+            )}
+
+            {/* Financial & COD */}
+            <Card variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  التفاصيل المالية والتحصيل (COD)
+                </Typography>
+                <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                  <Typography variant="body2">أجرتك المحددة للتوصيل</Typography>
+                  <Typography fontWeight={800} color="primary">{p.driverFee} ₪</Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  جهة الدفع: {FEE_PAYER_LABELS[p.feePayer] ?? p.feePayer}
+                </Typography>
+                <Divider sx={{ my: 1 }} />
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography fontWeight={800}>المطلوب تحصيله نقداً (COD)</Typography>
+                  <Typography variant="h6" fontWeight={800} color={p.codAmount > 0 ? "warning.main" : "success.main"}>
+                    {p.codAmount} ₪
+                  </Typography>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {/* Sequential Lifecycle Buttons */}
+            <Stack spacing={1.25}>
+              {p.courierAccept === "PENDING" ? (
+                <>
+                  <Alert severity="info" sx={{ borderRadius: 2 }}>
+                    تم إسناد هذا الطرد إليك من العمليات — يرجى القبول لبدء مراحل التوصيل أو الاعتذار ليتم إسناده لسائق آخر.
+                  </Alert>
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="contained"
+                    color="primary"
+                    onClick={() => void handleRespondAssignment(p.orderId, "ACCEPTED")}
+                    sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                  >
+                    قبول الطلب وبدء التوصيل
+                  </Button>
+                  <Button
+                    fullWidth
+                    size="large"
+                    variant="outlined"
+                    color="error"
+                    onClick={() => void handleRespondAssignment(p.orderId, "REJECTED")}
+                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
+                  >
+                    رفض / اعتذار عن الطلب
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {toSorting && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      طلب غير مستعجل: استلمه وسلّمه لنقطة الفرز{p.sortingHub ? ` (${p.sortingHub})` : ""}،
+                      ثم توجّه العمليات مندوب التوصيل حسب المنطقة.
+                    </Alert>
+                  )}
+                  {fromSorting && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      استلم الطرد من نقطة الفرز{p.sortingHub ? ` (${p.sortingHub})` : ""} ثم وصّله للمستلم.
+                    </Alert>
+                  )}
+                  {p.status === "COURIER_ASSIGNED" && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      onClick={() => void handleLifecycleStep(p.orderId, "PARCEL_PICKED_UP")}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      {fromSorting ? "1. تم الاستلام من الفرز" : "1. استلمت الطرد من المُرسِل"}
+                    </Button>
+                  )}
+                  {toSorting && (p.status === "PARCEL_PICKED_UP" || p.status === "OUT_FOR_DELIVERY") && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      color="success"
+                      startIcon={<CheckIcon />}
+                      onClick={() => void handleHandoverSorting(p.orderId)}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      2. تم التسليم للفرز
+                    </Button>
+                  )}
+                  {!toSorting &&
+                    (p.status === "PARCEL_PICKED_UP" || p.status === "OUT_FOR_DELIVERY") && (
+                    <Button
+                      fullWidth
+                      size="large"
+                      variant="contained"
+                      color="success"
+                      startIcon={<CheckIcon />}
+                      onClick={() => void handleLifecycleStep(p.orderId, "DELIVERED")}
+                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
+                    >
+                      {fromSorting ? "2. تم التوصيل للشخص المستلم" : "2. سلّمت الطرد للمستلم"}
+                    </Button>
+                  )}
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    color="error"
+                    startIcon={<FailIcon />}
+                    onClick={() => { setFailTarget(p); setFailOpen(true); }}
+                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
+                  >
+                    تعذر التسليم (مرتجع للمُرسِل)
+                  </Button>
+                </>
+              )}
+            </Stack>
+      </Stack>
+    );
+  }
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: primaryActive ? 20 : 12 }}>
@@ -1779,241 +1978,43 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           },
         }}
       >
-        {activeParcel && (
-          <Stack spacing={2}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Stack direction="row" spacing={1} alignItems="center">
-                <IconButton size="small" onClick={() => setActiveParcel(null)}>
-                  <ArrowBackIcon />
-                </IconButton>
-                <Typography variant="h6" fontWeight={800}>
-                  {activeParcel.trackingNumber}
-                </Typography>
+        {activeParcel && (() => {
+          // Several accepted parcels are all shown together, each with its own buttons.
+          const together = activeParcel.courierAccept !== "PENDING" && acceptedOrders.length > 1;
+          const parcels = together ? acceptedOrders : [activeParcel];
+          return (
+            <Stack spacing={2}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <IconButton size="small" onClick={() => setActiveParcel(null)}>
+                    <ArrowBackIcon />
+                  </IconButton>
+                  <Typography variant="h6" fontWeight={800}>
+                    {together ? `طرودك النشطة (${parcels.length})` : activeParcel.trackingNumber}
+                  </Typography>
+                </Stack>
+                {!together && (
+                  <Chip size="small" label={stageLabel(activeParcel).label} color={stageLabel(activeParcel).color} />
+                )}
               </Stack>
-              <Chip
-                size="small"
-                label={stageLabel(activeParcel).label}
-                color={stageLabel(activeParcel).color}
-              />
-            </Stack>
-
-            {/* Parcel Info */}
-            <Card variant="outlined" sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
-                  معلومات الطرد
-                </Typography>
-                <Typography variant="body2" fontWeight={700}>
-                  {activeParcel.parcelBrief}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  نوع الخدمة: {activeParcel.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي"}
-                </Typography>
-              </CardContent>
-            </Card>
-
-            {/* Pickup Point: the store, or the sorting point on the delivery leg of a sorted parcel */}
-            {fromSorting ? (
-              <SortingPointCard title="نقطة الاستلام (نقطة الفرز)" order={activeParcel} />
-            ) : (
-            <Card variant="outlined" sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 2 }}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
-                  <LocationIcon color="primary" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={800}>
-                    {toSorting ? "نقطة الاستلام (المتجر)" : "نقطة الاستلام (المُرسِل)"}
-                  </Typography>
-                </Stack>
-                <Typography variant="body2" fontWeight={700}>
-                  {activeParcel.sender.name} — {activeParcel.sender.phone}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
-                  {activeParcel.sender.address?.area} · {activeParcel.sender.address?.details}
-                </Typography>
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    fullWidth
-                    size="small"
-                    variant="outlined"
-                    startIcon={<CallIcon />}
-                    href={`tel:${activeParcel.sender.phone}`}
-                  >
-                    اتصال
-                  </Button>
-                  <Button
-                    fullWidth
-                    size="small"
-                    variant="outlined"
-                    startIcon={<MapIcon />}
-                    onClick={() => openMap(activeParcel.sender.address)}
-                  >
-                    فتح الخريطة
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-            )}
-
-            {/* Delivery Point: the sorting point while the courier is bringing the parcel to sorting */}
-            {toSorting ? (
-              <SortingPointCard title="نقطة التسليم (نقطة الفرز)" order={activeParcel} />
-            ) : (
-            <Card variant="outlined" sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 2 }}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
-                  <LocationIcon color="warning" fontSize="small" />
-                  <Typography variant="subtitle2" fontWeight={800}>
-                    نقطة التسليم (المستلِم)
-                  </Typography>
-                </Stack>
-                <Typography variant="body2" fontWeight={700}>
-                  {activeParcel.recipient.name} — {activeParcel.recipient.phone}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
-                  {activeParcel.recipient.address?.area} · {activeParcel.recipient.address?.details}
-                </Typography>
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    fullWidth
-                    size="small"
-                    variant="outlined"
-                    startIcon={<CallIcon />}
-                    href={`tel:${activeParcel.recipient.phone}`}
-                  >
-                    اتصال
-                  </Button>
-                  <Button
-                    fullWidth
-                    size="small"
-                    variant="outlined"
-                    startIcon={<MapIcon />}
-                    onClick={() => openMap(activeParcel.recipient.address)}
-                  >
-                    فتح الخريطة
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-            )}
-
-            {/* Financial & COD */}
-            <Card variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
-              <CardContent sx={{ p: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
-                  التفاصيل المالية والتحصيل (COD)
-                </Typography>
-                <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-                  <Typography variant="body2">أجرتك المحددة للتوصيل</Typography>
-                  <Typography fontWeight={800} color="primary">{activeParcel.driverFee} ₪</Typography>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  جهة الدفع: {FEE_PAYER_LABELS[activeParcel.feePayer] ?? activeParcel.feePayer}
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Typography fontWeight={800}>المطلوب تحصيله نقداً (COD)</Typography>
-                  <Typography variant="h6" fontWeight={800} color={activeParcel.codAmount > 0 ? "warning.main" : "success.main"}>
-                    {activeParcel.codAmount} ₪
-                  </Typography>
-                </Stack>
-              </CardContent>
-            </Card>
-
-            {/* Sequential Lifecycle Buttons */}
-            <Stack spacing={1.25}>
-              {activeParcel.courierAccept === "PENDING" ? (
-                <>
-                  <Alert severity="info" sx={{ borderRadius: 2 }}>
-                    تم إسناد هذا الطرد إليك من العمليات — يرجى القبول لبدء مراحل التوصيل أو الاعتذار ليتم إسناده لسائق آخر.
-                  </Alert>
-                  <Button
-                    fullWidth
-                    size="large"
-                    variant="contained"
-                    color="primary"
-                    onClick={() => void handleRespondAssignment(activeParcel.orderId, "ACCEPTED")}
-                    sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
-                  >
-                    قبول الطلب وبدء التوصيل
-                  </Button>
-                  <Button
-                    fullWidth
-                    size="large"
-                    variant="outlined"
-                    color="error"
-                    onClick={() => void handleRespondAssignment(activeParcel.orderId, "REJECTED")}
-                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
-                  >
-                    رفض / اعتذار عن الطلب
-                  </Button>
-                </>
-              ) : (
-                <>
-                  {toSorting && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>
-                      طلب غير مستعجل: استلمه وسلّمه لنقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""}،
-                      ثم توجّه العمليات مندوب التوصيل حسب المنطقة.
-                    </Alert>
-                  )}
-                  {fromSorting && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>
-                      استلم الطرد من نقطة الفرز{activeParcel.sortingHub ? ` (${activeParcel.sortingHub})` : ""} ثم وصّله للمستلم.
-                    </Alert>
-                  )}
-                  {activeParcel.status === "COURIER_ASSIGNED" && (
-                    <Button
-                      fullWidth
-                      size="large"
-                      variant="contained"
-                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "PARCEL_PICKED_UP")}
-                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
-                    >
-                      {fromSorting ? "1. تم الاستلام من الفرز" : "1. استلمت الطرد من المُرسِل"}
-                    </Button>
-                  )}
-                  {toSorting && (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
-                    <Button
-                      fullWidth
-                      size="large"
-                      variant="contained"
-                      color="success"
-                      startIcon={<CheckIcon />}
-                      onClick={() => void handleHandoverSorting(activeParcel.orderId)}
-                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
-                    >
-                      2. تم التسليم للفرز
-                    </Button>
-                  )}
-                  {!toSorting &&
-                    (activeParcel.status === "PARCEL_PICKED_UP" || activeParcel.status === "OUT_FOR_DELIVERY") && (
-                    <Button
-                      fullWidth
-                      size="large"
-                      variant="contained"
-                      color="success"
-                      startIcon={<CheckIcon />}
-                      onClick={() => void handleLifecycleStep(activeParcel.orderId, "DELIVERED")}
-                      sx={{ py: 1.5, borderRadius: 2, fontWeight: 800 }}
-                    >
-                      {fromSorting ? "2. تم التوصيل للشخص المستلم" : "2. سلّمت الطرد للمستلم"}
-                    </Button>
-                  )}
-
-                  <Button
-                    fullWidth
-                    variant="outlined"
-                    color="error"
-                    startIcon={<FailIcon />}
-                    onClick={() => setFailOpen(true)}
-                    sx={{ py: 1.25, borderRadius: 2, fontWeight: 700 }}
-                  >
-                    تعذر التسليم (مرتجع للمُرسِل)
-                  </Button>
-                </>
+              {parcels.map((p, index) =>
+                together ? (
+                  <Box key={p.orderId} sx={{ border: "2px solid #1D41A1", borderRadius: 3, p: 1.5 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                      <Typography fontWeight={900}>
+                        {index + 1}. {p.trackingNumber}
+                      </Typography>
+                      <Chip size="small" label={stageLabel(p).label} color={stageLabel(p).color} />
+                    </Stack>
+                    {renderParcel(p)}
+                  </Box>
+                ) : (
+                  renderParcel(p)
+                ),
               )}
             </Stack>
-          </Stack>
-        )}
+          );
+        })()}
       </Drawer>
 
       {/* Delivery Failed Reasons Dialog */}
