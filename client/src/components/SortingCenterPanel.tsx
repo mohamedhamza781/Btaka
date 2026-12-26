@@ -164,8 +164,12 @@ export function SortingCenterPanel({
   // A standard order Operations already handed to a courier the ordinary way can still be moved into sorting.
   const waitsForSorting = (o: BoardOrder) =>
     !o.sortingStage && ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED"].includes(o.status);
+  // Marked as sorted for delivery but with no courier left (an earlier decline was accepted): back in sorting.
+  const unassignedSorted = (o: BoardOrder) =>
+    o.sortingStage === "SORTED_FOR_DELIVERY" && o.status === "AWAITING_COURIER_ASSIGNMENT";
   const isWaitingOrSorting = (o: BoardOrder) =>
     waitsForSorting(o) ||
+    unassignedSorted(o) ||
     o.sortingStage === "PICKUP_FOR_SORTING" ||
     o.sortingStage === "IN_SORTING_CENTER" ||
     declinedDelivery(o);
@@ -178,7 +182,7 @@ export function SortingCenterPanel({
   const readyToSort = b2bStandard.filter(waitsForSorting);
 
   const inSorting = b2bStandard.filter(
-    (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER" || declinedDelivery(o),
+    (o) => o.sortingStage === "PICKUP_FOR_SORTING" || o.sortingStage === "IN_SORTING_CENTER" || declinedDelivery(o) || unassignedSorted(o),
   );
 
   // Group in-sorting orders by (sortingHub / pickupArea -> deliveryArea)
