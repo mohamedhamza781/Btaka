@@ -1086,6 +1086,15 @@ export class PrismaAdminSupportRepository
   }
 
   /** Every registered customer with contact data, saved addresses and order history totals. */
+  /** Phones of the active customers among the given ids (one per number); suspended accounts get no campaign. */
+  async customerPhones(ids: string[]): Promise<string[]> {
+    const rows = await prisma.customer.findMany({
+      where: { id: { in: ids }, isActive: true },
+      select: { phone: true },
+    });
+    return Array.from(new Set(rows.map((r) => r.phone).filter((p): p is string => Boolean(p))));
+  }
+
   async listCustomers() {
     const [customers, orderStats, complaintStats] = await Promise.all([
       prisma.customer.findMany({

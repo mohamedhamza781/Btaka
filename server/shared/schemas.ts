@@ -498,6 +498,7 @@ export const adminSchemas = {
     body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
+  customerSms: { body: z.strictObject({ customerIds: z.array(id).min(1).max(1000), message: text(450).min(1) }) },
   merchantDues: { query: z.strictObject({ merchantId: id.optional(), party: z.enum(["ALL", "B2B", "B2C"]).optional() }) },
   returnToSender: {
     params: idParams("orderId"),

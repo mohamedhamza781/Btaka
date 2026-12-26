@@ -106,14 +106,32 @@ export function downloadWord(fileBase: string, doc: ExportDoc): void {
   save(wordHtml(doc), "application/msword", `${fileBase}.doc`);
 }
 
-/** Opens the print dialog, where the report can be saved as PDF. */
+/**
+ * Opens the print dialog, where the report can be saved as PDF. The report is printed from a hidden frame in the
+ * same page: a pop-up window is blocked by many browsers, and on phones it often prints blank.
+ */
 export function printPdf(doc: ExportDoc): void {
-  const win = window.open("", "_blank", "width=1000,height=720");
-  if (!win) return;
-  win.document.write(
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0;";
+  document.body.appendChild(frame);
+  const win = frame.contentWindow;
+  const page = frame.contentDocument;
+  if (!win || !page) {
+    frame.remove();
+    return;
+  }
+  page.open();
+  page.write(
     `<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>@page{size:A4 landscape;margin:12mm}${STYLE}</style></head><body>${body(doc)}</body></html>`,
   );
-  win.document.close();
-  win.focus();
-  win.print();
+  page.close();
+  const remove = () => frame.remove();
+  win.addEventListener("afterprint", () => setTimeout(remove, 500));
+  // Give the table a moment to lay out before the dialog opens; drop the frame even if the dialog never reports back.
+  setTimeout(() => {
+    win.focus();
+    win.print();
+    setTimeout(remove, 120_000);
+  }, 350);
 }

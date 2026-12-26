@@ -57,6 +57,7 @@ import {
 import { periodRange, summarizeCouriers, type Period } from "../dispatch/performance.ts";
 import { discountRepository } from "../pricing/discount-store.ts";
 import { normalizeCode } from "../pricing/discounts.ts";
+import { smsSender } from "../sms/sms-sender.ts";
 import { paymentBlocksDispatch } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 
@@ -231,7 +232,7 @@ const PERMISSION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/(refunds|finance)(\/|$)/, "refund:approve"],
   [/^\/couriers\/[^/]+\/bank$/, "refund:approve"],
   [/^\/(pricing|payment-settings|zones|zone-pricing)(\/|$)/, "pricing:edit"],
-  [/^\/(complaints|ads|merchant-messages)(\/|$)/, "support:manage"],
+  [/^\/(complaints|ads|merchant-messages|customers)(\/|$)/, "support:manage"],
 ];
 
 // Every admin route needs an active staff session; mutations also need a permission.
@@ -1254,6 +1255,47 @@ adminRouter.get("/customers", validate(), async (_req, res) => {
     return;
   }
   res.json({ ok: true, customers: await prismaAdminRepo.listCustomers() });
+});
+
+// Staff message customers by SMS: one customer, a hand-picked group, or everyone selected in the list.
+adminRouter.post("/customers/sms", validate(adminSchemas.customerSms), async (req, res) => {
+  const sms = smsSender();
+  if (!prismaAdminRepo || !sms) {
+    res.status(503).json({ ok: false, messageAr: "خدمة الرسائل النصية غير مفعلة حالياً" });
+    return;
+  }
+  const { customerIds, message } = req.body as { customerIds: string[]; message: string };
+  const phones = await prismaAdminRepo.customerPhones(customerIds);
+  let sent = 0;
+  let failed = 0;
+  // A few at a time keeps the provider happy without making a large campaign slow.
+  for (let i = 0; i < phones.length; i += 5) {
+    const results = await Promise.all(phones.slice(i, i + 5).map((phone) => sms.send(phone, message)));
+    for (const ok of results) {
+      if (ok) sent += 1;
+      else failed += 1;
+    }
+  }
+  const skipped = customerIds.length - phones.length;
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "CUSTOMER_SMS_SENT",
+    targetEntityId: customerIds.length === 1 ? customerIds[0] : "bulk",
+    beforeState: { selected: customerIds.length },
+    afterState: { sent, failed, skipped, length: message.length },
+    occurredAt: new Date(),
+  });
+  res.json({
+    ok: sent > 0 || phones.length === 0,
+    sent,
+    failed,
+    skipped,
+    messageAr:
+      sent === 0
+        ? "لم تُرسل أي رسالة، تحقق من إعدادات الرسائل النصية"
+        : `أُرسلت ${sent} رسالة${failed ? ` وفشل ${failed}` : ""}${skipped ? ` وتخطّينا ${skipped} (موقوف أو بدون رقم)` : ""}`,
+  });
 });
 
 adminRouter.get("/reports/couriers", validate(adminSchemas.courierReport), async (req, res) => {
