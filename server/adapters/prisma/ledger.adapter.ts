@@ -26,11 +26,8 @@ async function owed(tx: Tx, partyType: PartyType, partyId: string): Promise<numb
   const legs = partyType === "COURIER" ? await legFeeTotals(tx, { courierId: partyId }) : undefined;
   const totals = summarizeOrders(groups, commissionRatio(config?.driverCommissionPct), legs);
   if (partyType === "MERCHANT") {
-    const agreement = await tx.merchantAgreement.findUnique({
-      where: { merchantId: partyId },
-      select: { settlementMode: true },
-    });
-    return merchantSettlementOwed(totals.merchants.get(partyId), agreement?.settlementMode);
+    // Stores settle only the delivery fee they have not paid.
+    return merchantSettlementOwed(totals.merchants.get(partyId), "DELIVERY_ONLY");
   }
   const deductions = await tx.courierDeduction.findMany({
     where: { courierId: partyId, voidedAt: null },

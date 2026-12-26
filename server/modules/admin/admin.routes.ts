@@ -8,7 +8,7 @@ import { canAct, canSetStage, type StaffStage } from "../orders/state-guards.ts"
 import { catchAsyncErrors } from "../../shared/http-errors.ts";
 import { validate } from "../../shared/validation.ts";
 import { adminSchemas } from "../../shared/schemas.ts";
-import { currentStaff } from "../iam/accounts.ts";
+import { currentStaff, OPS_PERMISSIONS } from "../iam/accounts.ts";
 import { hashPassword, MIN_STAFF_PASSWORD_LENGTH } from "../iam/passwords.ts";
 import { forbidden, unauthorized } from "../iam/session.ts";
 import { PrismaAdminSupportRepository } from "../../adapters/prisma/admin-support-repository.adapter.ts";
@@ -644,9 +644,8 @@ adminRouter.post("/staff", validate(adminSchemas.createStaff), async (req, res) 
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const fullName = String(req.body?.fullName ?? "").trim();
   const roleName = String(req.body?.roleName ?? "OperationsMonitor").trim();
-  const permissions = Array.isArray(req.body?.permissions)
-    ? req.body.permissions.map(String)
-    : ["dispatch:assign"];
+  // Operations employees are never given permissions one by one: they all get the Operations set.
+  const permissions = [...OPS_PERMISSIONS];
   const shiftStart = typeof req.body?.shiftStart === "string" ? req.body.shiftStart : "08:00";
   const shiftEnd = typeof req.body?.shiftEnd === "string" ? req.body.shiftEnd : "16:00";
 
@@ -693,9 +692,6 @@ adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (
     forbidden(res);
     return;
   }
-  const permissions = Array.isArray(req.body?.permissions)
-    ? req.body.permissions.map(String)
-    : undefined;
   const isActive =
     typeof req.body?.isActive === "boolean" ? req.body.isActive : undefined;
   const shiftStart =
@@ -711,7 +707,6 @@ adminRouter.patch("/staff/:staffId", validate(adminSchemas.updateStaff), async (
   if (prismaAdminRepo) {
     const staff = await prismaAdminRepo.updateStaffUser(staffId, {
       fullName,
-      permissions,
       isActive,
       shiftStart,
       shiftEnd,
@@ -1366,7 +1361,7 @@ adminRouter.patch("/merchants/:merchantId/approval", validate(adminSchemas.merch
 });
 
 adminRouter.patch("/merchants/:merchantId/settlement-mode", validate(adminSchemas.merchantSettlementMode), async (req, res) => {
-  const mode = req.body.mode as "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY";
+  const mode = req.body.mode as "DELIVERY_ONLY";
   if (prismaAdminRepo && !(await prismaAdminRepo.setMerchantSettlementMode(req.params.merchantId, mode))) {
     res.status(404).json({ ok: false, messageAr: "المتجر غير موجود" });
     return;

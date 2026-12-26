@@ -27,6 +27,17 @@ export const STAFF_PERMISSIONS = [
   "audit:view",
 ];
 
+/**
+ * Everything an Operations employee needs, granted automatically: dispatch, order monitoring, complaints and the
+ * settings the Operations portal edits. Finance approvals, staff management and the audit log stay with the admin.
+ */
+export const OPS_PERMISSIONS = ["dispatch:assign", "orders:monitor", "support:manage", "pricing:edit"];
+
+/** An account that can manage staff is an admin and keeps its permissions; every other employee gets the Operations set. */
+export function staffPermissions(stored: readonly string[]): string[] {
+  return stored.includes("rbac:manage") ? [...stored] : [...OPS_PERMISSIONS];
+}
+
 type AccountKind = "staff" | "merchant" | "courier";
 
 // Demo accounts exist only for local development without a database.
@@ -100,7 +111,7 @@ async function findAccount(
       fullName: s.fullName ?? "",
       passwordHash: s.passwordHash,
       roleName: s.roleName,
-      permissions: s.permissions,
+      permissions: staffPermissions(s.permissions),
     }
   );
 }

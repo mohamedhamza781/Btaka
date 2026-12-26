@@ -1390,7 +1390,7 @@ export class PrismaAdminSupportRepository
     });
   }
 
-  async setMerchantSettlementMode(merchantId: string, mode: "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY") {
+  async setMerchantSettlementMode(merchantId: string, mode: "DELIVERY_ONLY") {
     const { count } = await prisma.merchantAgreement.updateMany({
       where: { merchantId },
       data: { settlementMode: mode },
@@ -1952,7 +1952,7 @@ export class PrismaAdminSupportRepository
           row.status === "DELIVERY_FAILED" ||
           Boolean(row.returnStage) ||
           (row.status === "CANCELLED" && (row.failureReason ?? "").includes("الإعادة")),
-        settlementMode: row.merchant?.agreement?.settlementMode ?? "DELIVERY_ONLY",
+        settlementMode: "DELIVERY_ONLY" as const,
         createdAt: row.createdAt,
         status: row.status,
         opsStatus: row.opsStatus,
@@ -2046,6 +2046,12 @@ export class PrismaAdminSupportRepository
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
     const returnSettlements = await this.approvedRefunds();
+    // A courier's weekly payout request stays open until a payout is recorded after it.
+    const lastPaidAt = new Map(
+      (
+        await prisma.payout.groupBy({ by: ["partyId"], where: { partyType: "COURIER" }, _max: { createdAt: true } })
+      ).map((p) => [p.partyId, p._max.createdAt]),
+    );
     const [paidCouriers, paidMerchants, deductedCouriers] = await Promise.all([
       ledger.paidByParty("COURIER"),
       ledger.paidByParty("MERCHANT"),
@@ -2098,6 +2104,10 @@ export class PrismaAdminSupportRepository
         bankName: c.bankName ?? "",
         bankAccountNumber: c.bankAccountNumber ?? "",
         walletNumber: c.walletNumber ?? "",
+        payoutRequestedAt:
+          c.lastPayoutRequestAt && (!lastPaidAt.get(c.id) || lastPaidAt.get(c.id)! < c.lastPayoutRequestAt)
+            ? c.lastPayoutRequestAt.toISOString()
+            : null,
         activeTaskCount: totals.couriers.get(c.id)?.active ?? 0,
         deliveredCount: totals.couriers.get(c.id)?.delivered ?? 0,
         earningsBalance: netEarnings(totals.couriers.get(c.id)?.earned ?? 0, deductedCouriers.get(c.id) ?? 0),
@@ -2121,13 +2131,14 @@ export class PrismaAdminSupportRepository
         feePayer: m.agreement?.feePayer ?? "MERCHANT",
         orderCount: totals.merchants.get(m.id)?.orders ?? 0,
         totalFees: totals.merchants.get(m.id)?.fees ?? 0,
-        settlementMode: m.agreement?.settlementMode ?? "DELIVERY_ONLY",
+        // Stores settle only the delivery fee; the goods value is never collected for them.
+        settlementMode: "DELIVERY_ONLY" as const,
         // Goods value couriers collected for the store, and what the ledger settles with it.
         parcelTotal: totals.merchants.get(m.id)?.parcels ?? 0,
-        settlementOwed: merchantSettlementOwed(totals.merchants.get(m.id), m.agreement?.settlementMode),
+        settlementOwed: merchantSettlementOwed(totals.merchants.get(m.id), "DELIVERY_ONLY"),
         paidTotal: paidMerchants.get(m.id) ?? 0,
         balanceDue: balanceDue(
-          merchantSettlementOwed(totals.merchants.get(m.id), m.agreement?.settlementMode),
+          merchantSettlementOwed(totals.merchants.get(m.id), "DELIVERY_ONLY"),
           paidMerchants.get(m.id) ?? 0,
         ),
       })),

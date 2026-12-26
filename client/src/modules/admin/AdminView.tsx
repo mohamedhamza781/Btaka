@@ -177,6 +177,8 @@ interface AdminOverview {
     bankName?: string;
     bankAccountNumber?: string;
     walletNumber?: string;
+    /** When the courier asked for this week's payout; empty once a payout was recorded after it. */
+    payoutRequestedAt?: string | null;
   }>;
   merchants?: Array<{
     merchantId: string;
@@ -184,7 +186,7 @@ interface AdminOverview {
     email: string;
     isActive: boolean;
     approvalStatus?: "PENDING" | "APPROVED" | "REJECTED";
-    settlementMode?: "DELIVERY_ONLY" | "PARCEL_AND_DELIVERY";
+    settlementMode?: "DELIVERY_ONLY";
     parcelTotal?: number;
     settlementOwed?: number;
     baseFee: number;
@@ -246,15 +248,6 @@ interface AdminOverview {
   }>;
 }
 
-const ALL_PERMISSIONS = [
-  { key: "dispatch:assign", label: "توكيل المناديب" },
-  { key: "orders:monitor", label: "متابعة طلبات العملاء والمتاجر" },
-  { key: "support:manage", label: "إدارة الشكاوى" },
-  { key: "pricing:edit", label: "تعديل التسعير" },
-  { key: "refund:approve", label: "اعتماد الاستردادات" },
-  { key: "audit:view", label: "عرض سجل التدقيق" },
-];
-
 async function compressImageToWebP(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -315,7 +308,6 @@ export function AdminView() {
   const [staffEmail, setStaffEmail] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffRoleName, setStaffRoleName] = useState("موظف متابعة ورقابة");
-  const [staffPerms, setStaffPerms] = useState<string[]>(["dispatch:assign", "orders:monitor"]);
   const [staffShiftStart, setStaffShiftStart] = useState("08:00");
   const [staffShiftEnd, setStaffShiftEnd] = useState("16:00");
   const [auditSearch, setAuditSearch] = useState("");
@@ -506,7 +498,7 @@ export function AdminView() {
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
         { id: "merchantDues", label: "استحقاقات المتاجر والزبائن", icon: <DuesIcon fontSize="small" /> },
-        { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
+        { id: "ads", label: "إعلانات التطبيق", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <StoreIcon fontSize="small" /> },
@@ -900,26 +892,7 @@ export function AdminView() {
                         <Typography variant="caption" color="text.secondary" display="block">
                           {m.email} · {m.orderCount} طلبات
                         </Typography>
-                        <TextField
-                          select
-                          size="small"
-                          label="نوع التسوية"
-                          value={m.settlementMode ?? "DELIVERY_ONLY"}
-                          sx={{ mt: 1, minWidth: 230 }}
-                          onChange={(e) => {
-                            void (async () => {
-                              await fetch(`/api/admin/merchants/${m.merchantId}/settlement-mode`, {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ mode: e.target.value }),
-                              });
-                              await loadOverview();
-                            })();
-                          }}
-                        >
-                          <MenuItem value="DELIVERY_ONLY">يدفع التوصيل فقط</MenuItem>
-                          <MenuItem value="PARCEL_AND_DELIVERY">نحصّل الطرد والتوصيل</MenuItem>
-                        </TextField>
+                        <Chip size="small" variant="outlined" label="التسوية: تحصيل سعر التوصيل فقط" sx={{ mt: 1 }} />
                       </Box>
                       {m.approvalStatus === "PENDING" ? (
                         <Stack direction="row" spacing={1}>
@@ -1047,6 +1020,63 @@ export function AdminView() {
 
         return (
         <Stack spacing={3}>
+          {(() => {
+            const requests = (overview.couriers ?? []).filter((c) => c.payoutRequestedAt);
+            return (
+              <Card sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 2.5 }}>
+                  <Typography variant="h6" fontWeight={800} gutterBottom>
+                    طلبات صرف أجور المناديب ({requests.length})
+                  </Typography>
+                  {requests.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      لا توجد طلبات صرف. كل مندوب يطلب أجرته مرة واحدة بالأسبوع من تطبيقه، ويصلك الطلب هنا.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={1}>
+                      {requests.map((c) => (
+                        <Stack
+                          key={c.courierId}
+                          direction="row"
+                          spacing={1.5}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                          sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 1.5 }}
+                        >
+                          <Box sx={{ flex: 1, minWidth: 180 }}>
+                            <Typography fontWeight={800}>{c.name}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              طلب الصرف: {c.payoutRequestedAt ? new Date(c.payoutRequestedAt).toLocaleDateString("ar-PS") : ""}
+                            </Typography>
+                          </Box>
+                          <Typography fontWeight={900} color="primary">{c.balanceDue ?? 0} ₪</Typography>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            disabled={(c.balanceDue ?? 0) <= 0}
+                            onClick={() =>
+                              setPayoutTarget({
+                                partyType: "COURIER",
+                                partyId: c.courierId,
+                                name: c.name,
+                                balanceDue: c.balanceDue ?? 0,
+                                bankName: c.bankName,
+                                bankAccountNumber: c.bankAccountNumber,
+                                walletNumber: c.walletNumber,
+                              })
+                            }
+                          >
+                            صرف وإرسال إشعار للمندوب
+                          </Button>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })()}
           <RefundsPanel />
 
           {/* Monthly & Yearly Filter + Excel / PDF Export */}
@@ -1348,15 +1378,13 @@ export function AdminView() {
                         <TableCell>
                           <CurrencyText amount={m.parcelTotal ?? 0} />
                           <Typography variant="caption" display="block" color="text.secondary">
-                            {m.settlementMode === "PARCEL_AND_DELIVERY" ? "نحصّلها نيابة عنه" : "يحصّلها المتجر بنفسه"}
+                            يحصّلها المتجر بنفسه
                           </Typography>
                         </TableCell>
                         <TableCell>
                           <CurrencyText amount={m.balanceDue ?? 0} />
                           <Typography variant="caption" display="block" color="text.secondary">
-                            {m.settlementMode === "PARCEL_AND_DELIVERY"
-                              ? `صافي المتجر: الطرود ${m.parcelTotal ?? 0} ₪ − الرسوم غير المسددة · `
-                              : "رسوم توصيل على المتجر · "}
+                            رسوم توصيل على المتجر · 
                             المدفوع: {m.paidTotal ?? 0} ₪ · كل الرسوم: {m.totalFees} ₪
                           </Typography>
                         </TableCell>
@@ -1752,10 +1780,10 @@ export function AdminView() {
             <Card sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 3 }}>
                 <Typography variant="h6" fontWeight={700} gutterBottom>
-                  رفع إعلان جديد (ضغط WebP تلقائي)
+                  رفع إعلان جديد
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  تُضغط الصورة تلقائياً إلى صيغة WebP وتظهر في بنر الصفحة الرئيسية للزبون.
+                  تُضغط الصورة تلقائياً وتظهر في بنر الصفحة الرئيسية للزبون.
                 </Typography>
                 <Stack spacing={2}>
                   <TextField
@@ -1793,7 +1821,7 @@ export function AdminView() {
                     startIcon={<UploadIcon />}
                     sx={{ py: 1.25 }}
                   >
-                    اختيار صورة (تتحول تلقائياً إلى WebP)
+                    اختيار صورة
                     <input
                       type="file"
                       hidden
@@ -1816,7 +1844,7 @@ export function AdminView() {
                   {adWebpData && (
                     <Box>
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
-                        معاينة WebP المضغوطة ({adSizeKb} KB):
+                        معاينة الصورة المضغوطة ({adSizeKb} KB):
                       </Typography>
                       <Box
                         component="img"
@@ -2004,32 +2032,9 @@ export function AdminView() {
                       slotProps={{ inputLabel: { shrink: true } }}
                     />
                   </Stack>
-                  <Box>
-                    <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
-                      الصلاحيات الممنوحة:
-                    </Typography>
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      {ALL_PERMISSIONS.map((perm) => {
-                        const selected = staffPerms.includes(perm.key);
-                        return (
-                          <Chip
-                            key={perm.key}
-                            label={perm.label}
-                            clickable
-                            color={selected ? "primary" : "default"}
-                            variant={selected ? "filled" : "outlined"}
-                            onClick={() =>
-                              setStaffPerms((prev) =>
-                                prev.includes(perm.key)
-                                  ? prev.filter((p) => p !== perm.key)
-                                  : [...prev, perm.key],
-                              )
-                            }
-                          />
-                        );
-                      })}
-                    </Stack>
-                  </Box>
+                  <Typography variant="body2" color="text.secondary">
+                    موظف العمليات يحصل تلقائياً على كل صلاحيات العمليات (الإسناد والفرز ومتابعة الطلبات والشكاوى والإعدادات). لا حاجة لتحديد صلاحيات.
+                  </Typography>
                   <Button
                     variant="contained"
                     color="primary"
@@ -2043,7 +2048,6 @@ export function AdminView() {
                             email: staffEmail,
                             password: staffPassword,
                             roleName: staffRoleName,
-                            permissions: staffPerms,
                             shiftStart: staffShiftStart,
                             shiftEnd: staffShiftEnd,
                           }),
@@ -2195,34 +2199,6 @@ export function AdminView() {
                           >
                             حفظ الدوام
                           </Button>
-                        </Stack>
-                        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                          {ALL_PERMISSIONS.map((perm) => {
-                            const hasPerm = s.permissions.includes(perm.key);
-                            return (
-                              <Chip
-                                key={perm.key}
-                                size="small"
-                                label={perm.label}
-                                clickable
-                                color={hasPerm ? "primary" : "default"}
-                                variant={hasPerm ? "filled" : "outlined"}
-                                onClick={() => {
-                                  const next = hasPerm
-                                    ? s.permissions.filter((p) => p !== perm.key)
-                                    : [...s.permissions, perm.key];
-                                  void (async () => {
-                                    await fetch(`/api/admin/staff/${s.staffId}`, {
-                                      method: "PATCH",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ permissions: next }),
-                                    });
-                                    await loadOverview();
-                                  })();
-                                }}
-                              />
-                            );
-                          })}
                         </Stack>
                       </Box>
                     );

@@ -429,7 +429,7 @@ export const adminSchemas = {
   merchantActive: toggle("merchantId"),
   merchantSettlementMode: {
     params: idParams("merchantId"),
-    body: z.strictObject({ mode: z.enum(["DELIVERY_ONLY", "PARCEL_AND_DELIVERY"]) }),
+    body: z.strictObject({ mode: z.enum(["DELIVERY_ONLY"]) }),
   },
   returnTracking: {
     body: z.strictObject({

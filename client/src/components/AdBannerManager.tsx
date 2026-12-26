@@ -70,10 +70,10 @@ export function AdBannerManager({ ads, onRefresh, onFeedback }: AdBannerManagerP
         <Card sx={{ borderRadius: 2 }}>
           <CardContent sx={{ p: 3 }}>
             <Typography variant="h6" fontWeight={700} gutterBottom>
-              رفع إعلان جديد (ضغط WebP تلقائي)
+              رفع إعلان جديد
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              تُضغط الصورة تلقائياً إلى صيغة WebP وتظهر في بنر الصفحة الرئيسية للزبون.
+              تُضغط الصورة تلقائياً وتظهر في بنر الصفحة الرئيسية للزبون.
             </Typography>
             <Stack spacing={2}>
               <TextField
@@ -111,7 +111,7 @@ export function AdBannerManager({ ads, onRefresh, onFeedback }: AdBannerManagerP
                 startIcon={<UploadIcon />}
                 sx={{ py: 1.25 }}
               >
-                اختيار صورة (تتحول تلقائياً إلى WebP)
+                اختيار صورة
                 <input
                   type="file"
                   hidden
@@ -134,7 +134,7 @@ export function AdBannerManager({ ads, onRefresh, onFeedback }: AdBannerManagerP
               {adWebpData && (
                 <Box>
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
-                    معاينة WebP المضغوطة ({adSizeKb} KB):
+                    معاينة الصورة المضغوطة ({adSizeKb} KB):
                   </Typography>
                   <Box
                     component="img"

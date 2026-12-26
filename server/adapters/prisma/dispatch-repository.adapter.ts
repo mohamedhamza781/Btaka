@@ -314,9 +314,8 @@ export class PrismaDispatchRepository
         sortingContactName: (row.sortingHub && hubContact.get(row.sortingHub)) || null,
         driverFee,
         feePayer: row.feePayer,
-        // The delivery fee is always paid in advance (AC 14.4); a store that settles by
-        // parcel and delivery also has its goods value collected from the recipient.
-        codAmount: row.merchant?.agreement?.settlementMode === "PARCEL_AND_DELIVERY" ? row.parcelValue : 0,
+        // The delivery fee is always paid in advance (AC 14.4); the goods value is never collected for a store.
+        codAmount: 0,
         failureReason: row.failureReason,
         createdAt: row.createdAt,
         sender: {

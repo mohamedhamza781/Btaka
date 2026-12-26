@@ -31,7 +31,7 @@ export class PrismaMerchantRepository
       perKmRate: merchant.agreement.perKmRate,
       expressMultiplier: merchant.agreement.expressMultiplier,
       feePayer: merchant.agreement.feePayer,
-      settlementMode: merchant.agreement.settlementMode,
+      settlementMode: "DELIVERY_ONLY",
       isActive: merchant.agreement.isActive,
     };
   }

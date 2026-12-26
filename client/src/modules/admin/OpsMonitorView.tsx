@@ -458,7 +458,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         { id: "map", label: "الخريطة الحية للسائقين", icon: <MapIcon fontSize="small" /> },
         { id: "alerts", label: `تنبيهات التأخير والعناوين (${delayedOrders.length + returnOrders.length})`, icon: <AlertIcon fontSize="small" /> },
         { id: "returns", label: `الطرود المرتجعة (${returnOrders.length})`, icon: <ReturnIcon fontSize="small" /> },
-        { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
+        { id: "ads", label: "إعلانات التطبيق", icon: <AdIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والتواصل", icon: <SupportIcon fontSize="small" /> },
         { id: "merchants", label: "رسائل المتاجر", icon: <StoreIcon fontSize="small" /> },
         { id: "customers", label: "العملاء", icon: <CustomersIcon fontSize="small" /> },
