@@ -253,6 +253,21 @@ function sortingPointText(o: { sortingHub?: string | null; sortingAddress?: stri
   return parts.filter(Boolean).join(" — ");
 }
 
+/** What the courier sees as the parcel's name: who sends it and who gets it, never an internal tracking code. */
+function parcelTitle(o: {
+  sender: { name: string };
+  recipient: { name: string };
+  serviceType?: string;
+  sortingStage?: string | null;
+}): string {
+  const hub = "نقطة الفرز";
+  if (o.sortingStage === "SORTED_FOR_DELIVERY") return `${hub} ← ${o.recipient.name || "المستلم"}`;
+  if (o.serviceType !== "EXPRESS" && (!o.sortingStage || o.sortingStage === "PICKUP_FOR_SORTING")) {
+    return `${o.sender.name || "المرسل"} ← ${hub}`;
+  }
+  return `${o.sender.name || "المرسل"} ← ${o.recipient.name || "المستلم"}`;
+}
+
 /** The route line of an active parcel: sorted parcels start at the sorting point, store pickups end there. */
 function routeLine(o: { sender: { address?: { area?: string } }; recipient: { address?: { area?: string } }; serviceType?: string; sortingStage?: string | null; sortingHub?: string | null }): string {
   const hub = o.sortingHub ? `نقطة الفرز (${o.sortingHub})` : "نقطة الفرز";
@@ -555,7 +570,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   async function handleConfirmFail() {
     const target = failTarget ?? activeParcel;
     if (!target) return;
-    const tn = target.trackingNumber;
+    const tn = parcelTitle(target);
     const data = await postCourier("fail", { orderId: target.orderId, reason: failReason });
     if (data?.ok) {
       setFailOpen(false);
@@ -564,7 +579,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         kind: "warning",
         title: "تم تسجيل تعذر التسليم",
         message: `تم تحويل الطرد إلى مرتجع للمُرسِل (${failReason}).`,
-        referenceLabel: "رقم التتبع",
+        referenceLabel: "الطرد",
         referenceValue: tn,
       });
       await loadDashboard();
@@ -1089,7 +1104,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2.5, borderColor: "warning.main" }}>
                       <CardContent sx={{ p: 2 }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                          <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                          <Typography fontWeight={800}>{parcelTitle(ord)}</Typography>
                           <Chip
                             size="small"
                             color="primary"
@@ -1199,7 +1214,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2, borderColor: "primary.main" }}>
                     <CardContent sx={{ p: 2.25 }}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                        <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                        <Typography fontWeight={800}>{parcelTitle(ord)}</Typography>
                         <Chip size="small" label={stageLabel(ord).label} color={stageLabel(ord).color} />
                       </Stack>
                       <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
@@ -1276,7 +1291,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2 }}>
                 <CardContent sx={{ p: 2.25 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                    <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                    <Typography fontWeight={800}>{parcelTitle(ord)}</Typography>
                     <Typography fontWeight={800} color="primary">
                       {ord.driverFee} ₪
                     </Typography>
@@ -1541,7 +1556,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               <Card key={`redirect-${r.orderId}-${r.at}`} variant="outlined" sx={{ borderRadius: 2, bgcolor: "#F8FAFC" }}>
                 <CardContent sx={{ p: 2 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography fontWeight={800}>{r.trackingNumber || r.orderId}</Typography>
+                    <Typography fontWeight={800}>{r.route || "طرد"}</Typography>
                     <Chip size="small" color="warning" label="تم توجيه لمندوب ثاني" sx={{ fontWeight: 700 }} />
                   </Stack>
                   {r.route && <Typography variant="body2" color="text.secondary">{r.route}</Typography>}
@@ -1553,7 +1568,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2 }}>
                 <CardContent sx={{ p: 2 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
-                    <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                    <Typography fontWeight={800}>{parcelTitle(ord)}</Typography>
                     <Chip
                       size="small"
                       label={stageLabel(ord).label}
@@ -1878,7 +1893,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>
               <Typography variant="caption" fontWeight={800} sx={{ color: "#FFC700", display: "block" }}>
-                {acceptedOrders.length > 1 ? `طرودك النشطة (${acceptedOrders.length}) · ` : "طرد نشط · "}{primaryActive.trackingNumber}
+                {acceptedOrders.length > 1 ? `طرودك النشطة (${acceptedOrders.length}) · ` : "طرد نشط · "}{parcelTitle(primaryActive)}
               </Typography>
               <Typography variant="body2" fontWeight={700}>
                 {routeLine(primaryActive)}
@@ -1990,7 +2005,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                     <ArrowBackIcon />
                   </IconButton>
                   <Typography variant="h6" fontWeight={800}>
-                    {together ? `طرودك النشطة (${parcels.length})` : activeParcel.trackingNumber}
+                    {together ? `طرودك النشطة (${parcels.length})` : parcelTitle(activeParcel)}
                   </Typography>
                 </Stack>
                 {!together && (
@@ -2002,7 +2017,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   <Box key={p.orderId} sx={{ border: "2px solid #1D41A1", borderRadius: 3, p: 1.5 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
                       <Typography fontWeight={900}>
-                        {index + 1}. {p.trackingNumber}
+                        {index + 1}. {parcelTitle(p)}
                       </Typography>
                       <Chip size="small" label={stageLabel(p).label} color={stageLabel(p).color} />
                     </Stack>
@@ -2069,7 +2084,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       {many ? `${batch.length} طلبات مسندة إليك` : "طلب مسند إليك"}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {many ? "ردّ واحد على الكل" : batch[0].trackingNumber}
+                      {many ? "ردّ واحد على الكل" : parcelTitle(batch[0])}
                     </Typography>
                   </Box>
                 </Stack>
@@ -2099,7 +2114,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                         {many && (
                           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
                             <Typography variant="body2" fontWeight={900}>
-                              الطلب {index + 1} · {ord.trackingNumber}
+                              الطلب {index + 1} · {parcelTitle(ord)}
                             </Typography>
                             <Chip size="small" color="primary" label={`${ord.driverFee} ₪`} sx={{ fontWeight: 800 }} />
                           </Stack>
@@ -2230,8 +2245,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                 <Stack direction="row" alignItems="center" spacing={0.75}>
                   <BellIcon color="primary" fontSize="small" />
                   <Box>
-                    <Typography sx={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2 }}>طلب متاح للجميع</Typography>
-                    <Typography variant="caption" color="text.secondary">{info.tracking}</Typography>
+                    <Typography sx={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2 }}>طلب متاح للجميع</Typography>
                   </Box>
                 </Stack>
                 <IconButton size="small" onClick={() => setOffer(null)}><CloseIcon fontSize="small" /></IconButton>
@@ -2299,7 +2313,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
         maxWidth="xs"
       >
         <DialogTitle fontWeight={800}>
-          تم استلام الطلب بنجاح — {claimedOrderDialog?.trackingNumber}
+          تم استلام الطلب بنجاح{claimedOrderDialog ? ` — ${parcelTitle(claimedOrderDialog)}` : ""}
         </DialogTitle>
         <DialogContent>
           {claimedOrderDialog && (

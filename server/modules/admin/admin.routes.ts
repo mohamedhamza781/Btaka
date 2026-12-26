@@ -85,15 +85,17 @@ async function announceRedirect(
     targetId: previousCourierId,
     eventType: "ORDER_REDIRECTED",
     titleAr: "تم توجيه الطلب لمندوب ثاني",
-    bodyAr: `الطلب ${brief?.trackingNumber ?? orderId} لم يعد مسنداً إليك، تم توجيهه لمندوب ثاني.`,
+    bodyAr: "طلب كان مسنداً إليك لم يعد كذلك، تم توجيهه لمندوب ثاني.",
     orderId,
   });
 }
 
 /** What a courier reads when an assigned order is cancelled, with the support number set in the system. */
-async function courierCancelBody(orderId: string): Promise<string> {
+async function courierCancelBody(orderOrTracking: string): Promise<string> {
   const phone = (await currentConfig()).paymentSettings.supportPhone;
-  return `تم إلغاء العملية (${orderId}).${phone ? ` للاستفسار تواصل مع الدعم الفني لبتكه: ${phone}` : ""}`;
+  // The courier is told about the cancellation without any tracking code or internal id.
+  void orderOrTracking;
+  return `تم إلغاء إحدى عملياتك.${phone ? ` للاستفسار تواصل مع الدعم الفني لبتكه: ${phone}` : ""}`;
 }
 
 function rejectState(res: Response): void {
@@ -532,8 +534,8 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
   }
   const ordSummary = b2cOrders.find((o) => o.orderId === orderId);
   const detailsText = ordSummary
-    ? ` (${ordSummary.trackingNumber}): ${ordSummary.sender.address.area} ← ${ordSummary.recipient.address.area} · ${ordSummary.parcelBrief}`
-    : ` (${orderId})`;
+    ? `: ${ordSummary.sender.address.area} ← ${ordSummary.recipient.address.area} · ${ordSummary.parcelBrief}`
+    : "";
   publishNotification({
     channel: "courier",
     targetId: courierId,
@@ -618,7 +620,7 @@ adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast)
     channel: "courier",
     targetId: null,
     eventType: "BROADCAST_ORDER_OFFER",
-    titleAr: `طلب متاح للجميع (${summary.trackingNumber})`,
+    titleAr: "طلب متاح للجميع",
     bodyAr: `${summary.fromArea} ← ${summary.toArea} | ${summary.parcelBrief} | ${serviceLabel} | أجرتك: ${summary.driverFee} ₪ — أول من يوافق يأخذه!`,
     orderId,
     trackingNumber: summary.trackingNumber,
@@ -1560,7 +1562,7 @@ adminRouter.post("/orders/:orderId/stage", validate(adminSchemas.orderStage), as
       targetId: courierId,
       eventType: "DELIVERY_STAGE_UPDATED",
       titleAr: "حدّثت العمليات مرحلة الطرد",
-      bodyAr: `تم تحديث مرحلة الطرد (${orderId}) من العمليات.`,
+      bodyAr: "تم تحديث مرحلة أحد طرودك من العمليات.",
       orderId,
     });
   }

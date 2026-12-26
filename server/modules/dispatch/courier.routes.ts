@@ -1,5 +1,6 @@
 import { commissionRatio } from "../finance/commission.ts";
 import { notifyOrderCustomer } from "../support/notify-order-customer.ts";
+import { courierLabel, orderRef } from "../support/order-label.ts";
 import { Router } from "express";
 import { catchAsyncErrors } from "../../shared/http-errors.ts";
 import { validate } from "../../shared/validation.ts";
@@ -137,12 +138,13 @@ courierRouter.post("/sync", validate(courierSchemas.sync), async (req, res) => {
   const applied = result.ok ? result.outcomes.filter((o) => o.status === "APPLIED") : [];
   const last = mutations.find((m) => m.idempotencyKey === applied.at(-1)?.idempotencyKey);
   if (last) {
+    const lastRef = await orderRef(last.orderId);
     for (const channel of ["ops", "admin"] as const) {
       publishNotification({
         channel,
         eventType: "DELIVERY_STAGE_UPDATED",
         titleAr: "تحديث مرحلة التوصيل",
-        bodyAr: `تم تحديث حالة الطرد (${last.orderId}) إلى ${STAGE_AR[last.targetStatus] ?? "مرحلة جديدة"}.`,
+        bodyAr: `الطرد${lastRef}: ${STAGE_AR[last.targetStatus] ?? "مرحلة جديدة"}.`,
         orderId: last.orderId,
       });
     }
@@ -463,12 +465,13 @@ courierRouter.post("/fail", validate(courierSchemas.fail), async (req, res) => {
       return;
     }
   }
+  const failedRef = await orderRef(orderId);
   for (const channel of ["ops", "admin"] as const) {
     publishNotification({
       channel,
       eventType: "DELIVERY_FAILED",
       titleAr: "تنبيه: تعذر تسليم طرد",
-      bodyAr: `تعذر تسليم الطرد (${orderId}): ${reason}`,
+      bodyAr: `تعذر تسليم الطرد${failedRef}: ${reason}`,
       orderId,
     });
   }
@@ -524,12 +527,13 @@ courierRouter.post("/payout", validate(courierSchemas.payout), async (req, res) 
     if (c) c.lastPayoutRequestAt = now;
   }
 
+  const payoutCourier = await courierLabel(courierId);
   for (const channel of ["ops", "admin"] as const) {
     publishNotification({
       channel,
       eventType: "COURIER_PAYOUT_REQUEST",
       titleAr: "طلب صرف أرباح من مندوب",
-      bodyAr: `طلب المندوب (${courierId}) صرف أرباح بقيمة ${amount} ₪.`,
+      bodyAr: `طلب المندوب ${payoutCourier} صرف أرباح بقيمة ${amount} ₪.`,
     });
   }
 
