@@ -667,7 +667,9 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const pendingOrders = activeOrders.filter((o) => o.courierAccept === "PENDING");
   // Orders this courier already declined wait for Operations: they stay out of every list and come back only if Operations refuse the decline.
   const declinedCount = activeOrders.filter((o) => o.courierAccept === "REJECT_PENDING").length;
-  const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING" && o.courierAccept !== "REJECT_PENDING") ?? null;
+  // Every order the courier accepted: each has its own page to confirm pickup and delivery.
+  const acceptedOrders = activeOrders.filter((o) => o.courierAccept !== "PENDING" && o.courierAccept !== "REJECT_PENDING");
+  const primaryActive = acceptedOrders[0] ?? null;
   const availableOrders = dashboard?.availableOrders ?? [];
   const historyOrders = dashboard?.historyOrders ?? [];
   const wallet = dashboard?.wallet ?? {
@@ -986,42 +988,52 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
               </Stack>
             )}
 
-            {/* Current Active Parcel Card */}
+            {/* Every accepted parcel, each with its own page for pickup and delivery */}
             {primaryActive ? (
-              <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "primary.main" }}>
-                <CardContent sx={{ p: 2.25 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                    <Typography fontWeight={800}>{primaryActive.trackingNumber}</Typography>
-                    <Chip
-                      size="small"
-                      label={stageLabel(primaryActive).label}
-                      color={stageLabel(primaryActive).color}
-                    />
-                  </Stack>
-                  <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
-                    {routeLine(primaryActive)}
+              <Stack spacing={1.5}>
+                {acceptedOrders.length > 1 && (
+                  <Typography variant="subtitle1" fontWeight={800} color="primary">
+                    طرودك النشطة ({acceptedOrders.length}) — افتح كل طرد لإتمام استلامه وتوصيله
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" display="block">
-                    {primaryActive.sortingStage === "SORTED_FOR_DELIVERY" ? (
-                      <>الاستلام من: <strong>نقطة الفرز{primaryActive.sortingHub ? ` (${primaryActive.sortingHub})` : ""}</strong>{primaryActive.sortingAddress ? ` — ${primaryActive.sortingAddress}` : ""}</>
-                    ) : (
-                      <>طالب الطلب: <strong>{primaryActive.sender.name}</strong> ({primaryActive.sender.phone})</>
-                    )}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-                    {primaryActive.parcelBrief} · أجرتك: <strong>{primaryActive.driverFee} ₪</strong>
-                  </Typography>
-                  <Button
-                    fullWidth
-                    size="large"
-                    variant="contained"
-                    onClick={() => setActiveParcel(primaryActive)}
-                    sx={{ borderRadius: 2, py: 1.25, fontWeight: 800 }}
-                  >
-                    الدخول لتفاصيل الطرد النشط
-                  </Button>
-                </CardContent>
-              </Card>
+                )}
+                {acceptedOrders.map((ord) => (
+                  <Card key={ord.orderId} variant="outlined" sx={{ borderRadius: 2, borderColor: "primary.main" }}>
+                    <CardContent sx={{ p: 2.25 }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                        <Typography fontWeight={800}>{ord.trackingNumber}</Typography>
+                        <Chip size="small" label={stageLabel(ord).label} color={stageLabel(ord).color} />
+                      </Stack>
+                      <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
+                        {routeLine(ord)}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {ord.sortingStage === "SORTED_FOR_DELIVERY" ? (
+                          <>الاستلام من: <strong>نقطة الفرز{ord.sortingHub ? ` (${ord.sortingHub})` : ""}</strong>{ord.sortingAddress ? ` — ${ord.sortingAddress}` : ""}</>
+                        ) : (
+                          <>طالب الطلب: <strong>{ord.sender.name}</strong> ({ord.sender.phone})</>
+                        )}
+                      </Typography>
+                      {!isPickupLeg(ord) && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          المستلم: <strong>{ord.recipient.name}</strong> — {ord.recipient.address?.area ?? ""}
+                        </Typography>
+                      )}
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                        {ord.parcelBrief} · أجرتك: <strong>{ord.driverFee} ₪</strong>
+                      </Typography>
+                      <Button
+                        fullWidth
+                        size="large"
+                        variant="contained"
+                        onClick={() => setActiveParcel(ord)}
+                        sx={{ borderRadius: 2, py: 1.25, fontWeight: 800 }}
+                      >
+                        {acceptedOrders.length > 1 ? "فتح تفاصيل هذا الطرد" : "الدخول لتفاصيل الطرد النشط"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </Stack>
             ) : pendingOrders.length > 0 ? null : (
               <Card variant="outlined" sx={{ borderRadius: 2 }}>
                 <CardContent sx={{ p: 2.5, textAlign: "center" }}>
@@ -1667,7 +1679,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>
               <Typography variant="caption" fontWeight={800} sx={{ color: "#FFC700", display: "block" }}>
-                طرد نشط · {primaryActive.trackingNumber}
+                {acceptedOrders.length > 1 ? `طرودك النشطة (${acceptedOrders.length}) · ` : "طرد نشط · "}{primaryActive.trackingNumber}
               </Typography>
               <Typography variant="body2" fontWeight={700}>
                 {routeLine(primaryActive)}
