@@ -1,7 +1,11 @@
 import { prisma } from "./adapters/prisma/client.ts";
 import { redisKeyValueStore } from "./adapters/redis/key-value.adapter.ts";
+import { tweetSmsSender } from "./adapters/sms/tweetsms.adapter.ts";
 import { createApp } from "./app.ts";
+import { registerSmsProvider } from "./modules/sms/sms-sender.ts";
 import { MemoryKeyValueStore, useKeyValueStore } from "./shared/key-value.ts";
+
+registerSmsProvider("tweetsms", (config) => tweetSmsSender(config));
 
 // Without REDIS_URL, codes and counters stay in process memory.
 const redis = process.env.REDIS_URL
