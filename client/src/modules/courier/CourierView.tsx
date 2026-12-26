@@ -657,7 +657,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
   const pendingOrders = activeOrders.filter(
     (o) => o.courierAccept === "PENDING" || o.courierAccept === "REJECT_PENDING",
   );
-  const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING") ?? null;
+  const primaryActive = activeOrders.find((o) => o.courierAccept !== "PENDING" && o.courierAccept !== "REJECT_PENDING") ?? null;
   const availableOrders = dashboard?.availableOrders ?? [];
   const historyOrders = dashboard?.historyOrders ?? [];
   const wallet = dashboard?.wallet ?? {
