@@ -5,6 +5,7 @@ import {
   TextField, Typography,
 } from "@mui/material";
 import { PaymentReceiptSection, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { downloadExcel, downloadWord, printPdf, type ExportDoc } from "../utils/export-table.ts";
 import { orderStatusAr } from "../utils/arabic-labels.ts";
 import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
@@ -13,6 +14,8 @@ interface DuesRow {
   orderId: string;
   trackingNumber: string;
   merchantId: string | null;
+  partyType?: "B2B" | "B2C";
+  returned?: boolean;
   merchantName: string;
   createdAt: string;
   status: string;
@@ -37,16 +40,18 @@ interface MerchantOption {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const PAY_LABEL = { PENDING_REVIEW: "بانتظار الاعتماد", CONFIRMED: "مسدد", REJECTED: "الإشعار مرفوض" } as const;
 const REFUND_LABEL: Record<string, string> = { PENDING_REVIEW: "بانتظار اعتماد المالية", APPROVED: "معتمد", REJECTED: "مرفوض" };
-const isReturn = (r: DuesRow) => r.status === "DELIVERY_FAILED" || Boolean(r.returnStage);
+const isReturn = (r: DuesRow) => Boolean(r.returned) || r.status === "DELIVERY_FAILED" || Boolean(r.returnStage);
 const live = (r: DuesRow) => r.status !== "CANCELLED" || Boolean(r.refund);
 
-/** What stores owe order by order: the transfer notices they sent, their approval, and the settlement of returned parcels. */
+/** What stores and customers owe order by order: the transfer notices they sent, their approval, and the settlement of returned parcels. */
 export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }) {
   const [merchantId, setMerchantId] = useState("");
   const [rows, setRows] = useState<DuesRow[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [onlyReturns, setOnlyReturns] = useState(false);
+  const [party, setParty] = useState<"ALL" | "B2B" | "B2C">("ALL");
   const [noticeFor, setNoticeFor] = useState<DuesRow | null>(null);
   const [settleFor, setSettleFor] = useState<DuesRow | null>(null);
   const [deduction, setDeduction] = useState("0");
@@ -54,7 +59,10 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
 
   const load = useCallback(async () => {
     try {
-      const url = `/api/admin/merchant-dues${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ""}`;
+      const query = new URLSearchParams();
+      if (merchantId) query.set("merchantId", merchantId);
+      if (party !== "ALL") query.set("party", party);
+      const url = `/api/admin/merchant-dues${query.size ? `?${query}` : ""}`;
       const data = await (await fetch(url)).json();
       if (data.ok) {
         setRows(data.rows);
@@ -63,7 +71,7 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
     } catch {
       setError("تعذر الاتصال بالخادم");
     }
-  }, [merchantId]);
+  }, [merchantId, party]);
 
   useEffect(() => {
     void load();
@@ -71,8 +79,11 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
   useLiveRefresh(() => void load());
 
   const shown = useMemo(
-    () => rows.filter((r) => !onlyOpen || r.payment?.status !== "CONFIRMED" || isReturn(r) || r.refund?.status === "PENDING_REVIEW"),
-    [rows, onlyOpen],
+    () =>
+      rows
+        .filter((r) => !onlyReturns || isReturn(r))
+        .filter((r) => !onlyOpen || r.payment?.status !== "CONFIRMED" || isReturn(r) || r.refund?.status === "PENDING_REVIEW"),
+    [rows, onlyOpen, onlyReturns],
   );
 
   const totals = useMemo(() => {
@@ -133,8 +144,8 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
     });
     const sumAt = (i: number) => round2(body.reduce((s, row) => s + (typeof row[i] === "number" ? Number(row[i]) : 0), 0));
     return {
-      title: "استحقاقات المتاجر — بتكه",
-      subtitle: merchant ? `المتجر: ${merchant.name}` : "كل المتاجر",
+      title: "استحقاقات المتاجر والزبائن — بتكه",
+      subtitle: merchant ? `المتجر: ${merchant.name}` : party === "B2C" ? "الزبائن" : party === "B2B" ? "كل المتاجر" : "المتاجر والزبائن",
       summary: [
         ["إجمالي رسوم التوصيل (₪)", totals.fees],
         ["المسدد والمعتمد (₪)", totals.confirmed],
@@ -144,7 +155,7 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
       ],
       columns: [
         { header: "رقم التتبع", width: 20 },
-        { header: "المتجر", width: 20 },
+        { header: "المتجر / الزبون", width: 20 },
         { header: "التاريخ", width: 14 },
         { header: "الحالة", width: 16 },
         { header: "رسوم التوصيل (₪)", numeric: true, width: 16 },
@@ -158,16 +169,22 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
       totals: ["الإجمالي", "", "", `${body.length} طلب`, sumAt(4), "", sumAt(6), sumAt(7), sumAt(8), ""],
     };
   }
-  const file = `batka-merchant-dues${merchant ? `-${merchant.name}` : ""}`;
+  const file = `batka-dues${merchant ? `-${merchant.name}` : ""}`;
 
   return (
     <Stack spacing={2.5}>
       <Card sx={{ borderRadius: 2 }}>
         <CardContent sx={{ p: 2.5 }}>
           <Typography variant="h6" fontWeight={800} gutterBottom>
-            استحقاقات المتاجر وإشعارات الدفع
+            استحقاقات المتاجر والزبائن وإشعارات الدفع
           </Typography>
           <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }} flexWrap="wrap" useFlexGap>
+            <Segmented
+              value={party}
+              options={[{ value: "ALL", label: "الكل" }, { value: "B2B", label: "المتاجر" }, { value: "B2C", label: "الزبائن" }]}
+              onChange={(v) => { setParty(v as "ALL" | "B2B" | "B2C"); if (v === "B2C") setMerchantId(""); }}
+            />
+            {party !== "B2C" && (
             <FormControl size="small" sx={{ minWidth: 240 }}>
               <InputLabel>المتجر</InputLabel>
               <Select label="المتجر" value={merchantId} onChange={(e) => setMerchantId(e.target.value)}>
@@ -177,6 +194,10 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                 ))}
               </Select>
             </FormControl>
+            )}
+            <Button size="small" variant={onlyReturns ? "contained" : "outlined"} color="warning" onClick={() => setOnlyReturns((v) => !v)}>
+              المرتجعات فقط
+            </Button>
             <Button size="small" variant={onlyOpen ? "contained" : "outlined"} onClick={() => setOnlyOpen((v) => !v)}>
               المفتوحة فقط (غير مسددة أو مرتجعة)
             </Button>
@@ -219,7 +240,7 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
               <TableHead>
                 <TableRow>
                   <TableCell>الطلب</TableCell>
-                  {!merchantId && <TableCell>المتجر</TableCell>}
+                  {!merchantId && <TableCell>المتجر / الزبون</TableCell>}
                   <TableCell>الحالة</TableCell>
                   <TableCell>رسوم التوصيل</TableCell>
                   <TableCell>إشعار الدفع</TableCell>
@@ -239,9 +260,16 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString("ar-PS") : ""}{r.recipientName ? ` · ${r.recipientName}` : ""}
                         </Typography>
                       </TableCell>
-                      {!merchantId && <TableCell>{r.merchantName}</TableCell>}
+                      {!merchantId && (
+                        <TableCell>
+                          {r.merchantName}
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {r.partyType === "B2C" ? "زبون" : "متجر"}
+                          </Typography>
+                        </TableCell>
+                      )}
                       <TableCell>
-                        <Chip size="small" label={orderStatusAr(r.status)} color={isReturn(r) ? "error" : r.status === "DELIVERED" ? "success" : "default"} />
+                        <Chip size="small" label={isReturn(r) ? `مرتجع · ${orderStatusAr(r.status)}` : orderStatusAr(r.status)} color={isReturn(r) ? "error" : r.status === "DELIVERED" ? "success" : "default"} />
                       </TableCell>
                       <TableCell sx={{ fontWeight: 700 }}>{r.feeAmount} ₪</TableCell>
                       <TableCell>

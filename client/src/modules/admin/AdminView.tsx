@@ -196,6 +196,8 @@ interface AdminOverview {
     balanceDue?: number;
   }>;
   olderOrdersCursor?: string | null;
+  /** Approved refunds: the deduction kept from the paid fee and what went back. */
+  returnSettlements?: Array<{ refundId: string; trackingNumber: string; createdAt: string; paid: number; refunded: number; kept: number }>;
   kpis?: {
     totalRevenue: number;
     platformCommission: number;
@@ -503,7 +505,7 @@ export function AdminView() {
         { id: "customers", label: "العملاء", icon: <CustomersIcon fontSize="small" /> },
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
-        { id: "merchantDues", label: "استحقاقات المتاجر", icon: <DuesIcon fontSize="small" /> },
+        { id: "merchantDues", label: "استحقاقات المتاجر والزبائن", icon: <DuesIcon fontSize="small" /> },
         { id: "ads", label: "إعلانات التطبيق (WebP)", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
@@ -985,7 +987,15 @@ export function AdminView() {
               return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
             }, 0) * 100,
           ) / 100;
-        const filteredPlatformNet = Math.round((filteredRevenue - filteredCourierDues) * 100) / 100;
+        // Deductions kept from returned or cancelled parcels are platform income; refunds go back to the payer.
+        const periodReturns = (overview.returnSettlements ?? []).filter((r) => {
+          if (financePeriod === "ALL" || !r.createdAt) return true;
+          const iso = new Date(r.createdAt).toISOString();
+          return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
+        });
+        const returnKept = Math.round(periodReturns.reduce((s, r) => s + r.kept, 0) * 100) / 100;
+        const returnRefunded = Math.round(periodReturns.reduce((s, r) => s + r.refunded, 0) * 100) / 100;
+        const filteredPlatformNet = Math.round((filteredRevenue - filteredCourierDues + returnKept) * 100) / 100;
         const deliveredCnt = financeOrders.filter((o) => o.status === "DELIVERED").length;
         const filteredRate = financeOrders.length > 0 ? Math.round((deliveredCnt / financeOrders.length) * 100) : 100;
 
@@ -1012,7 +1022,9 @@ export function AdminView() {
             title: "التقرير المالي — منصة بتكه",
             subtitle: periodLabel,
             summary: [
-              ["الإيرادات (₪)", filteredRevenue],
+              ["الإيرادات (₪)", Math.round((filteredRevenue + returnKept) * 100) / 100],
+              ["منها خصومات المرتجعات (₪)", returnKept],
+              ["مبالغ أُرجعت للدافعين (₪)", returnRefunded],
               ["استحقاقات المناديب (₪)", filteredCourierDues],
               ["صافي المنصة (₪)", filteredPlatformNet],
               ["نسبة التسليم", `${filteredRate}%`],
@@ -1087,14 +1099,18 @@ export function AdminView() {
           <KpiGrid columns={{ xs: 2, md: 4 }}>
             <KpiStatCard
               title="إجمالي إيرادات التوصيل"
-              value={financePeriod === "ALL" ? (overview.kpis?.totalRevenue ?? filteredRevenue) : filteredRevenue}
+              value={Math.round(((financePeriod === "ALL" ? (overview.kpis?.totalRevenue ?? filteredRevenue) : filteredRevenue) + returnKept) * 100) / 100}
               unit="₪"
               valueColor="primary.main"
               icon={<WalletIcon color="primary" />}
             />
             <KpiStatCard
               title="صافي عائد المنصة"
-              value={financePeriod === "ALL" ? (overview.kpis?.platformCommission ?? filteredPlatformNet) : filteredPlatformNet}
+              value={
+                financePeriod === "ALL"
+                  ? Math.round(((overview.kpis?.platformCommission ?? filteredPlatformNet - returnKept) + returnKept) * 100) / 100
+                  : filteredPlatformNet
+              }
               unit="₪"
               valueColor="success.main"
               icon={<PriceChangeIcon color="success" />}
@@ -1111,6 +1127,23 @@ export function AdminView() {
               value={`${financePeriod === "ALL" ? (overview.kpis?.deliveryRate ?? filteredRate) : filteredRate}%`}
               valueColor="success.main"
               icon={<ActiveIcon color="success" />}
+            />
+          </KpiGrid>
+
+          <KpiGrid columns={{ xs: 2, md: 4 }}>
+            <KpiStatCard
+              title="خصومات المرتجعات (دخل للمنصة)"
+              value={returnKept}
+              unit="₪"
+              valueColor="success.main"
+              icon={<PriceChangeIcon color="success" />}
+            />
+            <KpiStatCard
+              title="مبالغ أُرجعت للزبائن والمتاجر"
+              value={returnRefunded}
+              unit="₪"
+              valueColor="warning.main"
+              icon={<WalletIcon color="warning" />}
             />
           </KpiGrid>
 

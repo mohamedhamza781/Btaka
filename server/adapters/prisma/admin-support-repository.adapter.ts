@@ -1907,9 +1907,12 @@ export class PrismaAdminSupportRepository
    * What stores owe, order by order: the delivery fee, the payment notice they sent and its review,
    * and for returned parcels what was kept of the fee and what is refunded.
    */
-  async merchantDues(merchantId?: string) {
+  async merchantDues(merchantId?: string, party: "ALL" | "B2B" | "B2C" = "ALL") {
     const rows = await prisma.order.findMany({
-      where: { isB2B: true, merchantId: merchantId ?? { not: null } },
+      where: {
+        ...(party === "B2B" ? { isB2B: true } : party === "B2C" ? { isB2B: false } : {}),
+        ...(merchantId ? { merchantId } : party === "B2B" ? { merchantId: { not: null } } : {}),
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 600,
       include: {
@@ -1933,7 +1936,13 @@ export class PrismaAdminSupportRepository
         orderId: row.id,
         trackingNumber: row.trackingNumber,
         merchantId: row.merchantId,
-        merchantName: row.merchant?.name ?? "—",
+        partyType: row.isB2B ? ("B2B" as const) : ("B2C" as const),
+        merchantName: row.isB2B ? (row.merchant?.name ?? "—") : row.senderName || "زبون",
+        /** Marked as a returned parcel (failed delivery, or already handed back to the sender). */
+        returned:
+          row.status === "DELIVERY_FAILED" ||
+          Boolean(row.returnStage) ||
+          (row.status === "CANCELLED" && (row.failureReason ?? "").includes("الإعادة")),
         settlementMode: row.merchant?.agreement?.settlementMode ?? "DELIVERY_ONLY",
         createdAt: row.createdAt,
         status: row.status,
@@ -1965,6 +1974,29 @@ export class PrismaAdminSupportRepository
               note: refund.adminNote,
             }
           : null,
+      };
+    });
+  }
+
+  /** Approved refunds: what was kept of the paid fee (the deduction) and what went back, for the finance reports. */
+  async approvedRefunds() {
+    const rows = await prisma.refundRequest.findMany({
+      where: { status: "APPROVED", amount: { not: null } },
+      include: { order: { select: { trackingNumber: true, payment: { select: { amount: true } } } } },
+      orderBy: { createdAt: "desc" },
+      take: 2000,
+    });
+    return rows.map((r) => {
+      const paid = Number(r.order.payment?.amount ?? 0);
+      const refunded = Number(r.amount ?? 0);
+      return {
+        refundId: r.id,
+        orderId: r.orderId,
+        trackingNumber: r.order.trackingNumber,
+        createdAt: r.createdAt,
+        paid,
+        refunded,
+        kept: Math.max(0, Math.round((paid - refunded) * 100) / 100),
       };
     });
   }
@@ -2004,6 +2036,7 @@ export class PrismaAdminSupportRepository
     const totals = summarizeOrders(groups, defaultDriverRatio, await legFeeTotals(prisma));
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
+    const returnSettlements = await this.approvedRefunds();
     const [paidCouriers, paidMerchants, deductedCouriers] = await Promise.all([
       ledger.paidByParty("COURIER"),
       ledger.paidByParty("MERCHANT"),
@@ -2037,6 +2070,7 @@ export class PrismaAdminSupportRepository
       b2cCount: totals.b2cCount,
       b2bCount: totals.b2bCount,
       kpis: totals.kpis,
+      returnSettlements,
       orders: list.orders,
       olderOrdersCursor: list.nextCursor,
       couriers: couriers.map((c) => ({

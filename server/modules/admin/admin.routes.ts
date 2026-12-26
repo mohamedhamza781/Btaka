@@ -789,7 +789,8 @@ adminRouter.post("/merchant-messages/:merchantId/reply", validate(adminSchemas.m
 adminRouter.get("/merchant-dues", validate(adminSchemas.merchantDues), async (req, res) => {
   const merchantId = typeof req.query.merchantId === "string" && req.query.merchantId ? req.query.merchantId : undefined;
   if (prismaAdminRepo) {
-    res.json({ ok: true, rows: await prismaAdminRepo.merchantDues(merchantId) });
+    const party = req.query.party === "B2B" || req.query.party === "B2C" ? req.query.party : "ALL";
+    res.json({ ok: true, rows: await prismaAdminRepo.merchantDues(merchantId, party) });
     return;
   }
   // In-memory mode: the store orders kept in the demo data, with their payment notice.
@@ -802,6 +803,8 @@ adminRouter.get("/merchant-dues", validate(adminSchemas.merchantDues), async (re
         trackingNumber: o.trackingNumber,
         merchantId: o.merchantId,
         merchantName: "—",
+        partyType: "B2B",
+        returned: false,
         settlementMode: "DELIVERY_ONLY",
         createdAt: new Date().toISOString(),
         status: o.status,
