@@ -309,7 +309,10 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
     res.status(400).json(RECEIPT_REQUIRED);
     return;
   }
-  if (!(order.feeAmount > 0)) {
+  // A returned parcel the store had not paid for is paid against the charge Operations set for the return.
+  const returnCharge = order.status === "CANCELLED" && (order.returnCharge ?? 0) > 0 ? Number(order.returnCharge) : null;
+  const dueAmount = returnCharge ?? order.feeAmount;
+  if (!(dueAmount > 0)) {
     res.status(409).json({
       ok: false,
       error: "FeeNotSet",
@@ -317,7 +320,7 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
     });
     return;
   }
-  if (order.status === "CANCELLED" || order.receipt?.status === "CONFIRMED") {
+  if ((order.status === "CANCELLED" && returnCharge === null) || order.receipt?.status === "CONFIRMED") {
     res.status(409).json({
       ok: false,
       error: "PaymentNoticeClosed",
@@ -332,7 +335,7 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
   const stored = prismaMerchant ? await storeImage(receiptUrl, "receipts") : receiptUrl;
   const receipt = {
     transactionId: order.receipt?.transactionId ?? nextId("tx"),
-    amount: order.feeAmount,
+    amount: dueAmount,
     currency: "ILS" as const,
     method: paymentMethod,
     receiptUrl: stored,
@@ -361,11 +364,46 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
   });
 });
 
-/**
- * The store asks Operations to cancel an order. Allowed only until a courier accepts it; after that
- * the store must call Operations. Operations decide, so the order stays until they approve.
- */
 // A returned store parcel that was paid: what comes back and where to send it, like a customer's refund.
+// The store's settings: its phone and the accounts it is paid on; Operations see them next to the store.
+const memoryProfiles = new Map<string, { phone: string; bankName: string; bankAccountNumber: string; walletNumber: string }>();
+const emptyProfile = { phone: "", bankName: "", bankAccountNumber: "", walletNumber: "" };
+
+b2bRouter.get("/profile", validate({}), async (_req, res) => {
+  const merchantId = String(res.locals.userId);
+  if (!useDb) {
+    res.json({ ok: true, profile: memoryProfiles.get(merchantId) ?? emptyProfile });
+    return;
+  }
+  const m = await prismaMerchant!.profile(merchantId);
+  res.json({ ok: true, profile: m ?? emptyProfile });
+});
+
+b2bRouter.put("/profile", validate(b2bSchemas.profile), async (req, res) => {
+  const merchantId = String(res.locals.userId);
+  const clean = (v: unknown) => (typeof v === "string" ? v.trim() : undefined);
+  const patch = {
+    phone: clean(req.body?.phone),
+    bankName: clean(req.body?.bankName),
+    bankAccountNumber: clean(req.body?.bankAccountNumber),
+    walletNumber: clean(req.body?.walletNumber),
+  };
+  if (!useDb) {
+    const current = memoryProfiles.get(merchantId) ?? emptyProfile;
+    const next = { ...current };
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) next[k as keyof typeof next] = v;
+    memoryProfiles.set(merchantId, next);
+    res.json({ ok: true, profile: next, messageAr: "تم حفظ إعدادات المتجر" });
+    return;
+  }
+  const saved = await prismaMerchant!.updateProfile(merchantId, patch);
+  if (!saved) {
+    res.status(404).json({ ok: false, messageAr: "المتجر غير موجود" });
+    return;
+  }
+  res.json({ ok: true, profile: saved, messageAr: "تم حفظ إعدادات المتجر" });
+});
+
 b2bRouter.get("/orders/:orderId/refund", validate({ params: b2bSchemas.refundAccount.params }), async (req, res) => {
   const order = await b2bOrderRepo.findById(req.params.orderId);
   if (!order || order.merchantId !== String(res.locals.userId)) {
@@ -389,6 +427,10 @@ b2bRouter.post("/orders/:orderId/refund-account", validate(b2bSchemas.refundAcco
   res.json({ ok: true, messageAr: "تم حفظ رقم التحويل، سنحوّل لك المبلغ المستحق" });
 });
 
+/**
+ * The store asks Operations to cancel an order. Allowed only until a courier accepts it; after that
+ * the store must call Operations. Operations decide, so the order stays until they approve.
+ */
 b2bRouter.post("/orders/:orderId/cancel-request", validate(b2bSchemas.cancelRequest), async (req, res) => {
   const merchantId = String(res.locals.userId);
   const reason = String(req.body?.reason ?? "").trim();

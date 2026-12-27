@@ -28,6 +28,7 @@ interface DuesRow {
   returnStage: string | null;
   payment: (OrderPaymentInfo & { status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" }) | null;
   paidConfirmed: number;
+  returnCharge?: number | null;
   courierName?: string | null;
   courierReturnFee?: number | null;
   refund: {
@@ -78,6 +79,9 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
   // Changing the courier's fee for a returned parcel after the decision.
   const [feeFor, setFeeFor] = useState<DuesRow | null>(null);
   const [feeValue, setFeeValue] = useState("");
+  // Asking a store that had not paid for a returned parcel to pay for the trip.
+  const [chargeFor, setChargeFor] = useState<DuesRow | null>(null);
+  const [chargeValue, setChargeValue] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -342,6 +346,14 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                                 )
                               )}
                             </Stack>
+                          ) : r.returnCharge != null ? (
+                            r.payment?.status === "CONFIRMED" ? (
+                              <Chip size="small" color="success" label={`حُصّل ${r.returnCharge} ₪ عن المرتجع`} />
+                            ) : (
+                              <Typography variant="caption" color="warning.main" fontWeight={700}>
+                                {r.payment?.status === "PENDING_REVIEW" ? `وصل إشعار ${r.returnCharge} ₪ — راجعه` : `طُلب ${r.returnCharge} ₪ من المتجر — بانتظار إشعاره`}
+                              </Typography>
+                            )
                           ) : r.paidConfirmed > 0 ? (
                             <Typography variant="caption" color="warning.main" fontWeight={700}>مسدد {r.paidConfirmed} ₪ — حدّد المخصوم والمُرجع</Typography>
                           ) : (
@@ -357,6 +369,12 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                             <Button size="small" variant="contained" color="warning" disabled={busy}
                               onClick={() => { setSettleFor(r); setDeduction("0"); }}>
                               تسوية المرتجع
+                            </Button>
+                          )}
+                          {isReturn(r) && r.paidConfirmed === 0 && !r.refund && r.payment?.status !== "PENDING_REVIEW" && r.payment?.status !== "CONFIRMED" && (
+                            <Button size="small" variant="outlined" color="warning" disabled={busy}
+                              onClick={() => { setChargeFor(r); setChargeValue(r.returnCharge == null ? "" : String(r.returnCharge)); }}>
+                              {r.returnCharge == null ? "طلب مبلغ المرتجع من المتجر" : `المطلوب ${r.returnCharge} ₪ — تعديل`}
                             </Button>
                           )}
                           {isReturn(r) && r.courierName && (
@@ -377,7 +395,9 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                                 onClick={() => {
                                   setDecideFor(r);
                                   setDecideCourierFee(r.courierReturnFee == null ? "" : String(r.courierReturnFee));
-                                  setDecideDeduction(String(r.refund!.amount === null ? 0 : round2(r.paidConfirmed - r.refund!.amount)));
+                                  // Operations' proposal is the whole deduction; the platform's share is what is left after the courier's fee.
+                                  const proposed = r.refund!.amount === null ? 0 : round2(r.paidConfirmed - r.refund!.amount);
+                                  setDecideDeduction(String(Math.max(0, round2(proposed - (r.courierName ? (r.courierReturnFee ?? 0) : 0)))));
                                 }}>
                                 قبول وخصم
                               </Button>
@@ -467,22 +487,30 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
         <DialogContent>
           {decideFor && (() => {
             const paid = decideFor.paidConfirmed;
-            const kept = Number(decideDeduction);
-            const invalid = !Number.isFinite(kept) || kept < 0 || kept >= paid;
+            // The deduction covers the courier's fee and the platform's share; the rest goes back to the payer.
+            const share = Number(decideDeduction);
+            const courierPart = decideFor.courierName ? Number(decideCourierFee) || 0 : 0;
+            const kept = round2(share + courierPart);
+            const invalid = !Number.isFinite(share) || share < 0 || kept >= paid;
             return (
               <Stack spacing={1.5} sx={{ mt: 0.5 }}>
                 <Typography variant="body2" color="text.secondary">
                   المدفوع <strong>{paid} ₪</strong>. {decideFor.refund?.amount == null ? "لم تقترح العمليات خصماً." : `اقتراح العمليات للخصم: ${round2(paid - decideFor.refund.amount)} ₪.`} حدّد الخصم والباقي يُرجع.
                 </Typography>
-                <TextField type="number" label="المخصوم (₪)" value={decideDeduction} error={invalid} autoFocus
-                  helperText={invalid ? `أدخل مبلغاً بين 0 وأقل من ${paid}` : undefined}
-                  onChange={(e) => setDecideDeduction(e.target.value)} slotProps={{ htmlInput: { min: 0, max: paid, step: "0.5" } }} />
                 {decideFor.courierName && (
-                  <TextField type="number" label={`أجرة المندوب ${decideFor.courierName} عن المرتجع (₪)`} value={decideCourierFee}
+                  <TextField type="number" label={`أجرة المندوب ${decideFor.courierName} عن المرتجع (₪)`} value={decideCourierFee} autoFocus
                     error={decideCourierFee.trim() === "" || !(Number(decideCourierFee) >= 0)}
-                    helperText="تحل محل أجرته القديمة وتُحتسب في استحقاقاته والتقارير"
+                    helperText="تُخصم من المدفوع وتُضاف لمحفظته، وتحل محل أجرته القديمة"
                     onChange={(e) => setDecideCourierFee(e.target.value)} slotProps={{ htmlInput: { min: 0, step: "0.5" } }} />
                 )}
+                <TextField type="number" label="حصة المنصة المخصومة (₪)" value={decideDeduction} error={invalid}
+                  autoFocus={!decideFor.courierName}
+                  helperText={invalid ? `الخصم الكلي (${kept} ₪) يجب أن يكون أقل من المدفوع ${paid} ₪` : "تُخصم أيضاً من المدفوع وتدخل دخلاً للمنصة"}
+                  onChange={(e) => setDecideDeduction(e.target.value)} slotProps={{ htmlInput: { min: 0, max: paid, step: "0.5" } }} />
+                <Stack direction="row" justifyContent="space-between" sx={{ px: 1.5 }}>
+                  <Typography variant="body2" color="text.secondary">إجمالي المخصوم (المندوب + المنصة)</Typography>
+                  <Typography variant="body2" fontWeight={800}>{invalid ? "—" : `${kept} ₪`}</Typography>
+                </Stack>
                 <Stack direction="row" justifyContent="space-between" sx={{ bgcolor: "#F8FAFC", borderRadius: 2, px: 1.5, py: 1 }}>
                   <Typography variant="body2" fontWeight={700}>يُرجع</Typography>
                   <Typography variant="body2" fontWeight={900} color="primary">{invalid ? "—" : `${round2(paid - kept)} ₪`}</Typography>
@@ -493,13 +521,38 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDecideFor(null)}>تراجع</Button>
-          <Button variant="contained" disabled={busy || !decideFor || !Number.isFinite(Number(decideDeduction)) || Number(decideDeduction) < 0 || Number(decideDeduction) >= decideFor.paidConfirmed || (Boolean(decideFor.courierName) && (decideCourierFee.trim() === "" || !(Number(decideCourierFee) >= 0)))}
+          <Button variant="contained" disabled={busy || !decideFor || !Number.isFinite(Number(decideDeduction)) || Number(decideDeduction) < 0 || round2(Number(decideDeduction) + (decideFor.courierName ? Number(decideCourierFee) || 0 : 0)) >= decideFor.paidConfirmed || (Boolean(decideFor.courierName) && (decideCourierFee.trim() === "" || !(Number(decideCourierFee) >= 0)))}
             onClick={() => {
               const target = decideFor;
               setDecideFor(null);
-              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction)), ...(target.courierName ? { courierFee: Number(decideCourierFee) } : {}) });
+              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction) - (target.courierName ? Number(decideCourierFee) || 0 : 0)), ...(target.courierName ? { courierFee: Number(decideCourierFee) } : {}) });
             }}>
             قبول وخصم
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(chargeFor)} onClose={() => setChargeFor(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>مبلغ المرتجع المطلوب — {chargeFor?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              المتجر لم يدفع عن هذا الطرد. حدّد المبلغ المطلوب منه عن رحلة المرتجع، فيصله إشعار ويرفع إشعار التحويل، ثم تراجعه من هنا وتعتمده.
+            </Typography>
+            <TextField type="number" label="المبلغ المطلوب (₪)" value={chargeValue} autoFocus
+              error={chargeValue.trim() === "" || !(Number(chargeValue) > 0)}
+              onChange={(e) => setChargeValue(e.target.value)} slotProps={{ htmlInput: { min: 0, step: "0.5" } }} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setChargeFor(null)}>تراجع</Button>
+          <Button variant="contained" disabled={busy || !(Number(chargeValue) > 0)}
+            onClick={() => {
+              const target = chargeFor;
+              setChargeFor(null);
+              if (target) void post(`/api/admin/orders/${encodeURIComponent(target.orderId)}/return-charge`, { amount: Number(chargeValue) });
+            }}>
+            إرسال الطلب للمتجر
           </Button>
         </DialogActions>
       </Dialog>

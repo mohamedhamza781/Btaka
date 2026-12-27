@@ -335,7 +335,8 @@ export class PrismaAdminSupportRepository
         },
       });
       // The order may have been cancelled while the transfer waited for review.
-      if (input.decision === "CONFIRMED") await openRefundIfDue(tx, orderId);
+      // A confirmed charge for a returned parcel is income, not a payment to give back.
+      if (input.decision === "CONFIRMED" && order?.returnCharge == null) await openRefundIfDue(tx, orderId);
       }
       return true;
     });
@@ -1565,6 +1566,28 @@ export class PrismaAdminSupportRepository
     });
   }
 
+  /**
+   * Asks a store that had not paid for a returned parcel to pay for the trip. The store answers with a
+   * transfer notice and finance approves it like any other payment.
+   */
+  async setReturnCharge(orderId: string, amount: number): Promise<false | { merchantId: string | null; trackingNumber: string }> {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { payment: true, refunds: { select: { status: true } } },
+    });
+    if (!order) return false;
+    const returned =
+      order.status === "DELIVERY_FAILED" || (order.status === "CANCELLED" && (order.failureReason ?? "").includes("الإعادة"));
+    const paidOrPending = order.payment?.status === "CONFIRMED" || order.payment?.status === "PENDING_REVIEW";
+    if (!returned || paidOrPending || order.refunds.some((r) => r.status !== "REJECTED")) return false;
+    if (order.returnChargeAt && order.payment?.status === "CONFIRMED") return false;
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { returnCharge: Math.round(amount * 100) / 100, returnChargeAt: new Date() },
+    });
+    return { merchantId: order.merchantId, trackingNumber: order.trackingNumber };
+  }
+
   /** Changes what the courier takes for a returned parcel, at any time after the return. */
   async setCourierReturnFee(orderId: string, fee: number): Promise<false | { trackingNumber: string; courierId: string; before: number | null }> {
     const order = await prisma.order.findUnique({ where: { id: orderId } });
@@ -2008,6 +2031,7 @@ export class PrismaAdminSupportRepository
             }
           : null,
         paidConfirmed: paid,
+        returnCharge: row.returnCharge === null ? null : Number(row.returnCharge),
         courierName: row.courier?.name ?? null,
         courierReturnFee: row.courierReturnFee === null ? null : Number(row.courierReturnFee),
         refund: refund
@@ -2103,6 +2127,18 @@ export class PrismaAdminSupportRepository
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
     const returnSettlements = await this.approvedRefunds();
+    // Charges stores paid for returned parcels: income for the platform.
+    const returnCharges = (
+      await prisma.order.findMany({
+        where: { returnCharge: { not: null }, payment: { is: { status: "CONFIRMED" } } },
+        select: { id: true, trackingNumber: true, returnCharge: true, payment: { select: { reviewedAt: true, paidAt: true } } },
+      })
+    ).map((o) => ({
+      orderId: o.id,
+      trackingNumber: o.trackingNumber,
+      createdAt: (o.payment?.reviewedAt ?? o.payment?.paidAt ?? new Date()).toISOString(),
+      amount: Number(o.returnCharge),
+    }));
     const returnCourierFees = (
       await prisma.order.findMany({
         where: { courierReturnFee: { not: null } },
@@ -2150,6 +2186,7 @@ export class PrismaAdminSupportRepository
       kpis: totals.kpis,
       returnSettlements,
       returnCourierFees,
+      returnCharges,
       orders: list.orders,
       olderOrdersCursor: list.nextCursor,
       couriers: couriers.map((c) => ({
@@ -2188,6 +2225,10 @@ export class PrismaAdminSupportRepository
         merchantId: m.id,
         name: m.name,
         email: m.email,
+        phone: m.phone ?? "",
+        bankName: m.bankName ?? "",
+        bankAccountNumber: m.bankAccountNumber ?? "",
+        walletNumber: m.walletNumber ?? "",
         isActive: m.isActive,
         approvalStatus: m.approvalStatus,
         baseFee: m.agreement?.baseFee ?? 8,

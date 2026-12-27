@@ -140,6 +140,11 @@ model Merchant {
   agreement   MerchantAgreement?
   orders      Order[]
   messages    MerchantMessage[]
+  /// Contact and payout details the store keeps in its settings.
+  phone             String?
+  bankName          String?
+  bankAccountNumber String?
+  walletNumber      String?
   createdAt   DateTime           @default(now())
 }
 
@@ -231,6 +236,9 @@ model Order {
   /** What the courier takes for a returned parcel; replaces the old driver fee and is paid even though nothing was delivered. */
   courierReturnFee Decimal? @db.Decimal(12, 2)
   courierReturnAt  DateTime?
+  /** What the platform asks an unpaid store to pay for a returned parcel; paid with a transfer notice that finance approves. */
+  returnCharge     Decimal? @db.Decimal(12, 2)
+  returnChargeAt   DateTime?
   feePayer        FeePayer        @default(CUSTOMER)
   currency        String          @default("ILS")
   status          OrderStatus     @default(CREATED)

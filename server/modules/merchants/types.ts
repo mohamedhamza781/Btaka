@@ -59,6 +59,8 @@ export interface B2BOrder {
   /** PENDING while the store waits for Operations to decide on its cancel request. */
   cancelRequest?: string | null;
   failureReason?: string | null;
+  /** What the platform asks the store to pay for a returned parcel it had not paid for. */
+  returnCharge?: number | null;
   receipt: PaymentReceipt | null;
   /** Set when several parcels were paid with one transfer (Story 30). */
   batchId?: string | null;

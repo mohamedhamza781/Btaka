@@ -185,6 +185,10 @@ interface AdminOverview {
     merchantId: string;
     name: string;
     email: string;
+    phone?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    walletNumber?: string;
     isActive: boolean;
     approvalStatus?: "PENDING" | "APPROVED" | "REJECTED";
     settlementMode?: "DELIVERY_ONLY";
@@ -200,6 +204,7 @@ interface AdminOverview {
   }>;
   olderOrdersCursor?: string | null;
   /** Approved refunds: the deduction kept from the paid fee and what went back. */
+  returnCharges?: Array<{ orderId: string; trackingNumber: string; createdAt: string; amount: number }>;
   returnCourierFees?: Array<{ orderId: string; trackingNumber: string; createdAt: string; fee: number }>;
   returnSettlements?: Array<{ refundId: string; trackingNumber: string; createdAt: string; paid: number; refunded: number; kept: number }>;
   kpis?: {
@@ -900,6 +905,13 @@ export function AdminView() {
                         <Typography variant="caption" color="text.secondary" display="block">
                           {m.email} · {m.orderCount} طلبات
                         </Typography>
+                        {(m.phone || m.bankName || m.bankAccountNumber || m.walletNumber) ? (
+                          <Typography variant="caption" color="text.secondary" display="block" dir="auto">
+                            {[m.phone && `جوال: ${m.phone}`, m.bankName && `بنك: ${m.bankName}`, m.bankAccountNumber && `حساب: ${m.bankAccountNumber}`, m.walletNumber && `محفظة: ${m.walletNumber}`].filter(Boolean).join(" · ")}
+                          </Typography>
+                        ) : (
+                          <Typography variant="caption" color="text.disabled" display="block">لم يُدخل المتجر بيانات حساباته بعد</Typography>
+                        )}
                         <Chip size="small" variant="outlined" label="التسوية: تحصيل سعر التوصيل فقط" sx={{ mt: 1 }} />
                       </Box>
                       {m.approvalStatus === "PENDING" ? (
@@ -966,7 +978,7 @@ export function AdminView() {
           Math.round(financeOrders.filter(counted).reduce((s, o) => s + (o.quote?.feeAmount ?? 0), 0) * 100) / 100;
         const filteredCourierDues =
           Math.round(
-            financeOrders.reduce((s, o) => {
+            financeOrders.filter((o) => o.status !== "DELIVERY_FAILED").reduce((s, o) => {
               const totalFee = o.quote?.feeAmount ?? 0;
               return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
             }, 0) * 100,
@@ -977,7 +989,14 @@ export function AdminView() {
           const iso = new Date(r.createdAt).toISOString();
           return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
         });
-        const returnKept = Math.round(periodReturns.reduce((s, r) => s + r.kept, 0) * 100) / 100;
+        // What unpaid stores paid for returned parcels is income too.
+        const periodCharges = (overview.returnCharges ?? []).filter((r) => {
+          if (financePeriod === "ALL" || !r.createdAt) return true;
+          const iso = new Date(r.createdAt).toISOString();
+          return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
+        });
+        const returnKept =
+          Math.round((periodReturns.reduce((s, r) => s + r.kept, 0) + periodCharges.reduce((s, r) => s + r.amount, 0)) * 100) / 100;
         const returnRefunded = Math.round(periodReturns.reduce((s, r) => s + r.refunded, 0) * 100) / 100;
         const periodReturnFees = (overview.returnCourierFees ?? []).filter((r) => {
           if (financePeriod === "ALL" || !r.createdAt) return true;
@@ -988,7 +1007,7 @@ export function AdminView() {
         const returnCourierCost = Math.round(periodReturnFees.reduce((s, r) => s + r.fee, 0) * 100) / 100;
         const countedDues =
           Math.round(
-            financeOrders.filter(counted).reduce((s, o) => {
+            financeOrders.filter(counted).filter((o) => o.status !== "DELIVERY_FAILED").reduce((s, o) => {
               const totalFee = o.quote?.feeAmount ?? 0;
               return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
             }, 0) * 100,

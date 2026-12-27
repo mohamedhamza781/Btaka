@@ -32,6 +32,7 @@ import {
   LocalShippingOutlined as ShippingIcon,
   Schedule as PendingIcon,
   Search as SearchIcon,
+  SettingsOutlined as SettingsIcon,
 } from "@mui/icons-material";
 import { DashboardShell } from "../../components/DashboardShell.tsx";
 import { KpiGrid, KpiStatCard } from "../../components/KpiStatCard.tsx";
@@ -41,6 +42,7 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
+import { StoreSettings } from "./StoreSettings.tsx";
 import { RefundAccountCard } from "../customer/RefundAccountCard.tsx";
 import { PaymentNoticeDialog, type PaymentNoticeTarget } from "./PaymentNoticeDialog.tsx";
 import { CancelRequestDialog, type CancelRequestTarget } from "./CancelRequestDialog.tsx";
@@ -64,6 +66,8 @@ interface MerchantOrderItem {
   courierAccept?: string;
   cancelRequest?: string | null;
   failureReason?: string | null;
+  /** What Operations ask the store to pay for a returned parcel it had not paid for. */
+  returnCharge?: number | null;
   etaMinutes?: number | null;
   etaSetAt?: string | null;
   readinessStatus: "READY_FOR_PICKUP" | "NEEDS_PREPARATION";
@@ -89,7 +93,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [orders, setOrders] = useState<MerchantOrderItem[]>([]);
   const [chats, setChats] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"orders" | "create" | "chat">("orders");
+  const [tab, setTab] = useState<"orders" | "create" | "chat" | "settings">("orders");
   const [orderSearch, setOrderSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -296,9 +300,10 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
         { id: "orders", label: "طلباتي الحالية", icon: <Inventory2Icon fontSize="small" /> },
         { id: "create", label: "إنشاء طلب توصيل", icon: <AddCircleOutlineIcon fontSize="small" /> },
         { id: "chat", label: "محادثة الإدارة", icon: <ChatIcon fontSize="small" /> },
+        { id: "settings", label: "إعدادات المتجر", icon: <SettingsIcon fontSize="small" /> },
       ]}
       activeNavId={tab}
-      onSelectNav={(id) => setTab(id as "orders" | "create" | "chat")}
+      onSelectNav={(id) => setTab(id as "orders" | "create" | "chat" | "settings")}
       userTitle="متجر العائلة"
       userSubtitle="حساب تجاري موحد · اتفاقية فعّالة"
       logoutHref="/login/merchant"
@@ -591,7 +596,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                         {o.feeAmount > 0 ? <CurrencyText amount={o.feeAmount} /> : <Typography variant="caption" color="text.secondary">تحدده العمليات</Typography>}
                       </TableCell>
                       <TableCell>
-                        <PaymentNoticeCell order={o} onUpload={() => setNoticeFor({ orderId: o.orderId, trackingNumber: o.trackingNumber, feeAmount: o.feeAmount })} />
+                        <PaymentNoticeCell order={o} onUpload={() => setNoticeFor({ orderId: o.orderId, trackingNumber: o.trackingNumber, feeAmount: o.status === "CANCELLED" && (o.returnCharge ?? 0) > 0 ? Number(o.returnCharge) : o.feeAmount })} />
                       </TableCell>
                       <TableCell>
                         <CancelCell order={o} supportPhone={supportPhone} onCancel={() => setCancelFor({ orderId: o.orderId, trackingNumber: o.trackingNumber })} />
@@ -611,6 +616,8 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
           </CardContent>
         </Card>
       )}
+
+      {tab === "settings" && <StoreSettings />}
 
       {tab === "chat" && (
         <Card sx={{ maxWidth: 720, borderRadius: 2 }}>
@@ -700,6 +707,25 @@ function CancelCell({ order, supportPhone, onCancel }: { order: MerchantOrderIte
 /** Per-order payment state with the upload action beside it. */
 function PaymentNoticeCell({ order, onUpload }: { order: MerchantOrderItem; onUpload: () => void }) {
   const status = order.receipt?.status;
+  // A returned parcel the store had not paid for: Operations ask for an amount, paid with a transfer notice.
+  if (order.status === "CANCELLED" && (order.returnCharge ?? 0) > 0) {
+    return (
+      <Stack spacing={0.5} alignItems="flex-start" sx={{ minWidth: 200 }}>
+        <Typography variant="caption" fontWeight={800}>مطلوب منك {order.returnCharge} ₪ عن المرتجع</Typography>
+        {status === "CONFIRMED" ? (
+          <Chip label="تم تأكيد الدفع" size="small" color="success" />
+        ) : (
+          <>
+            {status === "PENDING_REVIEW" && <Chip label="قيد المراجعة" size="small" color="warning" />}
+            {status === "REJECTED" && <Chip label="الإشعار مرفوض" size="small" color="error" />}
+            <Button size="small" variant={status === "PENDING_REVIEW" ? "text" : "contained"} onClick={onUpload} sx={{ whiteSpace: "nowrap" }}>
+              {status ? "رفع إشعار جديد" : "رفع إشعار التحويل"}
+            </Button>
+          </>
+        )}
+      </Stack>
+    );
+  }
   // A cancelled or returned order that was paid shows what comes back and where to send it.
   if (order.status === "CANCELLED") {
     return (

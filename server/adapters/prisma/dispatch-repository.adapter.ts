@@ -298,7 +298,11 @@ export class PrismaDispatchRepository
     const shareRatio = commissionRatio(opsConfig?.driverCommissionPct);
 
     const mapOrder = (row: (typeof assignedRows)[number] | (typeof availableRows)[number]) => {
-      const driverFee = row.driverFee ?? Math.round(row.feeAmount * shareRatio * 100) / 100;
+      // A parcel that failed or came back pays only what finance set for the return; its delivery fee is void.
+      const closedWithoutDelivery = row.status === "DELIVERY_FAILED" || row.status === "CANCELLED";
+      const driverFee = closedWithoutDelivery
+        ? (row.courierReturnFee ?? 0)
+        : (row.driverFee ?? Math.round(row.feeAmount * shareRatio * 100) / 100);
       return {
         orderId: row.id,
         trackingNumber: row.trackingNumber,

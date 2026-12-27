@@ -1630,6 +1630,38 @@ adminRouter.post("/orders/return-tracking", validate(adminSchemas.returnTracking
   res.json({ ok: true, messageAr: "تم توثيق حالة المرتجع" });
 });
 
+adminRouter.post("/orders/:orderId/return-charge", validate(adminSchemas.returnCharge), async (req, res) => {
+  const amount = Number(req.body.amount);
+  const result = prismaAdminRepo ? await prismaAdminRepo.setReturnCharge(req.params.orderId, amount) : null;
+  if (!result) {
+    res.status(409).json({
+      ok: false,
+      messageAr: "تعذر طلب المبلغ: يجب أن يكون الطلب مرتجعاً ولم يُدفع، وبلا إشعار دفع قيد المراجعة ولا استرجاع",
+    });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "RETURN_CHARGE_REQUESTED",
+    targetEntityId: req.params.orderId,
+    beforeState: {},
+    afterState: { amount },
+    occurredAt: new Date(),
+  });
+  if (result.merchantId) {
+    publishNotification({
+      channel: "merchant",
+      targetId: result.merchantId,
+      eventType: "RETURN_CHARGE_REQUESTED",
+      titleAr: "مبلغ مطلوب عن طرد مرتجع",
+      bodyAr: `طُلب منك ${amount} ₪ عن المرتجع ${result.trackingNumber}. ارفع إشعار التحويل من طلباتك لتعتمده المالية.`,
+      orderId: req.params.orderId,
+    });
+  }
+  res.json({ ok: true, messageAr: `تم طلب ${amount} ₪ من المتجر عن المرتجع ${result.trackingNumber}` });
+});
+
 adminRouter.post("/orders/:orderId/return-courier-fee", validate(adminSchemas.returnCourierFee), async (req, res) => {
   const result = prismaAdminRepo ? await prismaAdminRepo.setCourierReturnFee(req.params.orderId, req.body.courierFee) : null;
   if (!result) {

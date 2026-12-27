@@ -14,6 +14,25 @@ import { prisma, type Tx } from "./client.ts";
 export class PrismaMerchantRepository
   implements MerchantAgreementPort, B2BOrderRepository
 {
+  /** The store's own contact and payout details. */
+  async profile(merchantId: string) {
+    const m = await prisma.merchant.findUnique({ where: { id: merchantId } });
+    return m
+      ? { phone: m.phone ?? "", bankName: m.bankName ?? "", bankAccountNumber: m.bankAccountNumber ?? "", walletNumber: m.walletNumber ?? "" }
+      : null;
+  }
+
+  async updateProfile(
+    merchantId: string,
+    patch: { phone?: string; bankName?: string; bankAccountNumber?: string; walletNumber?: string },
+  ) {
+    const { count } = await prisma.merchant.updateMany({
+      where: { id: merchantId },
+      data: Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
+    });
+    return count === 0 ? null : this.profile(merchantId);
+  }
+
   async findActiveByMerchantId(
     merchantId: string,
   ): Promise<MerchantAgreement | null> {
@@ -188,6 +207,7 @@ export class PrismaMerchantRepository
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
         : null,
+      returnCharge: row.returnCharge ?? null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,
@@ -307,6 +327,7 @@ export class PrismaMerchantRepository
       assignedCourier: row.courier
         ? { name: row.courier.name, phone: row.courier.phone }
         : null,
+      returnCharge: row.returnCharge ?? null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,

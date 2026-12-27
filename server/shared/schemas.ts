@@ -119,6 +119,14 @@ export const b2cSchemas = {
 };
 
 export const b2bSchemas = {
+  profile: {
+    body: z.strictObject({
+      phone: phone.optional(),
+      bankName: text(120).optional(),
+      bankAccountNumber: text(80).optional(),
+      walletNumber: text(40).optional(),
+    }),
+  },
   refundAccount: { params: idParams("orderId"), body: z.strictObject({ account: text(80).min(3) }) },
   list: { query: z.strictObject({ merchantId: legacyId }) },
   create: {
@@ -581,6 +589,7 @@ export const adminSchemas = {
     params: idParams("zoneId"),
     body: z.strictObject({ isActive: z.boolean().optional(), deliveryFee: amount.nullish() }),
   },
+  returnCharge: { params: idParams("orderId"), body: z.strictObject({ amount: amount.pipe(z.number().gt(0)) }) },
   paymentDecision: {
     params: idParams("orderId"),
     body: z.strictObject({
