@@ -829,8 +829,9 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
   const { refundId } = req.params;
   const status = req.body?.status === "APPROVED" ? "APPROVED" : "REJECTED";
   const amount = typeof req.body?.amount === "number" ? req.body.amount : undefined;
+  const courierFee = typeof req.body?.courierFee === "number" ? req.body.courierFee : undefined;
   const refundOrder = prismaAdminRepo ? await prismaAdminRepo.refundOrder(refundId) : null;
-  if (!prismaAdminRepo || !(await prismaAdminRepo.decideRefund(refundId, status, amount))) {
+  if (!prismaAdminRepo || !(await prismaAdminRepo.decideRefund(refundId, status, amount, courierFee))) {
     res.status(409).json({
       ok: false,
       messageAr: "تعذر تنفيذ القرار: تأكد من المبلغ (لا يتجاوز المدفوع) وأن الطلب لم يُعالج",
@@ -843,7 +844,7 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
     actionType: "REFUND_DECISION",
     targetEntityId: refundId,
     beforeState: { status: "PENDING_REVIEW" },
-    afterState: { status, amount: amount ?? null },
+    afterState: { status, amount: amount ?? null, courierFee: courierFee ?? null },
     occurredAt: new Date(),
   });
   if (refundOrder) {

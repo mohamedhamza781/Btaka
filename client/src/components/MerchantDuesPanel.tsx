@@ -28,6 +28,8 @@ interface DuesRow {
   returnStage: string | null;
   payment: (OrderPaymentInfo & { status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" }) | null;
   paidConfirmed: number;
+  courierName?: string | null;
+  courierReturnFee?: number | null;
   refund: {
     refundId: string;
     status: string;
@@ -72,6 +74,7 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
   const [transferReceipt, setTransferReceipt] = useState("");
   const [transferFile, setTransferFile] = useState("");
   const [decideDeduction, setDecideDeduction] = useState("0");
+  const [decideCourierFee, setDecideCourierFee] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -364,6 +367,7 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                               <Button size="small" variant="contained" disabled={busy}
                                 onClick={() => {
                                   setDecideFor(r);
+                                  setDecideCourierFee(r.courierReturnFee == null ? "" : String(r.courierReturnFee));
                                   setDecideDeduction(String(r.refund!.amount === null ? 0 : round2(r.paidConfirmed - r.refund!.amount)));
                                 }}>
                                 قبول وخصم
@@ -464,6 +468,12 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                 <TextField type="number" label="المخصوم (₪)" value={decideDeduction} error={invalid} autoFocus
                   helperText={invalid ? `أدخل مبلغاً بين 0 وأقل من ${paid}` : undefined}
                   onChange={(e) => setDecideDeduction(e.target.value)} slotProps={{ htmlInput: { min: 0, max: paid, step: "0.5" } }} />
+                {decideFor.courierName && (
+                  <TextField type="number" label={`أجرة المندوب ${decideFor.courierName} عن المرتجع (₪)`} value={decideCourierFee}
+                    error={decideCourierFee.trim() === "" || !(Number(decideCourierFee) >= 0)}
+                    helperText="تحل محل أجرته القديمة وتُحتسب في استحقاقاته والتقارير"
+                    onChange={(e) => setDecideCourierFee(e.target.value)} slotProps={{ htmlInput: { min: 0, step: "0.5" } }} />
+                )}
                 <Stack direction="row" justifyContent="space-between" sx={{ bgcolor: "#F8FAFC", borderRadius: 2, px: 1.5, py: 1 }}>
                   <Typography variant="body2" fontWeight={700}>يُرجع</Typography>
                   <Typography variant="body2" fontWeight={900} color="primary">{invalid ? "—" : `${round2(paid - kept)} ₪`}</Typography>
@@ -474,11 +484,11 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDecideFor(null)}>تراجع</Button>
-          <Button variant="contained" disabled={busy || !decideFor || !Number.isFinite(Number(decideDeduction)) || Number(decideDeduction) < 0 || Number(decideDeduction) >= decideFor.paidConfirmed}
+          <Button variant="contained" disabled={busy || !decideFor || !Number.isFinite(Number(decideDeduction)) || Number(decideDeduction) < 0 || Number(decideDeduction) >= decideFor.paidConfirmed || (Boolean(decideFor.courierName) && (decideCourierFee.trim() === "" || !(Number(decideCourierFee) >= 0)))}
             onClick={() => {
               const target = decideFor;
               setDecideFor(null);
-              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction)) });
+              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction)), ...(target.courierName ? { courierFee: Number(decideCourierFee) } : {}) });
             }}>
             قبول وخصم
           </Button>

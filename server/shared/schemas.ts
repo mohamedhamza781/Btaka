@@ -499,7 +499,7 @@ export const adminSchemas = {
   },
   refundDecision: {
     params: idParams("refundId"),
-    body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional() }),
+    body: z.strictObject({ status: z.enum(["APPROVED", "REJECTED"]), amount: amount.optional(), courierFee: amount.optional() }),
   },
   orderOnly: { params: idParams("orderId") },
   refundTransfer: {

@@ -283,7 +283,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
   // The returned parcel being closed, and what Operations keep of its delivery fee.
   const [returnFor, setReturnFor] = useState<MonitorOrder | null>(null);
   const [returnDeduction, setReturnDeduction] = useState("0");
-  const [returnCourierFee, setReturnCourierFee] = useState("");
   const [addressEditOpen, setAddressEditOpen] = useState(false);
   const [issueOrder, setIssueOrder] = useState<MonitorOrder | null>(null);
   const [issueDetails, setIssueDetails] = useState("");
@@ -393,11 +392,11 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
     }
   }
 
-  async function handleReturnToSender(orderId: string, deduction?: number, courierFee?: number) {
+  async function handleReturnToSender(orderId: string, deduction?: number) {
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/return-to-sender`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...(deduction === undefined ? {} : { deduction }), ...(courierFee === undefined ? {} : { courierFee }) }),
+      body: JSON.stringify(deduction === undefined ? {} : { deduction }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -806,9 +805,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
         const paid = returnFor?.payment?.status === "CONFIRMED" ? Number(returnFor.payment.amount) : 0;
         const kept = Math.min(Math.max(0, Number(returnDeduction) || 0), paid);
         const invalid = !Number.isFinite(Number(returnDeduction)) || Number(returnDeduction) < 0 || Number(returnDeduction) > paid;
-        const hasCourier = Boolean(returnFor?.courierId);
-        const courierFeeNum = Number(returnCourierFee);
-        const courierFeeInvalid = hasCourier && (returnCourierFee.trim() === "" || !Number.isFinite(courierFeeNum) || courierFeeNum < 0);
         return (
           <Dialog open={Boolean(returnFor)} onClose={() => setReturnFor(null)} fullWidth maxWidth="xs">
             <DialogTitle fontWeight={800}>إعادة طرد مرتجع — {returnFor?.trackingNumber}</DialogTitle>
@@ -840,33 +836,17 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                   لا يوجد مبلغ مدفوع مؤكد لهذا الطلب، فلا يوجد استرجاع. سيُسجَّل الطرد كمُعاد للمُرسِل / المتجر.
                 </Typography>
               )}
-              {hasCourier && (
-                <Stack spacing={1} sx={{ mt: 2 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    المندوب <strong>{returnFor?.assignedCourierName}</strong> يأخذ أجرة جديدة عن هذا المرتجع بدلاً من أجرته القديمة، وتُحتسب في استحقاقاته وتقارير المالية.
-                  </Typography>
-                  <TextField
-                    type="number"
-                    label="ما يأخذه المندوب عن المرتجع (₪)"
-                    value={returnCourierFee}
-                    error={courierFeeInvalid}
-                    helperText={courierFeeInvalid ? "أدخل أجرة المندوب (0 أو أكثر)" : undefined}
-                    onChange={(e) => setReturnCourierFee(e.target.value)}
-                    slotProps={{ htmlInput: { min: 0, step: "0.5" } }}
-                  />
-                </Stack>
-              )}
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setReturnFor(null)}>تراجع</Button>
               <Button
                 variant="contained"
                 color="warning"
-                disabled={(paid > 0 && invalid) || courierFeeInvalid}
+                disabled={paid > 0 && invalid}
                 onClick={() => {
                   const order = returnFor;
                   setReturnFor(null);
-                  if (order) void handleReturnToSender(order.orderId, paid > 0 ? kept : undefined, hasCourier ? courierFeeNum : undefined);
+                  if (order) void handleReturnToSender(order.orderId, paid > 0 ? kept : undefined);
                 }}
               >
                 إعادة الطرد وإرسال الاقتراح للمالية
@@ -902,7 +882,7 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                       size="small"
                       variant="contained"
                       color="warning"
-                      onClick={() => { setReturnFor(ord); setReturnDeduction("0"); setReturnCourierFee(""); }}
+                      onClick={() => { setReturnFor(ord); setReturnDeduction("0"); }}
                     >
                       تأكيد إعادة الطرد للمُرسِل / المتجر
                     </Button>

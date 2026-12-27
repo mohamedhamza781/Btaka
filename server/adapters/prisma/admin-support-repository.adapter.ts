@@ -392,7 +392,7 @@ export class PrismaAdminSupportRepository
   }
 
   /** Decides a refund once; an approval needs an amount within what was paid. */
-  async decideRefund(refundId: string, status: "APPROVED" | "REJECTED", amount?: number): Promise<boolean> {
+  async decideRefund(refundId: string, status: "APPROVED" | "REJECTED", amount?: number, courierFee?: number): Promise<boolean> {
     const refund = await prisma.refundRequest.findUnique({
       where: { id: refundId },
       include: { order: { include: { payment: true } } },
@@ -406,6 +406,14 @@ export class PrismaAdminSupportRepository
       where: { id: refundId, status: "PENDING_REVIEW" },
       data: { status, ...(status === "APPROVED" ? { amount: value } : {}) },
     });
+    // On approval finance also sets what the courier takes for the return; it replaces the old driver fee.
+    if (count === 1 && status === "APPROVED" && courierFee !== undefined && refund.order.courierId) {
+      const fee = Math.round(courierFee * 100) / 100;
+      await prisma.order.update({
+        where: { id: refund.orderId },
+        data: { courierReturnFee: fee, courierReturnAt: new Date(), driverFee: fee },
+      });
+    }
     return count === 1;
   }
 
@@ -1932,6 +1940,7 @@ export class PrismaAdminSupportRepository
       take: 600,
       include: {
         merchant: { select: { name: true, agreement: { select: { settlementMode: true } } } },
+        courier: { select: { name: true } },
         payment: { select: { transactionId: true, amount: true, currency: true, method: true, status: true, paidAt: true } },
         refunds: { orderBy: { createdAt: "desc" as const } },
       },
@@ -1981,6 +1990,8 @@ export class PrismaAdminSupportRepository
             }
           : null,
         paidConfirmed: paid,
+        courierName: row.courier?.name ?? null,
+        courierReturnFee: row.courierReturnFee === null ? null : Number(row.courierReturnFee),
         refund: refund
           ? {
               refundId: refund.id,
