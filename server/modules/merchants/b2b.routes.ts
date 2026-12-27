@@ -24,12 +24,14 @@ import { PrismaOrderRequestStore } from "../../adapters/prisma/order-request-sto
 import { isPaymentConfigured, isUploadedReceipt, PAYMENT_NOT_CONFIGURED, RECEIPT_REQUIRED } from "../payments/review.ts";
 import { withoutReceiptImage } from "../payments/receipt-view.ts";
 import { storeImage } from "../../adapters/cloudflare/media.ts";
+import { PrismaOrderRepository } from "../../adapters/prisma/order-repository.adapter.ts";
 
 export const b2bRouter = catchAsyncErrors(Router());
 
 const useDb = Boolean(process.env.DATABASE_URL);
 const prismaMerchant = useDb ? new PrismaMerchantRepository() : null;
 const prismaConfigRepo = useDb ? new PrismaAdminSupportRepository() : null;
+const prismaOrders = useDb ? new PrismaOrderRepository() : null;
 const orderRequests = useDb ? new PrismaOrderRequestStore() : new MemoryOrderRequestStore();
 
 const b2bOrderRepo = {
@@ -363,6 +365,30 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
  * The store asks Operations to cancel an order. Allowed only until a courier accepts it; after that
  * the store must call Operations. Operations decide, so the order stays until they approve.
  */
+// A returned store parcel that was paid: what comes back and where to send it, like a customer's refund.
+b2bRouter.get("/orders/:orderId/refund", validate({ params: b2bSchemas.refundAccount.params }), async (req, res) => {
+  const order = await b2bOrderRepo.findById(req.params.orderId);
+  if (!order || order.merchantId !== String(res.locals.userId)) {
+    res.status(404).json({ ok: false, error: "OrderNotFound", messageAr: "الطلب غير موجود" });
+    return;
+  }
+  res.json({ ok: true, refund: prismaOrders ? await prismaOrders.refundFor(req.params.orderId) : null });
+});
+
+b2bRouter.post("/orders/:orderId/refund-account", validate(b2bSchemas.refundAccount), async (req, res) => {
+  const order = await b2bOrderRepo.findById(req.params.orderId);
+  if (!order || order.merchantId !== String(res.locals.userId)) {
+    res.status(404).json({ ok: false, error: "OrderNotFound", messageAr: "الطلب غير موجود" });
+    return;
+  }
+  const account = String(req.body?.account ?? "").trim();
+  if (!prismaOrders || !(await prismaOrders.setRefundAccount(req.params.orderId, account))) {
+    res.status(409).json({ ok: false, messageAr: "لا يوجد مبلغ مسترجع لهذا الطلب، أو تم تحويله بالفعل" });
+    return;
+  }
+  res.json({ ok: true, messageAr: "تم حفظ رقم التحويل، سنحوّل لك المبلغ المستحق" });
+});
+
 b2bRouter.post("/orders/:orderId/cancel-request", validate(b2bSchemas.cancelRequest), async (req, res) => {
   const merchantId = String(res.locals.userId);
   const reason = String(req.body?.reason ?? "").trim();

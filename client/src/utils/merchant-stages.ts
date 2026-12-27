@@ -40,6 +40,10 @@ export function merchantStageInfo(o: MerchantStageOrder): MerchantStageInfo {
     return { steps, done: 0, headline: "تم رفض الطلب", detail: o.opsNote || "تواصل مع العمليات لمعرفة السبب", tone: "stopped" };
   }
   if (o.status === "CANCELLED") {
+    // A parcel that went back to the store is shown as returned as well as cancelled.
+    if ((o.failureReason ?? "").includes("الإعادة")) {
+      return { steps, done: 0, headline: "مرتجع / ملغي", detail: "أُعيد الطرد إلى المتجر", tone: "stopped" };
+    }
     return { steps, done: 0, headline: "ملغي", detail: "تم إلغاء هذا الطلب", tone: "stopped" };
   }
   if (o.status === "DELIVERY_FAILED") {

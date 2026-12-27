@@ -17,7 +17,7 @@ interface RefundView {
  * A returned or cancelled order that was paid: what comes back to the customer, the number to send it to, and,
  * once finance has sent it, the transfer notice. Nothing shows when no refund exists for the order.
  */
-export function RefundAccountCard({ orderId }: { orderId: string }) {
+export function RefundAccountCard({ orderId, apiBase = "/api/b2c" }: { orderId: string; apiBase?: string }) {
   const [refund, setRefund] = useState<RefundView | null>(null);
   const [account, setAccount] = useState("");
   const [saving, setSaving] = useState(false);
@@ -25,13 +25,13 @@ export function RefundAccountCard({ orderId }: { orderId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/b2c/orders/${encodeURIComponent(orderId)}/refund`);
+      const res = await fetch(`${apiBase}/orders/${encodeURIComponent(orderId)}/refund`);
       const data = await res.json();
       if (data.ok) setRefund(data.refund ?? null);
     } catch {
       // Offline: keep what is shown.
     }
-  }, [orderId]);
+  }, [orderId, apiBase]);
 
   useEffect(() => {
     void load();
@@ -46,7 +46,7 @@ export function RefundAccountCard({ orderId }: { orderId: string }) {
   async function save() {
     setSaving(true);
     try {
-      const res = await fetch(`/api/b2c/orders/${encodeURIComponent(orderId)}/refund-account`, {
+      const res = await fetch(`${apiBase}/orders/${encodeURIComponent(orderId)}/refund-account`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account: account.trim() }),

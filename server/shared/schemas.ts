@@ -119,6 +119,7 @@ export const b2cSchemas = {
 };
 
 export const b2bSchemas = {
+  refundAccount: { params: idParams("orderId"), body: z.strictObject({ account: text(80).min(3) }) },
   list: { query: z.strictObject({ merchantId: legacyId }) },
   create: {
     body: z.strictObject({

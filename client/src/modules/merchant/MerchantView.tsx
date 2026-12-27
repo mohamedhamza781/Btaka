@@ -41,6 +41,7 @@ import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
+import { RefundAccountCard } from "../customer/RefundAccountCard.tsx";
 import { PaymentNoticeDialog, type PaymentNoticeTarget } from "./PaymentNoticeDialog.tsx";
 import { CancelRequestDialog, type CancelRequestTarget } from "./CancelRequestDialog.tsx";
 import { AttachmentLink } from "../../components/MerchantInbox.tsx";
@@ -699,7 +700,15 @@ function CancelCell({ order, supportPhone, onCancel }: { order: MerchantOrderIte
 /** Per-order payment state with the upload action beside it. */
 function PaymentNoticeCell({ order, onUpload }: { order: MerchantOrderItem; onUpload: () => void }) {
   const status = order.receipt?.status;
-  if (order.status === "CANCELLED") return <Typography variant="caption" color="text.secondary">—</Typography>;
+  // A cancelled or returned order that was paid shows what comes back and where to send it.
+  if (order.status === "CANCELLED") {
+    return (
+      <Box sx={{ minWidth: 220 }}>
+        <RefundAccountCard orderId={order.orderId} apiBase="/api/b2b" />
+        <Typography variant="caption" color="text.secondary">—</Typography>
+      </Box>
+    );
+  }
   if (!(order.feeAmount > 0)) {
     return <Typography variant="caption" color="text.secondary">بانتظار تحديد السعر</Typography>;
   }
