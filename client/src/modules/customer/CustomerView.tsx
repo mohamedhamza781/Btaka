@@ -338,6 +338,8 @@ export function CustomerView({
 
   const [senderName, setSenderName] = useState(draft.senderName ?? (customer?.name || "عميل بتكه"));
   const [senderPhone, setSenderPhone] = useState(draft.senderPhone ?? (customer?.phone || ""));
+  // A store's phone is optional; without it the courier is given the customer's own number.
+  const [storePhone, setStorePhone] = useState("");
   const [recipientName, setRecipientName] = useState(draft.recipientName ?? "");
   const [recipientPhone, setRecipientPhone] = useState(draft.recipientPhone ?? "");
   const [isExpress, setIsExpress] = useState(false);
@@ -448,6 +450,7 @@ export function CustomerView({
     setIsFragile(false);
     setIsExpress(false);
     setStoreName("");
+    setStorePhone("");
     setRecipientName("");
     setRecipientPhone("");
     setReceiptFileName("");
@@ -626,7 +629,7 @@ export function CustomerView({
       body: JSON.stringify({
         sender: {
           name: senderName || "عميل بتكه",
-          phone: senderPhone || "0599000000",
+          phone: (orderDirection === "PICKUP" ? storePhone.trim() || customer?.phone || recipientPhone : senderPhone) || "0599000000",
           address: {
             governorate: from.governorate,
             city: "غزة",
@@ -701,7 +704,7 @@ export function CustomerView({
         isGuest: !customer,
         sender: {
           name: orderDirection === "PICKUP" ? (storeName.trim() || senderName) : senderName,
-          phone: senderPhone,
+          phone: orderDirection === "PICKUP" ? storePhone.trim() || customer?.phone || recipientPhone : senderPhone,
           address: {
             governorate: from.governorate,
             city: "غزة",
@@ -1496,7 +1499,7 @@ export function CustomerView({
                     {orderDirection === "PICKUP" ? (
                       <>
                         <TextField fullWidth label="اسم المحل / المتجر" value={storeName} onChange={(e) => setStoreName(e.target.value)} />
-                        <TextField fullWidth label="هاتف المحل (اختياري)" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
+                        <TextField fullWidth label="هاتف المحل (اختياري)" value={storePhone} onChange={(e) => setStorePhone(e.target.value)} />
                         {customer && (
                           <Button
                             size="small"
