@@ -1621,12 +1621,25 @@ adminRouter.post("/orders/return-tracking", validate(adminSchemas.returnTracking
 
 adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.returnToSender), async (req, res) => {
   const deduction = typeof req.body?.deduction === "number" ? req.body.deduction : undefined;
-  const result = prismaAdminRepo ? await prismaAdminRepo.markReturnedToSender(req.params.orderId, deduction) : null;
+  const courierFee = typeof req.body?.courierFee === "number" ? req.body.courierFee : undefined;
+  const result = prismaAdminRepo ? await prismaAdminRepo.markReturnedToSender(req.params.orderId, deduction, courierFee) : null;
   if (prismaAdminRepo && !result) {
     rejectState(res);
     return;
   }
   let messageAr = "تم توثيق إعادة الطرد المرتجع إلى المُرسِل / المتجر";
+  if (result && result.courierId && result.courierFee !== null) {
+    await auditPort.append({
+      entryId: nextId("aud"),
+      actorId: res.locals.staff.staffId,
+      actionType: "RETURN_COURIER_FEE",
+      targetEntityId: req.params.orderId,
+      beforeState: {},
+      afterState: { courierId: result.courierId, courierFee: result.courierFee },
+      occurredAt: new Date(),
+    });
+    messageAr += ` — أجرة المندوب عن المرتجع ${result.courierFee} ₪`;
+  }
   if (result && result.paid > 0 && deduction !== undefined) {
     await auditPort.append({
       entryId: nextId("aud"),

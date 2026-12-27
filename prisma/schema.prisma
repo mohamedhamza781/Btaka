@@ -228,6 +228,9 @@ model Order {
   readyConfirmedAt DateTime?
   feeAmount       Decimal @db.Decimal(12, 2)
   driverFee       Decimal? @db.Decimal(12, 2)
+  /** What the courier takes for a returned parcel; replaces the old driver fee and is paid even though nothing was delivered. */
+  courierReturnFee Decimal? @db.Decimal(12, 2)
+  courierReturnAt  DateTime?
   feePayer        FeePayer        @default(CUSTOMER)
   currency        String          @default("ILS")
   status          OrderStatus     @default(CREATED)

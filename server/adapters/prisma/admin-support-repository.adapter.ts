@@ -1517,7 +1517,8 @@ export class PrismaAdminSupportRepository
   async markReturnedToSender(
     orderId: string,
     deduction?: number,
-  ): Promise<false | { trackingNumber: string; paid: number; kept: number; refund: number }> {
+    courierFee?: number,
+  ): Promise<false | { trackingNumber: string; paid: number; kept: number; refund: number; courierId: string | null; courierFee: number | null }> {
     return prisma.$transaction(async (tx: Tx) => {
       const row = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true } });
       if (!row) return false;
@@ -1534,6 +1535,11 @@ export class PrismaAdminSupportRepository
       const confirmed = row.payment?.status === "CONFIRMED";
       const paid = confirmed ? Number(row.payment?.amount ?? 0) : 0;
       const kept = deduction === undefined ? 0 : Math.min(Math.max(0, deduction), paid);
+      // The courier's new price for the return replaces the old driver fee.
+      const paidCourierFee = row.courierId && courierFee !== undefined ? Math.round(courierFee * 100) / 100 : null;
+      if (paidCourierFee !== null) {
+        await tx.order.update({ where: { id: orderId }, data: { courierReturnFee: paidCourierFee, courierReturnAt: new Date(), driverFee: paidCourierFee } });
+      }
       const refund = Math.round((paid - kept) * 100) / 100;
       await tx.orderTimelineEvent.create({
         data: {
@@ -1546,7 +1552,7 @@ export class PrismaAdminSupportRepository
         },
       });
       await openRefundIfDue(tx, orderId, deduction ?? 0, deduction !== undefined);
-      return { trackingNumber: row.trackingNumber, paid, kept, refund };
+      return { trackingNumber: row.trackingNumber, paid, kept, refund, courierId: row.courierId, courierFee: paidCourierFee };
     });
   }
 
@@ -2068,6 +2074,12 @@ export class PrismaAdminSupportRepository
     const list = await this.listDashboardOrders(defaultDriverRatio);
     const ledger = new PrismaLedger();
     const returnSettlements = await this.approvedRefunds();
+    const returnCourierFees = (
+      await prisma.order.findMany({
+        where: { courierReturnFee: { not: null } },
+        select: { id: true, trackingNumber: true, courierReturnAt: true, courierReturnFee: true },
+      })
+    ).map((o) => ({ orderId: o.id, trackingNumber: o.trackingNumber, createdAt: (o.courierReturnAt ?? new Date()).toISOString(), fee: Number(o.courierReturnFee) }));
     // A courier's weekly payout request stays open until a payout is recorded after it.
     const lastPaidAt = new Map(
       (
@@ -2108,6 +2120,7 @@ export class PrismaAdminSupportRepository
       b2bCount: totals.b2bCount,
       kpis: totals.kpis,
       returnSettlements,
+      returnCourierFees,
       orders: list.orders,
       olderOrdersCursor: list.nextCursor,
       couriers: couriers.map((c) => ({

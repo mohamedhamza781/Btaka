@@ -200,6 +200,7 @@ interface AdminOverview {
   }>;
   olderOrdersCursor?: string | null;
   /** Approved refunds: the deduction kept from the paid fee and what went back. */
+  returnCourierFees?: Array<{ orderId: string; trackingNumber: string; createdAt: string; fee: number }>;
   returnSettlements?: Array<{ refundId: string; trackingNumber: string; createdAt: string; paid: number; refunded: number; kept: number }>;
   kpis?: {
     totalRevenue: number;
@@ -972,6 +973,13 @@ export function AdminView() {
         });
         const returnKept = Math.round(periodReturns.reduce((s, r) => s + r.kept, 0) * 100) / 100;
         const returnRefunded = Math.round(periodReturns.reduce((s, r) => s + r.refunded, 0) * 100) / 100;
+        const periodReturnFees = (overview.returnCourierFees ?? []).filter((r) => {
+          if (financePeriod === "ALL" || !r.createdAt) return true;
+          const iso = new Date(r.createdAt).toISOString();
+          return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
+        });
+        // What couriers take for returned parcels is a platform cost, since the parcel earned no delivery fee.
+        const returnCourierCost = Math.round(periodReturnFees.reduce((s, r) => s + r.fee, 0) * 100) / 100;
         const countedDues =
           Math.round(
             financeOrders.filter(counted).reduce((s, o) => {
@@ -979,7 +987,7 @@ export function AdminView() {
               return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
             }, 0) * 100,
           ) / 100;
-        const filteredPlatformNet = Math.round((filteredRevenue - countedDues + returnKept) * 100) / 100;
+        const filteredPlatformNet = Math.round((filteredRevenue - countedDues + returnKept - returnCourierCost) * 100) / 100;
         const deliveredCnt = financeOrders.filter((o) => o.status === "DELIVERED").length;
         const filteredRate = financeOrders.length > 0 ? Math.round((deliveredCnt / financeOrders.length) * 100) : 100;
 
@@ -1009,6 +1017,7 @@ export function AdminView() {
             summary: [
               ["الإيرادات (₪)", Math.round((filteredRevenue + returnKept) * 100) / 100],
               ["منها خصومات المرتجعات (₪)", returnKept],
+              ["أجور المناديب عن المرتجعات (₪)", returnCourierCost],
               ["مبالغ أُرجعت للدافعين (₪)", returnRefunded],
               ["استحقاقات المناديب (₪)", filteredCourierDues],
               ["صافي المنصة (₪)", filteredPlatformNet],
@@ -1149,7 +1158,7 @@ export function AdminView() {
               title="صافي عائد المنصة"
               value={
                 financePeriod === "ALL"
-                  ? Math.round(((overview.kpis?.platformCommission ?? filteredPlatformNet - returnKept) + returnKept) * 100) / 100
+                  ? Math.round(((overview.kpis?.platformCommission ?? filteredPlatformNet - returnKept) + returnKept - returnCourierCost) * 100) / 100
                   : filteredPlatformNet
               }
               unit="₪"
@@ -1158,7 +1167,7 @@ export function AdminView() {
             />
             <KpiStatCard
               title="استحقاقات المناديب"
-              value={financePeriod === "ALL" ? (overview.kpis?.totalCourierDues ?? filteredCourierDues) : filteredCourierDues}
+              value={financePeriod === "ALL" ? (overview.kpis?.totalCourierDues ?? filteredCourierDues) : Math.round((filteredCourierDues + returnCourierCost) * 100) / 100}
               unit="₪"
               valueColor="warning.main"
               icon={<EntitiesIcon color="warning" />}
@@ -1178,6 +1187,13 @@ export function AdminView() {
               unit="₪"
               valueColor="success.main"
               icon={<PriceChangeIcon color="success" />}
+            />
+            <KpiStatCard
+              title="أجور المناديب عن المرتجعات"
+              value={returnCourierCost}
+              unit="₪"
+              valueColor="warning.main"
+              icon={<EntitiesIcon color="warning" />}
             />
             <KpiStatCard
               title="مبالغ أُرجعت للزبائن والمتاجر"

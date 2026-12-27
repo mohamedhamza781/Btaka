@@ -27,6 +27,8 @@ describe("A returned parcel: Operations decide what to keep of the delivery fee"
       assert.notEqual((await post({})).status, 400);
       assert.equal((await post({ deduction: -1 })).status, 400);
       assert.equal((await post({ deduction: 5, extra: true })).status, 400);
+      assert.notEqual((await post({ deduction: 5, courierFee: 4 })).status, 400);
+      assert.equal((await post({ courierFee: -2 })).status, 400);
     } finally {
       server.close();
     }

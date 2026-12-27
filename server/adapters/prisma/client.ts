@@ -24,6 +24,7 @@ function createClient() {
       order: {
         feeAmount: { needs: { feeAmount: true }, compute: (row) => toNumber(row.feeAmount) },
         driverFee: { needs: { driverFee: true }, compute: (row) => toOptionalNumber(row.driverFee) },
+        courierReturnFee: { needs: { courierReturnFee: true }, compute: (row) => toOptionalNumber(row.courierReturnFee) },
         discountAmount: {
           needs: { discountAmount: true },
           compute: (row) => toNumber(row.discountAmount),

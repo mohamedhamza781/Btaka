@@ -60,5 +60,20 @@ export async function legFeeTotals(
     ...(filter.range ? { createdAt: filter.range } : {}),
   };
   const rows = await db.sortingLegFee.groupBy({ by: ["courierId"], where, _sum: { amount: true } });
-  return new Map(rows.map((r) => [r.courierId, round2(Number(r._sum.amount ?? 0))]));
+  const totals = new Map(rows.map((r) => [r.courierId, round2(Number(r._sum.amount ?? 0))]));
+  // A returned parcel pays its courier the fee Operations set for the return.
+  const returns = await db.order.groupBy({
+    by: ["courierId"],
+    where: {
+      courierId: filter.courierId ?? { not: null },
+      courierReturnFee: { not: null },
+      ...(filter.range ? { courierReturnAt: filter.range } : {}),
+    },
+    _sum: { courierReturnFee: true },
+  });
+  for (const r of returns) {
+    if (!r.courierId) continue;
+    totals.set(r.courierId, round2((totals.get(r.courierId) ?? 0) + Number(r._sum.courierReturnFee ?? 0)));
+  }
+  return totals;
 }
