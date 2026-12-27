@@ -77,6 +77,7 @@ import { RefundAccountCard } from "./RefundAccountCard.tsx";
 import { ProfileAvatar, ProfilePhotoEditor, useAvatar } from "./ProfileAvatar.tsx";
 import { AddressChangeDialog } from "./AddressChangeDialog.tsx";
 import { RateOrder } from "./RateOrder.tsx";
+import { RETURNED_CANCELLED_AR, isReturnedParcel } from "../../utils/arabic-labels.ts";
 
 type MainTab = "home" | "send" | "orders" | "more";
 type AreaTarget = "pickup" | "delivery" | null;
@@ -1107,7 +1108,9 @@ export function CustomerView({
                 ["CREATED", "AWAITING_COURIER_ASSIGNMENT", "COURIER_ASSIGNED", "PARCEL_PICKED_UP", "PICKED_UP", "OUT_FOR_DELIVERY"].includes(ord.status) &&
                 ord.opsStatus !== "REJECTED"
                   ? { label: stageNow.chip, color: stageNow.index === 0 ? ("warning" as const) : ("primary" as const) }
-                  : base;
+                  : isReturnedParcel(ord)
+                    ? { label: RETURNED_CANCELLED_AR, color: "error" as const }
+                    : base;
               return (
               <Card
                 key={ord.orderId}

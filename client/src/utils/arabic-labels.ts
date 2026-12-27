@@ -13,6 +13,13 @@ const ORDER_STATUS: Record<string, string> = {
   CANCELLED: "ملغي",
 };
 
+/** A cancelled order whose parcel went back to its sender is shown as returned as well as cancelled. */
+export function isReturnedParcel(order: { status?: string | null; failureReason?: string | null }): boolean {
+  return order.status === "CANCELLED" && (order.failureReason ?? "").includes("الإعادة");
+}
+
+export const RETURNED_CANCELLED_AR = "مرتجع / ملغي";
+
 /** Never shows an English status code: unknown values read as "غير معروف". */
 export function orderStatusAr(status: string | null | undefined): string {
   if (!status) return "—";

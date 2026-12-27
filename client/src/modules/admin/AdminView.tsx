@@ -1,5 +1,5 @@
 import { SettingsPanel } from "../../components/SettingsPanel.tsx";
-import { auditActionAr, orderStatusAr, timelineNoteAr } from "../../utils/arabic-labels.ts";
+import { RETURNED_CANCELLED_AR, auditActionAr, isReturnedParcel, orderStatusAr, timelineNoteAr } from "../../utils/arabic-labels.ts";
 import { useEffect, useState } from "react";
 import {
   Box,
@@ -284,7 +284,7 @@ export function AdminView() {
   const [stageOrder, setStageOrder] = useState<StageOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<
-    "overview" | "sorting" | "customers" | "entities" | "finance" | "merchantDues" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit" | "settings"
+    "overview" | "sorting" | "customers" | "entities" | "finance" | "merchantDues" | "courierPayouts" | "pricing" | "ads" | "staff" | "complaints" | "merchants" | "couriers" | "discounts" | "audit" | "settings"
   >("overview");
   const [newCourierName, setNewCourierName] = useState("");
   const [newCourierPhone, setNewCourierPhone] = useState("");
@@ -500,6 +500,11 @@ export function AdminView() {
         { id: "entities", label: "السائقون والمتاجر", icon: <EntitiesIcon fontSize="small" /> },
         { id: "finance", label: "المالية والتقارير", icon: <WalletIcon fontSize="small" /> },
         { id: "merchantDues", label: "استحقاقات المتاجر والزبائن", icon: <DuesIcon fontSize="small" /> },
+        {
+          id: "courierPayouts",
+          label: `صرف أجور المناديب${(overview?.couriers ?? []).filter((c) => c.payoutRequestedAt).length ? ` (${(overview?.couriers ?? []).filter((c) => c.payoutRequestedAt).length})` : ""}`,
+          icon: <WalletIcon fontSize="small" />,
+        },
         { id: "ads", label: "إعلانات التطبيق", icon: <AdIcon fontSize="small" /> },
         { id: "staff", label: "الصلاحيات والموظفون", icon: <StaffIcon fontSize="small" /> },
         { id: "complaints", label: "الشكاوى والدعم", icon: <SupportIcon fontSize="small" /> },
@@ -519,6 +524,7 @@ export function AdminView() {
           | "entities"
           | "finance"
           | "merchantDues"
+          | "courierPayouts"
           | "couriers"
           | "discounts"
           | "pricing"
@@ -1003,7 +1009,7 @@ export function AdminView() {
               ord.trackingNumber,
               ord.parcelBrief || "طرد",
               ord.assignedCourierName || "—",
-              ok ? orderStatusAr(ord.status) : `${orderStatusAr(ord.status)} (الإشعار غير معتمد)`,
+              ok ? (isReturnedParcel(ord) ? RETURNED_CANCELLED_AR : orderStatusAr(ord.status)) : `${isReturnedParcel(ord) ? RETURNED_CANCELLED_AR : orderStatusAr(ord.status)} (الإشعار غير معتمد)`,
               ok ? totalFee : 0,
               cDue,
               ok ? pNet : 0,
@@ -1041,63 +1047,6 @@ export function AdminView() {
 
         return (
         <Stack spacing={3}>
-          {(() => {
-            const requests = (overview.couriers ?? []).filter((c) => c.payoutRequestedAt);
-            return (
-              <Card sx={{ borderRadius: 2 }}>
-                <CardContent sx={{ p: 2.5 }}>
-                  <Typography variant="h6" fontWeight={800} gutterBottom>
-                    طلبات صرف أجور المناديب ({requests.length})
-                  </Typography>
-                  {requests.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">
-                      لا توجد طلبات صرف. كل مندوب يطلب أجرته مرة واحدة بالأسبوع من تطبيقه، ويصلك الطلب هنا.
-                    </Typography>
-                  ) : (
-                    <Stack spacing={1}>
-                      {requests.map((c) => (
-                        <Stack
-                          key={c.courierId}
-                          direction="row"
-                          spacing={1.5}
-                          alignItems="center"
-                          flexWrap="wrap"
-                          useFlexGap
-                          sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 1.5 }}
-                        >
-                          <Box sx={{ flex: 1, minWidth: 180 }}>
-                            <Typography fontWeight={800}>{c.name}</Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              طلب الصرف: {c.payoutRequestedAt ? new Date(c.payoutRequestedAt).toLocaleDateString("ar-PS") : ""}
-                            </Typography>
-                          </Box>
-                          <Typography fontWeight={900} color="primary">{c.balanceDue ?? 0} ₪</Typography>
-                          <Button
-                            size="small"
-                            variant="contained"
-                            disabled={(c.balanceDue ?? 0) <= 0}
-                            onClick={() =>
-                              setPayoutTarget({
-                                partyType: "COURIER",
-                                partyId: c.courierId,
-                                name: c.name,
-                                balanceDue: c.balanceDue ?? 0,
-                                bankName: c.bankName,
-                                bankAccountNumber: c.bankAccountNumber,
-                                walletNumber: c.walletNumber,
-                              })
-                            }
-                          >
-                            صرف وإرسال إشعار للمندوب
-                          </Button>
-                        </Stack>
-                      ))}
-                    </Stack>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })()}
 
           {/* Monthly & Yearly Filter + Excel / PDF Export */}
           <Card sx={{ borderRadius: 2 }}>
@@ -1254,7 +1203,9 @@ export function AdminView() {
                           DELIVERY_FAILED: { label: "تعذر التسليم", color: "error" },
                           RETURNED_TO_SENDER: { label: "مرتجع", color: "error" },
                         };
-                        const st = statusLabels[ord.status] ?? { label: orderStatusAr(ord.status), color: "default" as const };
+                        const st = isReturnedParcel(ord)
+                          ? { label: RETURNED_CANCELLED_AR, color: "error" as const }
+                          : (statusLabels[ord.status] ?? { label: orderStatusAr(ord.status), color: "default" as const });
                         return (
                           <TableRow
                             key={ord.orderId}
@@ -2256,6 +2207,80 @@ export function AdminView() {
 
       {tab === "merchants" && <MerchantInbox />}
       {overview && tab === "merchantDues" && <MerchantDuesPanel merchants={overview.merchants ?? []} />}
+      {overview && tab === "courierPayouts" && (() => {
+        const toTarget = (c: NonNullable<typeof overview.couriers>[number]) =>
+          setPayoutTarget({
+            partyType: "COURIER",
+            partyId: c.courierId,
+            name: c.name,
+            balanceDue: c.balanceDue ?? 0,
+            bankName: c.bankName,
+            bankAccountNumber: c.bankAccountNumber,
+            walletNumber: c.walletNumber,
+          });
+        const all = overview.couriers ?? [];
+        const requests = all.filter((c) => c.payoutRequestedAt);
+        const others = all.filter((c) => !c.payoutRequestedAt && (c.balanceDue ?? 0) > 0);
+        const row = (c: (typeof all)[number], requested: boolean) => (
+          <Stack
+            key={c.courierId}
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ border: "1px solid #E2E8F0", borderRadius: 2, p: 1.5 }}
+          >
+            <Box sx={{ flex: 1, minWidth: 180 }}>
+              <Typography fontWeight={800}>{c.name}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block">
+                {requested && c.payoutRequestedAt
+                  ? `طلب الصرف: ${new Date(c.payoutRequestedAt).toLocaleDateString("ar-PS")}`
+                  : "لم يطلب الصرف — يمكنك الصرف له مباشرة"}
+              </Typography>
+              {(c.bankName || c.bankAccountNumber || c.walletNumber) && (
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {[c.bankName, c.bankAccountNumber, c.walletNumber].filter(Boolean).join(" · ")}
+                </Typography>
+              )}
+            </Box>
+            <Typography fontWeight={900} color="primary">{c.balanceDue ?? 0} ₪</Typography>
+            <Button size="small" variant={requested ? "contained" : "outlined"} disabled={(c.balanceDue ?? 0) <= 0} onClick={() => toTarget(c)}>
+              صرف وإرسال إشعار للمندوب
+            </Button>
+          </Stack>
+        );
+        return (
+          <Stack spacing={3}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.5 }}>
+                <Typography variant="h6" fontWeight={800} gutterBottom>
+                  طلبات صرف أجور المناديب ({requests.length})
+                </Typography>
+                {requests.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    لا توجد طلبات صرف. كل مندوب يطلب أجرته مرة واحدة بالأسبوع من تطبيقه، ويصلك الطلب هنا.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1}>{requests.map((c) => row(c, true))}</Stack>
+                )}
+              </CardContent>
+            </Card>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2.5 }}>
+                <Typography variant="h6" fontWeight={800} gutterBottom>
+                  مناديب لديهم رصيد ولم يطلبوا الصرف ({others.length})
+                </Typography>
+                {others.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">لا يوجد مناديب بأرصدة مستحقة غير مطلوبة.</Typography>
+                ) : (
+                  <Stack spacing={1}>{others.map((c) => row(c, false))}</Stack>
+                )}
+              </CardContent>
+            </Card>
+          </Stack>
+        );
+      })()}
       {tab === "customers" && <CustomersSection />}
       {tab === "couriers" && <CouriersSection balances={overview?.couriers} />}
       {tab === "discounts" && <DiscountCodesSection />}

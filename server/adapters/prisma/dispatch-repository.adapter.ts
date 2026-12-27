@@ -387,6 +387,19 @@ export class PrismaDispatchRepository
         at: e.occurredAt,
       };
     });
+    // What finance set for parcels this courier carried back; already part of the balance.
+    const returnFeeRows = await prisma.order.findMany({
+      where: { courierId, courierReturnFee: { not: null } },
+      orderBy: { courierReturnAt: "desc" },
+      take: 50,
+      select: { id: true, trackingNumber: true, courierReturnFee: true, courierReturnAt: true },
+    });
+    const returnFees = returnFeeRows.map((o) => ({
+      orderId: o.id,
+      trackingNumber: o.trackingNumber,
+      amount: Number(o.courierReturnFee),
+      at: o.courierReturnAt,
+    }));
     const nextPayoutAllowedAt = lastReqMs ? new Date(lastReqMs + 7 * 86_400_000).toISOString() : null;
 
     return {
@@ -443,6 +456,7 @@ export class PrismaDispatchRepository
           createdAt: d.createdAt,
           voidedAt: d.voidedAt,
         })),
+        returnFees,
         codCustody,
         todayEarnings,
         todayDeliveredCount: todayDelivered.length,

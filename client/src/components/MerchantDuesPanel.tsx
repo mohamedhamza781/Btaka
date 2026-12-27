@@ -75,6 +75,9 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
   const [transferFile, setTransferFile] = useState("");
   const [decideDeduction, setDecideDeduction] = useState("0");
   const [decideCourierFee, setDecideCourierFee] = useState("");
+  // Changing the courier's fee for a returned parcel after the decision.
+  const [feeFor, setFeeFor] = useState<DuesRow | null>(null);
+  const [feeValue, setFeeValue] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -356,6 +359,12 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                               تسوية المرتجع
                             </Button>
                           )}
+                          {isReturn(r) && r.courierName && (
+                            <Button size="small" variant="outlined" disabled={busy}
+                              onClick={() => { setFeeFor(r); setFeeValue(r.courierReturnFee == null ? "" : String(r.courierReturnFee)); }}>
+                              {r.courierReturnFee == null ? "تحديد أجرة المندوب" : `أجرة المندوب ${r.courierReturnFee} ₪ — تعديل`}
+                            </Button>
+                          )}
                           {r.refund?.status === "APPROVED" && !r.refund.transferredAt && (
                             <Button size="small" variant="contained" color="success" disabled={busy || !r.refund.payoutTo}
                               onClick={() => { setTransferFor(r); setTransferReceipt(""); setTransferFile(""); }}>
@@ -491,6 +500,31 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
               if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction)), ...(target.courierName ? { courierFee: Number(decideCourierFee) } : {}) });
             }}>
             قبول وخصم
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(feeFor)} onClose={() => setFeeFor(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>أجرة المندوب عن المرتجع — {feeFor?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              المندوب <strong>{feeFor?.courierName}</strong>. الأجرة الجديدة تحل محل القديمة وتنعكس على استحقاقاته والتقارير المالية.
+            </Typography>
+            <TextField type="number" label="الأجرة (₪)" value={feeValue} autoFocus
+              error={feeValue.trim() === "" || !(Number(feeValue) >= 0)}
+              onChange={(e) => setFeeValue(e.target.value)} slotProps={{ htmlInput: { min: 0, step: "0.5" } }} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setFeeFor(null)}>تراجع</Button>
+          <Button variant="contained" disabled={busy || feeValue.trim() === "" || !(Number(feeValue) >= 0)}
+            onClick={() => {
+              const target = feeFor;
+              setFeeFor(null);
+              if (target) void post(`/api/admin/orders/${encodeURIComponent(target.orderId)}/return-courier-fee`, { courierFee: Number(feeValue) });
+            }}>
+            حفظ الأجرة
           </Button>
         </DialogActions>
       </Dialog>

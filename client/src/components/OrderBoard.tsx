@@ -8,6 +8,7 @@ import { OrderRatingSummary, type OrderRatingView } from "./OrderRatingSummary.t
 import { ManualOrderDialog } from "./ManualOrderDialog.tsx";
 import { useNotify } from "./NotificationProvider.tsx";
 import type { SortingHubItem } from "./SortingHubsCard.tsx";
+import { RETURNED_CANCELLED_AR, isReturnedParcel } from "../utils/arabic-labels.ts";
 
 export interface BoardOrder {
   orderId: string;
@@ -499,7 +500,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                   </Box>
                   <Box sx={{ flex: 1, maxWidth: { md: 520 } }}>
                     {current === "closed" ? (
-                      <Chip color="error" label={order.failureReason || "مرفوض / ملغي"} />
+                      <Chip color="error" label={isReturnedParcel(order) ? `${RETURNED_CANCELLED_AR} — ${order.failureReason}` : order.failureReason || "مرفوض / ملغي"} />
                     ) : (
                       <Stepper activeStep={STEP_OF[current]} alternativeLabel
                         sx={{ "& .MuiStepLabel-label": { fontSize: "0.7rem", fontWeight: 700, mt: 0.5 } }}>

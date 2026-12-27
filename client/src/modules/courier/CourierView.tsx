@@ -162,6 +162,8 @@ interface DriverDashboardData {
     paidTotal?: number;
     payouts?: WalletPayoutRow[];
     deductions?: WalletDeduction[];
+    /** Fees set for returned parcels this courier carried back; already in the balance. */
+    returnFees?: Array<{ orderId: string; trackingNumber: string; amount: number; at: string | null }>;
     codCustody: number;
     todayEarnings: number;
     todayDeliveredCount: number;
@@ -1448,6 +1450,27 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                           </Box>
                         )}
                       </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
+
+            {(wallet.returnFees?.length ?? 0) > 0 && (
+              <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#86EFAC" }}>
+                <CardContent sx={{ p: 2 }}>
+                  <Typography fontWeight={800} sx={{ mb: 1 }}>
+                    أجور المرتجعات (مضافة لمحفظتك)
+                  </Typography>
+                  <Stack spacing={1} divider={<Box sx={{ borderTop: "1px solid #E2E8F0" }} />}>
+                    {wallet.returnFees?.map((r) => (
+                      <Stack key={r.orderId} direction="row" justifyContent="space-between" alignItems="center">
+                        <Box>
+                          <Typography variant="body2" fontWeight={800}>{r.trackingNumber}</Typography>
+                          {r.at && <Typography variant="caption" color="text.secondary">{new Date(r.at).toLocaleDateString("ar-PS")}</Typography>}
+                        </Box>
+                        <Typography fontWeight={800} color="success.main">+{r.amount} ₪</Typography>
+                      </Stack>
                     ))}
                   </Stack>
                 </CardContent>

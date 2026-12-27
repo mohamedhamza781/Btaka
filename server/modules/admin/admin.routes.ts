@@ -847,6 +847,16 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
     afterState: { status, amount: amount ?? null, courierFee: courierFee ?? null },
     occurredAt: new Date(),
   });
+  if (refundOrder?.courierId && status === "APPROVED" && courierFee !== undefined) {
+    publishNotification({
+      channel: "courier",
+      targetId: refundOrder.courierId,
+      eventType: "RETURN_FEE_SET",
+      titleAr: "أجرة المرتجع",
+      bodyAr: `حُددت أجرتك عن المرتجع ${refundOrder.trackingNumber}: ${courierFee} ₪، وأُضيفت إلى محفظتك.`,
+      orderId: refundOrder.orderId,
+    });
+  }
   if (refundOrder) {
     const kept = status === "APPROVED" && amount !== undefined ? Math.round((refundOrder.paid - amount) * 100) / 100 : 0;
     await notifyOrderCustomer({
@@ -1618,6 +1628,32 @@ adminRouter.post("/orders/return-tracking", validate(adminSchemas.returnTracking
           : `بدأ إرجاع الطرد ${trackingNumber}.`,
   });
   res.json({ ok: true, messageAr: "تم توثيق حالة المرتجع" });
+});
+
+adminRouter.post("/orders/:orderId/return-courier-fee", validate(adminSchemas.returnCourierFee), async (req, res) => {
+  const result = prismaAdminRepo ? await prismaAdminRepo.setCourierReturnFee(req.params.orderId, req.body.courierFee) : null;
+  if (!result) {
+    res.status(409).json({ ok: false, messageAr: "تعذر تعديل الأجرة: الطلب ليس مرتجعاً أو لا يحمل مندوباً" });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "RETURN_COURIER_FEE",
+    targetEntityId: req.params.orderId,
+    beforeState: { courierFee: result.before },
+    afterState: { courierId: result.courierId, courierFee: req.body.courierFee },
+    occurredAt: new Date(),
+  });
+  publishNotification({
+    channel: "courier",
+    targetId: result.courierId,
+    eventType: "RETURN_FEE_SET",
+    titleAr: "أجرة المرتجع",
+    bodyAr: `حُددت أجرتك عن المرتجع ${result.trackingNumber}: ${req.body.courierFee} ₪، وأُضيفت إلى محفظتك.`,
+    orderId: req.params.orderId,
+  });
+  res.json({ ok: true, messageAr: `تم تعديل أجرة المندوب عن المرتجع ${result.trackingNumber} إلى ${req.body.courierFee} ₪` });
 });
 
 adminRouter.post("/orders/:orderId/return-to-sender", validate(adminSchemas.returnToSender), async (req, res) => {

@@ -387,6 +387,7 @@ export class PrismaAdminSupportRepository
     return {
       orderId: refund.orderId,
       trackingNumber: refund.order.trackingNumber,
+      courierId: refund.order.courierId,
       paid: Number(refund.order.payment?.amount ?? 0),
     };
   }
@@ -1562,6 +1563,23 @@ export class PrismaAdminSupportRepository
       await openRefundIfDue(tx, orderId, deduction ?? 0, deduction !== undefined);
       return { trackingNumber: row.trackingNumber, paid, kept, refund, courierId: row.courierId, courierFee: paidCourierFee };
     });
+  }
+
+  /** Changes what the courier takes for a returned parcel, at any time after the return. */
+  async setCourierReturnFee(orderId: string, fee: number): Promise<false | { trackingNumber: string; courierId: string; before: number | null }> {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order || !order.courierId) return false;
+    const returned =
+      order.status === "DELIVERY_FAILED" ||
+      (order.status === "CANCELLED" && (order.failureReason ?? "").includes("الإعادة")) ||
+      order.courierReturnFee !== null;
+    if (!returned) return false;
+    const value = Math.round(fee * 100) / 100;
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { courierReturnFee: value, courierReturnAt: order.courierReturnAt ?? new Date(), driverFee: value },
+    });
+    return { trackingNumber: order.trackingNumber, courierId: order.courierId, before: order.courierReturnFee };
   }
 
   async listServiceZones() {

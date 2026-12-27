@@ -513,6 +513,7 @@ export const adminSchemas = {
     /** What Operations keep of the delivery fee for the trip; the rest is refunded. */
     body: z.strictObject({ deduction: amount.optional(), courierFee: amount.optional() }),
   },
+  returnCourierFee: { params: idParams("orderId"), body: z.strictObject({ courierFee: amount }) },
   courierDeduction: {
     params: idParams("orderId"),
     body: z.strictObject({

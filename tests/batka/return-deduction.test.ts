@@ -29,6 +29,11 @@ describe("A returned parcel: Operations decide what to keep of the delivery fee"
       assert.equal((await post({ deduction: 5, extra: true })).status, 400);
       assert.notEqual((await post({ deduction: 5, courierFee: 4 })).status, 400);
       assert.equal((await post({ courierFee: -2 })).status, 400);
+      const setFee = (body: unknown) =>
+        fetch(`${base}/api/admin/orders/none_1/return-courier-fee`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
+      assert.equal((await setFee({ courierFee: -1 })).status, 400);
+      assert.equal((await setFee({})).status, 400);
+      assert.notEqual((await setFee({ courierFee: 6 })).status, 400);
       const decide = (body: unknown) =>
         fetch(`${base}/api/admin/refunds/r1/decision`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
       assert.equal((await decide({ status: "APPROVED", amount: 10, courierFee: -1 })).status, 400);
