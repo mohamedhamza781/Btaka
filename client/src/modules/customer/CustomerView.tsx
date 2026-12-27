@@ -70,7 +70,10 @@ import { useOnline } from "../../hooks/useOnline.ts";
 import { PendingOrders } from "../../components/PendingOrders.tsx";
 import { sendOrder } from "../../utils/outbox.ts";
 import { clearDraft, loadDraft, saveDraft } from "../../utils/draft.ts";
-import { useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { REFRESH_EVENT, useLiveRefresh } from "../../hooks/useLiveRefresh.ts";
+import { useNoZoom } from "../../hooks/useNoZoom.ts";
+import { PullToRefresh } from "../../components/PullToRefresh.tsx";
+import { RefundAccountCard } from "./RefundAccountCard.tsx";
 import { ProfileAvatar, ProfilePhotoEditor, useAvatar } from "./ProfileAvatar.tsx";
 import { AddressChangeDialog } from "./AddressChangeDialog.tsx";
 import { RateOrder } from "./RateOrder.tsx";
@@ -452,9 +455,17 @@ export function CustomerView({
     setWizardStep(1);
   }
 
+  useNoZoom();
   const online = useOnline(() => {
     void refreshOrders();
   });
+  /** Pull-down reload: orders, the open tracking page, and everything listening to the live channel. */
+  async function reloadEverything() {
+    window.dispatchEvent(new Event(REFRESH_EVENT));
+    // Also keeps the sign-in alive: opening the session renews an ageing cookie.
+    void fetch("/api/auth/customer/session").catch(() => undefined);
+    await Promise.all([refreshOrders(), tracked ? handleTrack(tracked.trackingNumber, true) : undefined]);
+  }
   useLiveRefresh(() => {
     void refreshOrders();
     if (tracked) void handleTrack(tracked.trackingNumber, true);
@@ -581,32 +592,15 @@ export function CustomerView({
 
   const recipientIsMe = Boolean(customer?.phone) && recipientPhone === customer?.phone;
 
-  /** Fills the recipient with the signed-in customer's details, or empties them again. */
+  /** Fills the recipient's name and phone with the signed-in customer's, or empties them again. The address is typed. */
   function toggleRecipientIsMe() {
     if (recipientIsMe) {
       setRecipientName("");
       setRecipientPhone("");
-      // Only clear the address this button filled in.
-      if (deliveryArea?.label === customer?.address?.area && deliveryDetails === (customer?.address?.details ?? "")) {
-        setDeliveryArea(null);
-        setDeliveryDetails("");
-      }
       return;
     }
     setRecipientName(customer?.name ?? "");
     setRecipientPhone(customer?.phone ?? "");
-    applySavedAddress();
-  }
-
-  function applySavedAddress() {
-    const saved = customer?.address;
-    if (!saved?.area) return;
-    setDeliveryArea({
-      label: saved.area,
-      governorate: (saved.governorate as AreaOption["governorate"]) || "GAZA",
-    });
-    setDeliveryDetails(saved.details ?? "");
-    setAreaSheetFor(null);
   }
 
   function saveDetailsSheet() {
@@ -989,6 +983,7 @@ export function CustomerView({
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: 13 }}>
+      <PullToRefresh onRefresh={reloadEverything} />
       <Container maxWidth="xs" sx={{ pt: 2, px: 2.25 }}>
 
         {/* SCREEN 1: HOME (Image 1 Exact Layout, Batka Colors) */}
@@ -1976,6 +1971,8 @@ export function CustomerView({
                       </Box>
                     )}
 
+                    {customer && ordData.status === "CANCELLED" && <RefundAccountCard orderId={ordData.orderId} />}
+
                     {ordData.cancelRequest && ordData.status !== "CANCELLED" && (
                       <Typography variant="caption" color="warning.main" fontWeight={700} textAlign="center">
                         {ordData.cancelRequest === "PENDING" ? "طلب الإلغاء قيد مراجعة العمليات" : "تعذر قبول طلب الإلغاء"}
@@ -2501,20 +2498,6 @@ export function CustomerView({
             "&::-webkit-scrollbar": { display: "none" },
           }}
         >
-          {areaSheetFor === "delivery" && orderDirection === "PICKUP" && customer?.address?.area && (
-            <ListItemButton
-              onClick={applySavedAddress}
-              sx={{ borderRadius: "10px", mb: 1, border: "1px solid #1241B0", py: 1.25 }}
-            >
-              <ListItemIcon sx={{ minWidth: 36 }}>
-                <LocationIcon color="primary" fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary={<Typography fontWeight={700}>التسليم إليك (موقعك المحفوظ)</Typography>}
-                secondary={`${customer.address.area}${customer.address.details ? ` — ${customer.address.details}` : ""}`}
-              />
-            </ListItemButton>
-          )}
           {filteredAreas.map((area) => (
             <ListItemButton
               key={area.label}

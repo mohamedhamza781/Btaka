@@ -1981,10 +1981,32 @@ export class PrismaAdminSupportRepository
               status: refund.status,
               amount: refund.amount === null ? null : Number(refund.amount),
               note: refund.adminNote,
+              payoutTo: refund.payoutTo ?? null,
+              transferredAt: refund.transferredAt,
+              transferReceiptUrl: presentImage(refund.transferReceiptUrl),
             }
           : null,
       };
     });
+  }
+
+  /** Records that finance sent the refund, with the transfer notice; allowed once, after approval and with an account. */
+  async markRefundTransferred(refundId: string, receiptUrl: string | null) {
+    const refund = await prisma.refundRequest.findUnique({
+      where: { id: refundId },
+      include: { order: { select: { trackingNumber: true } } },
+    });
+    if (!refund || refund.status !== "APPROVED" || !refund.payoutTo || refund.transferredAt) return null;
+    const { count } = await prisma.refundRequest.updateMany({
+      where: { id: refundId, status: "APPROVED", transferredAt: null },
+      data: { transferredAt: new Date(), ...(receiptUrl ? { transferReceiptUrl: receiptUrl } : {}) },
+    });
+    if (count !== 1) return null;
+    return {
+      orderId: refund.orderId,
+      trackingNumber: refund.order.trackingNumber,
+      amount: refund.amount === null ? 0 : Number(refund.amount),
+    };
   }
 
   /** Approved refunds: what was kept of the paid fee (the deduction) and what went back, for the finance reports. */

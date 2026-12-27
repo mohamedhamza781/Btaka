@@ -113,12 +113,21 @@ export function App() {
     }
   }, []);
 
-  // Drop a remembered customer whose server session has expired.
+  // A customer stays signed in until they sign out. Each time the app opens or comes back to the front, the server
+  // renews the sign-in; only a session the server no longer knows sends them back to the login form.
   useEffect(() => {
-    if (!loadStoredCustomerSession()) return;
-    void fetch("/api/auth/customer/session").then((res) => {
-      if (res.status === 401) handleCustomerLogout();
-    });
+    const confirm = () => {
+      if (!loadStoredCustomerSession()) return;
+      void fetch("/api/auth/customer/session")
+        .then((res) => {
+          if (res.status === 401) handleCustomerLogout();
+        })
+        .catch(() => undefined); // offline: keep the customer signed in
+    };
+    confirm();
+    const onVisible = () => document.visibilityState === "visible" && confirm();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   useEffect(() => {

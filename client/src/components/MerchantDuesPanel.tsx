@@ -6,6 +6,8 @@ import {
 } from "@mui/material";
 import { PaymentReceiptSection, type OrderPaymentInfo } from "./PaymentReceiptPreview.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { UploadFileOutlined as UploadIcon } from "@mui/icons-material";
+import { readReceiptFileAsDataUrl } from "../utils/imageReceipt.ts";
 import { downloadExcel, downloadWord, printPdf, type ExportDoc } from "../utils/export-table.ts";
 import { orderStatusAr } from "../utils/arabic-labels.ts";
 import { useLiveRefresh } from "../hooks/useLiveRefresh.ts";
@@ -26,7 +28,15 @@ interface DuesRow {
   returnStage: string | null;
   payment: (OrderPaymentInfo & { status?: "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" }) | null;
   paidConfirmed: number;
-  refund: { refundId: string; status: string; amount: number | null; note: string | null } | null;
+  refund: {
+    refundId: string;
+    status: string;
+    amount: number | null;
+    note: string | null;
+    payoutTo?: string | null;
+    transferredAt?: string | null;
+    transferReceiptUrl?: string | null;
+  } | null;
 }
 
 interface MerchantOption {
@@ -55,6 +65,13 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
   const [noticeFor, setNoticeFor] = useState<DuesRow | null>(null);
   const [settleFor, setSettleFor] = useState<DuesRow | null>(null);
   const [deduction, setDeduction] = useState("0");
+  // Finance's decision on a refund Operations already proposed: the deduction can still be changed here.
+  const [decideFor, setDecideFor] = useState<DuesRow | null>(null);
+  // Sending the refund: the customer's number, and the transfer notice finance uploads for them.
+  const [transferFor, setTransferFor] = useState<DuesRow | null>(null);
+  const [transferReceipt, setTransferReceipt] = useState("");
+  const [transferFile, setTransferFile] = useState("");
+  const [decideDeduction, setDecideDeduction] = useState("0");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -298,6 +315,26 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                                   : "المبلغ بانتظار تحديد المالية"}
                               </Typography>
                               <Typography variant="caption" color="text.secondary">{REFUND_LABEL[r.refund.status] ?? r.refund.status}</Typography>
+                              {r.refund.status === "APPROVED" && (
+                                r.refund.transferredAt ? (
+                                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                                    <Chip size="small" color="success" label={`تم التحويل إلى ${r.refund.payoutTo ?? ""}`} />
+                                    {r.refund.transferReceiptUrl && (
+                                      <Button size="small" component="a" href={r.refund.transferReceiptUrl} target="_blank" rel="noopener noreferrer">
+                                        إشعار التحويل
+                                      </Button>
+                                    )}
+                                  </Stack>
+                                ) : r.refund.payoutTo ? (
+                                  <Typography variant="caption" fontWeight={800} color="primary" dir="ltr" sx={{ textAlign: "right" }}>
+                                    رقم التحويل: {r.refund.payoutTo}
+                                  </Typography>
+                                ) : (
+                                  <Typography variant="caption" color="warning.main" fontWeight={700}>
+                                    بانتظار أن يُدخل العميل رقم التحويل
+                                  </Typography>
+                                )
+                              )}
                             </Stack>
                           ) : r.paidConfirmed > 0 ? (
                             <Typography variant="caption" color="warning.main" fontWeight={700}>مسدد {r.paidConfirmed} ₪ — حدّد المخصوم والمُرجع</Typography>
@@ -316,11 +353,20 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
                               تسوية المرتجع
                             </Button>
                           )}
-                          {r.refund?.status === "PENDING_REVIEW" && r.refund.amount !== null && (
+                          {r.refund?.status === "APPROVED" && !r.refund.transferredAt && (
+                            <Button size="small" variant="contained" color="success" disabled={busy || !r.refund.payoutTo}
+                              onClick={() => { setTransferFor(r); setTransferReceipt(""); setTransferFile(""); }}>
+                              تسجيل التحويل ورفع الإشعار
+                            </Button>
+                          )}
+                          {r.refund?.status === "PENDING_REVIEW" && (
                             <>
                               <Button size="small" variant="contained" disabled={busy}
-                                onClick={() => void post(`/api/admin/refunds/${r.refund!.refundId}/decision`, { status: "APPROVED", amount: r.refund!.amount })}>
-                                اعتماد الاسترجاع
+                                onClick={() => {
+                                  setDecideFor(r);
+                                  setDecideDeduction(String(r.refund!.amount === null ? 0 : round2(r.paidConfirmed - r.refund!.amount)));
+                                }}>
+                                قبول وخصم
                               </Button>
                               <Button size="small" color="error" disabled={busy}
                                 onClick={() => void post(`/api/admin/refunds/${r.refund!.refundId}/decision`, { status: "REJECTED" })}>
@@ -355,6 +401,88 @@ export function MerchantDuesPanel({ merchants }: { merchants: MerchantOption[] }
           )}
         </DialogContent>
         <DialogActions><Button onClick={() => setNoticeFor(null)}>إغلاق</Button></DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(transferFor)} onClose={() => setTransferFor(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>تحويل المسترجع — {transferFor?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          {transferFor?.refund && (
+            <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+              <Typography variant="body2">
+                حوّل <strong>{transferFor.refund.amount ?? 0} ₪</strong> إلى <strong dir="ltr">{transferFor.refund.payoutTo}</strong>، ثم أرفق إشعار التحويل ليصل العميل.
+              </Typography>
+              <Button component="label" variant="outlined" startIcon={<UploadIcon />}>
+                {transferFile ? `تم إرفاق الإشعار: ${transferFile}` : "إرفاق صورة إشعار التحويل"}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      setTransferReceipt(await readReceiptFileAsDataUrl(file));
+                      setTransferFile(file.name);
+                    } catch {
+                      setMessage("يرجى اختيار صورة صالحة للإشعار");
+                    }
+                  }}
+                />
+              </Button>
+              {transferReceipt && (
+                <Box component="img" src={transferReceipt} alt="إشعار التحويل" sx={{ maxHeight: 140, objectFit: "contain", borderRadius: 1.5, border: "1px solid #E2E8F0" }} />
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTransferFor(null)}>تراجع</Button>
+          <Button variant="contained" color="success" disabled={busy || !transferReceipt}
+            onClick={() => {
+              const target = transferFor;
+              setTransferFor(null);
+              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/transfer`, { receiptUrl: transferReceipt });
+            }}>
+            تأكيد التحويل وإشعار العميل
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(decideFor)} onClose={() => setDecideFor(null)} fullWidth maxWidth="xs">
+        <DialogTitle fontWeight={800}>قرار الاسترجاع — {decideFor?.trackingNumber}</DialogTitle>
+        <DialogContent>
+          {decideFor && (() => {
+            const paid = decideFor.paidConfirmed;
+            const kept = Number(decideDeduction);
+            const invalid = !Number.isFinite(kept) || kept < 0 || kept >= paid;
+            return (
+              <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+                <Typography variant="body2" color="text.secondary">
+                  المدفوع <strong>{paid} ₪</strong>. {decideFor.refund?.amount == null ? "لم تقترح العمليات خصماً." : `اقتراح العمليات للخصم: ${round2(paid - decideFor.refund.amount)} ₪.`} حدّد الخصم والباقي يُرجع.
+                </Typography>
+                <TextField type="number" label="المخصوم (₪)" value={decideDeduction} error={invalid} autoFocus
+                  helperText={invalid ? `أدخل مبلغاً بين 0 وأقل من ${paid}` : undefined}
+                  onChange={(e) => setDecideDeduction(e.target.value)} slotProps={{ htmlInput: { min: 0, max: paid, step: "0.5" } }} />
+                <Stack direction="row" justifyContent="space-between" sx={{ bgcolor: "#F8FAFC", borderRadius: 2, px: 1.5, py: 1 }}>
+                  <Typography variant="body2" fontWeight={700}>يُرجع</Typography>
+                  <Typography variant="body2" fontWeight={900} color="primary">{invalid ? "—" : `${round2(paid - kept)} ₪`}</Typography>
+                </Stack>
+              </Stack>
+            );
+          })()}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDecideFor(null)}>تراجع</Button>
+          <Button variant="contained" disabled={busy || !decideFor || !Number.isFinite(Number(decideDeduction)) || Number(decideDeduction) < 0 || Number(decideDeduction) >= decideFor.paidConfirmed}
+            onClick={() => {
+              const target = decideFor;
+              setDecideFor(null);
+              if (target?.refund) void post(`/api/admin/refunds/${target.refund.refundId}/decision`, { status: "APPROVED", amount: round2(target.paidConfirmed - Number(decideDeduction)) });
+            }}>
+            قبول وخصم
+          </Button>
+        </DialogActions>
       </Dialog>
 
       <Dialog open={Boolean(settleFor)} onClose={() => setSettleFor(null)} fullWidth maxWidth="xs">

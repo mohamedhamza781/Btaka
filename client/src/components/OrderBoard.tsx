@@ -18,8 +18,8 @@ export interface BoardOrder {
   sortingHub?: string | null;
   merchantName?: string | null;
   senderName?: string;
-  senderAddress?: { area?: string } | null;
-  recipient?: { name?: string; phone?: string; address?: { area?: string } | null } | null;
+  senderAddress?: { area?: string; details?: string } | null;
+  recipient?: { name?: string; phone?: string; address?: { area?: string; details?: string } | null } | null;
   parcelBrief?: string;
   quote?: { feeAmount: number } | null;
   payment?: OrderPaymentInfo | null;
@@ -46,6 +46,10 @@ export interface BoardCourier {
   isAvailable?: boolean;
   activeTaskCount?: number;
 }
+
+/** The area and what the sender typed after it (a bank, a street, a landmark), e.g. "الرمال — بنك فلسطين". */
+const place = (address?: { area?: string; details?: string } | null) =>
+  [address?.area, address?.details].map((v) => v?.trim()).filter(Boolean).join(" — ") || "—";
 
 type Stage = "approve" | "assign" | "accept" | "delivering" | "done" | "closed";
 
@@ -452,9 +456,16 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
                       {order.recipient?.name ? ` ← إلى: ${order.recipient.name}` : ""}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {order.senderAddress?.area || "—"} ← {order.recipient?.address?.area || "—"}
-                      {order.parcelBrief ? ` · ${order.parcelBrief}` : ""}
+                      <strong>من:</strong> {place(order.senderAddress)}
                     </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      <strong>إلى:</strong> {place(order.recipient?.address)}
+                    </Typography>
+                    {order.parcelBrief && (
+                      <Typography variant="body2" color="text.secondary">
+                        <strong>الطرد:</strong> {order.parcelBrief}
+                      </Typography>
+                    )}
                     {order.assignedCourierName && (
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
                         <Avatar src={order.assignedCourierAvatar || undefined} alt={order.assignedCourierName} sx={{ width: 32, height: 32 }}>
@@ -512,7 +523,7 @@ export function OrderBoard({ orders, couriers, canAssign, onOpen, onChanged, onS
         <DialogTitle fontWeight={800}>اختر المندوب — {assigning?.trackingNumber}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {assigning?.senderAddress?.area} ← {assigning?.recipient?.address?.area}
+            {place(assigning?.senderAddress)} ← {place(assigning?.recipient?.address)}
           </Typography>
           {canSort(assigning) && (
             <FormControl fullWidth size="small" sx={{ mb: 1.25 }}>

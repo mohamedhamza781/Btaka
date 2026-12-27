@@ -42,7 +42,11 @@ describe("Story 23: grouped totals", () => {
 
     const delivered = orders.filter((o) => o.status === "DELIVERED");
     assert.equal(totals.kpis.deliveredCount, delivered.length);
-    assert.equal(totals.kpis.totalRevenue, round2(delivered.reduce((s, o) => s + o.feeAmount, 0)));
+    // Income counts only for orders whose payment notice was approved.
+    assert.equal(
+      totals.kpis.totalRevenue,
+      round2(delivered.filter((o) => o.paymentConfirmed).reduce((s, o) => s + o.feeAmount, 0)),
+    );
     assert.equal(totals.kpis.totalCourierDues, courierOwed(delivered, ratio));
     assert.equal(totals.b2cCount + totals.b2bCount, orders.length);
   });

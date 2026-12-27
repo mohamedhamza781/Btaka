@@ -26,6 +26,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import {
@@ -64,7 +65,7 @@ import {
 } from "../../components/PaymentReceiptPreview.tsx";
 import { DeliveryProof } from "../../components/DeliveryProof.tsx";
 import { CourierDeductionPanel } from "../../components/CourierDeductionPanel.tsx";
-import { CancelRequestsPanel, RefundsPanel } from "../../components/PendingRequests.tsx";
+import { CancelRequestsPanel } from "../../components/PendingRequests.tsx";
 import { complaintStatusLabel, governorateLabel } from "../../utils/labels.ts";
 import { MerchantInbox } from "../../components/MerchantInbox.tsx";
 import { OrderBoard } from "../../components/OrderBoard.tsx";
@@ -952,7 +953,10 @@ export function AdminView() {
           const iso = new Date(o.createdAt).toISOString();
           return financePeriod === "MONTH" ? iso.startsWith(financeMonth) : iso.startsWith(financeYear);
         });
-        const filteredRevenue = Math.round(financeOrders.reduce((s, o) => s + (o.quote?.feeAmount ?? 0), 0) * 100) / 100;
+        // Income from a delivery counts only after its payment notice was uploaded and approved.
+        const counted = (o: { payment?: { status?: string } | null }) => o.payment?.status === "CONFIRMED";
+        const filteredRevenue =
+          Math.round(financeOrders.filter(counted).reduce((s, o) => s + (o.quote?.feeAmount ?? 0), 0) * 100) / 100;
         const filteredCourierDues =
           Math.round(
             financeOrders.reduce((s, o) => {
@@ -968,7 +972,14 @@ export function AdminView() {
         });
         const returnKept = Math.round(periodReturns.reduce((s, r) => s + r.kept, 0) * 100) / 100;
         const returnRefunded = Math.round(periodReturns.reduce((s, r) => s + r.refunded, 0) * 100) / 100;
-        const filteredPlatformNet = Math.round((filteredRevenue - filteredCourierDues + returnKept) * 100) / 100;
+        const countedDues =
+          Math.round(
+            financeOrders.filter(counted).reduce((s, o) => {
+              const totalFee = o.quote?.feeAmount ?? 0;
+              return s + (o.courierDue ?? o.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100);
+            }, 0) * 100,
+          ) / 100;
+        const filteredPlatformNet = Math.round((filteredRevenue - countedDues + returnKept) * 100) / 100;
         const deliveredCnt = financeOrders.filter((o) => o.status === "DELIVERED").length;
         const filteredRate = financeOrders.length > 0 ? Math.round((deliveredCnt / financeOrders.length) * 100) : 100;
 
@@ -979,14 +990,15 @@ export function AdminView() {
             const totalFee = ord.quote?.feeAmount ?? 0;
             const cDue = ord.courierDue ?? ord.driverFee ?? Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
             const pNet = ord.platformNet ?? Math.round((totalFee - cDue) * 100) / 100;
+            const ok = counted(ord);
             return [
               ord.trackingNumber,
               ord.parcelBrief || "طرد",
               ord.assignedCourierName || "—",
-              orderStatusAr(ord.status),
-              totalFee,
+              ok ? orderStatusAr(ord.status) : `${orderStatusAr(ord.status)} (الإشعار غير معتمد)`,
+              ok ? totalFee : 0,
               cDue,
-              pNet,
+              ok ? pNet : 0,
               ord.createdAt ? new Date(ord.createdAt).toLocaleDateString("ar-PS") : "",
             ];
           });
@@ -1077,7 +1089,6 @@ export function AdminView() {
               </Card>
             );
           })()}
-          <RefundsPanel />
 
           {/* Monthly & Yearly Filter + Excel / PDF Export */}
           <Card sx={{ borderRadius: 2 }}>
@@ -1212,6 +1223,7 @@ export function AdminView() {
                           ord.driverFee ??
                           Math.round(totalFee * ((overview.driverCommissionPct ?? 0) / 100) * 100) / 100;
                         const platformNet = ord.platformNet ?? Math.round((totalFee - courierDue) * 100) / 100;
+                        const isCounted = counted(ord);
                         const statusLabels: Record<
                           string,
                           { label: string; color: "default" | "primary" | "success" | "warning" | "error" }
@@ -1252,10 +1264,16 @@ export function AdminView() {
                               <CurrencyText amount={courierDue} color="warning.main" />
                             </TableCell>
                             <TableCell align="left">
-                              <CurrencyText
-                                amount={platformNet}
-                                color={platformNet >= 0 ? "success.main" : "error.main"}
-                              />
+                              {isCounted ? (
+                                <CurrencyText
+                                  amount={platformNet}
+                                  color={platformNet >= 0 ? "success.main" : "error.main"}
+                                />
+                              ) : (
+                                <Tooltip title="لا يُحسب العائد قبل رفع إشعار الدفع واعتماده">
+                                  <Chip size="small" variant="outlined" color="warning" label="بانتظار اعتماد الإشعار" />
+                                </Tooltip>
+                              )}
                             </TableCell>
                           </TableRow>
                         );

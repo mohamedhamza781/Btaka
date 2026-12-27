@@ -240,6 +240,37 @@ export class PrismaOrderRepository implements OrderRepository {
     }));
   }
 
+  /** The refund of an order as its owner sees it, or null when no refund was opened. */
+  async refundFor(orderId: string) {
+    const refund = await prisma.refundRequest.findFirst({
+      where: { orderId, status: { not: "REJECTED" } },
+      orderBy: { createdAt: "desc" },
+      include: { order: { select: { payment: { select: { amount: true } } } } },
+    });
+    if (!refund) return null;
+    const paid = Number(refund.order.payment?.amount ?? 0);
+    const amount = refund.amount === null ? null : Number(refund.amount);
+    return {
+      refundId: refund.id,
+      status: refund.status,
+      paid,
+      amount,
+      kept: amount === null ? null : Math.round((paid - amount) * 100) / 100,
+      payoutTo: refund.payoutTo,
+      transferredAt: refund.transferredAt,
+      transferReceiptUrl: presentImage(refund.transferReceiptUrl),
+    };
+  }
+
+  /** The customer says where to send the refund; it can change until the money has been sent. */
+  async setRefundAccount(orderId: string, account: string): Promise<boolean> {
+    const { count } = await prisma.refundRequest.updateMany({
+      where: { orderId, status: { not: "REJECTED" }, transferredAt: null },
+      data: { payoutTo: account },
+    });
+    return count > 0;
+  }
+
   async getApprovalMeta(orderId: string) {
     const row = await prisma.order.findUnique({
       where: { id: orderId },

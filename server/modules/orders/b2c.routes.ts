@@ -247,6 +247,19 @@ b2cRouter.get("/track", rateLimit(60, 60_000), validate(b2cSchemas.track), async
   });
 });
 
+b2cRouter.get("/orders/:orderId/refund", requireOwner, validate({ params: b2cSchemas.refundAccount.params }), async (req, res) => {
+  res.json({ ok: true, refund: prismaRepo ? await prismaRepo.refundFor(req.params.orderId) : null });
+});
+
+b2cRouter.post("/orders/:orderId/refund-account", requireOwner, validate(b2cSchemas.refundAccount), async (req, res) => {
+  const account = String(req.body?.account ?? "").trim();
+  if (!prismaRepo || !(await prismaRepo.setRefundAccount(req.params.orderId, account))) {
+    res.status(409).json({ ok: false, messageAr: "لا يوجد مبلغ مسترجع لهذا الطلب، أو تم تحويله بالفعل" });
+    return;
+  }
+  res.json({ ok: true, messageAr: "تم حفظ رقم التحويل، سنحوّل لك المبلغ المستحق" });
+});
+
 b2cRouter.post("/orders/:orderId/cancel", requireOwner, validate(b2cSchemas.cancel), async (req, res) => {
   if (prismaRepo) {
     const out = await prismaRepo.cancelByCustomer(req.params.orderId);

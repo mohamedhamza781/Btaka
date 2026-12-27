@@ -315,6 +315,11 @@ model RefundRequest {
   status    String   @default("PENDING_REVIEW")
   adminNote String?
   createdAt DateTime @default(now())
+  /// Wallet, bank or phone number the customer typed to receive the refund.
+  payoutTo           String?
+  /// Image of the transfer notice finance uploaded after sending the money.
+  transferReceiptUrl String?
+  transferredAt      DateTime?
 
   @@index([orderId])
 }

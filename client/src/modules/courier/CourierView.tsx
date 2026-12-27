@@ -268,6 +268,10 @@ function parcelTitle(o: {
   return `${o.sender.name || "المرسل"} ← ${o.recipient.name || "المستلم"}`;
 }
 
+/** An address as the sender wrote it: the area, then what follows it (a bank, a street, a landmark). */
+const placeText = (address?: { area?: string; details?: string } | null) =>
+  [address?.area, address?.details].map((v) => v?.trim()).filter(Boolean).join(" — ");
+
 /** The route line of an active parcel: sorted parcels start at the sorting point, store pickups end there. */
 function routeLine(o: { sender: { address?: { area?: string } }; recipient: { address?: { area?: string } }; serviceType?: string; sortingStage?: string | null; sortingHub?: string | null }): string {
   const hub = o.sortingHub ? `نقطة الفرز (${o.sortingHub})` : "نقطة الفرز";
@@ -1229,7 +1233,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       </Typography>
                       {!isPickupLeg(ord) && (
                         <Typography variant="caption" color="text.secondary" display="block">
-                          المستلم: <strong>{ord.recipient.name}</strong> — {ord.recipient.address?.area ?? ""}
+                          المستلم: <strong>{ord.recipient.name}</strong> — {placeText(ord.recipient.address)}
                         </Typography>
                       )}
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
@@ -2101,13 +2105,13 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                       { label: "الخدمة", value: ord.serviceType === "EXPRESS" ? "توصيل سريع" : "توصيل قياسي" },
                       fromSortingPoint
                         ? { label: "الاستلام من", value: `نقطة الفرز${ord.sortingHub ? ` (${ord.sortingHub})` : ""}${ord.sortingAddress ? ` — ${ord.sortingAddress}` : ""}` }
-                        : { label: "الاستلام من", value: `${ord.sender.name} — ${ord.sender.address?.area ?? ""}` },
+                        : { label: "الاستلام من", value: `${ord.sender.name} — ${placeText(ord.sender.address)}` },
                       ...((fromSortingPoint || isPickupLeg(ord)) && ord.sortingContactName
                         ? [{ label: "مسؤول النقطة", value: `${ord.sortingContactName}${ord.sortingPhone ? ` — ${ord.sortingPhone}` : ""}` }]
                         : []),
                       isPickupLeg(ord)
                         ? { label: "التسليم إلى", value: sortingPointText(ord) }
-                        : { label: "التسليم إلى", value: `${ord.recipient.name} — ${ord.recipient.address?.area ?? ""}` },
+                        : { label: "التسليم إلى", value: `${ord.recipient.name} — ${placeText(ord.recipient.address)}` },
                     ];
                     return (
                       <Box key={ord.orderId} sx={many ? { border: "1px solid #E2E8F0", borderRadius: 2, p: 1.25 } : undefined}>

@@ -863,6 +863,35 @@ adminRouter.post("/refunds/:refundId/decision", validate(adminSchemas.refundDeci
   res.json({ ok: true, messageAr: status === "APPROVED" ? "تم اعتماد الاسترجاع، حوّل المبلغ للدافع" : "تم رفض الاسترجاع" });
 });
 
+// Finance sent the refund to the number the customer typed; the transfer notice is shown to the customer.
+adminRouter.post("/refunds/:refundId/transfer", validate(adminSchemas.refundTransfer), async (req, res) => {
+  const receipt = typeof req.body?.receiptUrl === "string" && req.body.receiptUrl ? await storeImage(req.body.receiptUrl, "receipts") : null;
+  const done = prismaAdminRepo ? await prismaAdminRepo.markRefundTransferred(req.params.refundId, receipt) : null;
+  if (!done) {
+    res.status(409).json({
+      ok: false,
+      messageAr: "تعذر تسجيل التحويل: يجب أن يكون الاسترجاع معتمداً، وأن يكون العميل قد أدخل رقم التحويل، ولم يُحوَّل من قبل",
+    });
+    return;
+  }
+  await auditPort.append({
+    entryId: nextId("aud"),
+    actorId: res.locals.staff.staffId,
+    actionType: "REFUND_TRANSFERRED",
+    targetEntityId: req.params.refundId,
+    beforeState: { transferred: false },
+    afterState: { amount: done.amount, hasReceipt: Boolean(receipt) },
+    occurredAt: new Date(),
+  });
+  await notifyOrderCustomer({
+    eventType: "RETURN_UPDATED",
+    titleAr: "تم تحويل المبلغ المسترجع",
+    bodyAr: `حوّلنا لك ${done.amount} ₪ عن الطلب (${done.trackingNumber})${receipt ? " وأرفقنا إشعار التحويل في تفاصيل الطلب" : ""}.`,
+    orderId: done.orderId,
+  });
+  res.json({ ok: true, messageAr: "تم تسجيل التحويل وإشعار العميل" });
+});
+
 adminRouter.get("/cancel-requests", validate(), async (_req, res) => {
   res.json({ ok: true, requests: prismaAdminRepo ? await prismaAdminRepo.listCancelRequests() : [] });
 });

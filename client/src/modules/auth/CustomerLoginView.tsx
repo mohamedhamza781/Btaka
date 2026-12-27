@@ -25,6 +25,7 @@ import {
 } from "@mui/icons-material";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
 import { DeliverySceneIllustration } from "../../components/DeliverySceneIllustration.tsx";
+import { useNoZoom } from "../../hooks/useNoZoom.ts";
 
 export interface CustomerSession {
   customerId: string;
@@ -65,6 +66,7 @@ const GOVERNORATES = [
  * - First-time customer: Phone -> SMS OTP -> Verify -> Complete Profile -> Enter App.
  */
 export function CustomerLoginView({ onSuccess }: CustomerLoginViewProps) {
+  useNoZoom();
   const [step, setStep] = useState<AuthStep>("phone");
   const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>("register");
 

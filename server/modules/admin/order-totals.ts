@@ -66,8 +66,10 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number, le
   let b2b = 0;
   let delivered = 0;
   let failed = 0;
+  // Delivery income counts only once the sender's payment notice was uploaded and approved.
   let revenue = 0;
   let courierDues = 0;
+  let incomeDues = 0;
 
   for (const g of groups) {
     if (g.isB2B) b2b += g.count;
@@ -82,7 +84,10 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number, le
     if (g.status === "DELIVERED") {
       const dues = driverDue(g, ratio) * g.count;
       delivered += g.count;
-      revenue += g.feeAmount * g.count;
+      if (g.paymentConfirmed) {
+        revenue += g.feeAmount * g.count;
+        incomeDues += dues;
+      }
       courierDues += dues;
       if (courier) {
         courier.delivered += g.count;
@@ -105,6 +110,7 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number, le
     const courier = entry(couriers, courierId, () => ({ active: 0, delivered: 0, earned: 0 }));
     courier.earned = round2(courier.earned + amount);
     courierDues += amount;
+    incomeDues += amount;
   }
 
   const closed = delivered + failed;
@@ -113,7 +119,7 @@ export function summarizeOrders(groups: readonly OrderGroup[], ratio: number, le
     b2bCount: b2b,
     kpis: {
       totalRevenue: round2(revenue),
-      platformCommission: round2(revenue - courierDues),
+      platformCommission: round2(revenue - incomeDues),
       totalCourierDues: round2(courierDues),
       deliveredCount: delivered,
       failedCount: failed,
