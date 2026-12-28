@@ -160,7 +160,8 @@ export async function syncOfflineMutations(
       continue;
     }
 
-    if (!canTransition(order.status, item.targetStatus)) {
+    // A failed delivery is decided by Operations (retry, paid retry or return); a courier cannot reopen it.
+    if (order.status === "DELIVERY_FAILED" || !canTransition(order.status, item.targetStatus)) {
       outcomes.push({
         idempotencyKey: item.idempotencyKey,
         orderId: item.orderId,

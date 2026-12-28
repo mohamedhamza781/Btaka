@@ -22,6 +22,7 @@ import { resolveZoneFee } from "../../modules/pricing/zone-fee.ts";
 import { presentImage } from "../cloudflare/media.ts";
 import { dispatchBlocker } from "../../modules/orders/dispatch-rules.ts";
 import { openRefundIfDue } from "./refunds.ts";
+import { releaseDiscountUse } from "./discount-release.ts";
 import { prisma, type Tx } from "./client.ts";
 
 /**
@@ -313,8 +314,10 @@ export class PrismaAdminSupportRepository
       for (const orderId of pending) {
       if (input.decision === "REJECTED") {
         const message = input.note || "لم يتم تأكيد إشعار التحويل";
-        await tx.order.updateMany({
-          where: { id: orderId, status: { in: ALLOWED_FROM.opsReject } },
+        // Only an order Operations have not approved is cancelled: a store notice rejected later
+        // must not cancel a parcel that is already approved or with a courier.
+        const { count: cancelled } = await tx.order.updateMany({
+          where: { id: orderId, opsStatus: "PENDING", status: { in: ALLOWED_FROM.opsReject } },
           data: {
             status: "CANCELLED",
             opsStatus: "REJECTED",
@@ -322,6 +325,7 @@ export class PrismaAdminSupportRepository
             failureReason: message,
           },
         });
+        if (cancelled > 0) await releaseDiscountUse(tx, orderId);
       }
       const order = await tx.order.findUnique({ where: { id: orderId } });
       await tx.orderTimelineEvent.create({
@@ -456,7 +460,10 @@ export class PrismaAdminSupportRepository
           note: approved ? "تمت الموافقة على طلب الإلغاء" : "تم رفض طلب الإلغاء",
         },
       });
-      if (approved) await openRefundIfDue(tx, orderId);
+      if (approved) {
+        await openRefundIfDue(tx, orderId);
+        await releaseDiscountUse(tx, orderId);
+      }
       return { courierId: order?.courierId ?? null };
     });
   }
@@ -472,6 +479,7 @@ export class PrismaAdminSupportRepository
           courierId: order.courierId,
           status: { in: ALLOWED_FROM.courierRespond },
           courierAccept: { not: "ACCEPTED" },
+          OR: [{ cancelRequest: null }, { cancelRequest: { not: "PENDING" } }],
         },
         data: { courierAccept: "ACCEPTED" },
       });
@@ -577,6 +585,8 @@ export class PrismaAdminSupportRepository
           id: orderId,
           status: { in: ALLOWED_FROM.assign },
           opsStatus: "APPROVED",
+          // A parcel the store is still preparing cannot be offered: couriers could not accept it.
+          OR: [{ readinessStatus: null }, { readinessStatus: { not: "NEEDS_PREPARATION" } }],
         },
         data: {
           courierId: null,
@@ -884,7 +894,10 @@ export class PrismaAdminSupportRepository
       await tx.orderTimelineEvent.create({
         data: { orderId, status: row?.status ?? "CANCELLED", note: message },
       });
-      if (!approved) await openRefundIfDue(tx, orderId);
+      if (!approved) {
+        await openRefundIfDue(tx, orderId);
+        await releaseDiscountUse(tx, orderId);
+      }
       return true;
     });
   }
@@ -959,6 +972,7 @@ export class PrismaAdminSupportRepository
       const order = await tx.order.findUnique({ where: { id: orderId } });
       await tx.orderTimelineEvent.create({ data: { orderId, status: "CANCELLED", note } });
       await openRefundIfDue(tx, orderId, deduction);
+      await releaseDiscountUse(tx, orderId);
       return {
         courierId: order?.courierId ?? null,
         trackingNumber: order?.trackingNumber ?? orderId,

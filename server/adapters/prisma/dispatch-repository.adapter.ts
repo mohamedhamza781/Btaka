@@ -525,6 +525,8 @@ export class PrismaDispatchRepository
         opsStatus: "APPROVED",
         status: { in: ALLOWED_FROM.courierAccept },
         OR: [{ courierId: null }, { courierId }],
+        // A pending cancellation request is decided first; nobody is told a courier is on the way meanwhile.
+        AND: [{ OR: [{ cancelRequest: null }, { cancelRequest: { not: "PENDING" } }] }],
       },
       data: { courierId, status: "COURIER_ASSIGNED", courierAccept: "ACCEPTED" },
     });
@@ -595,7 +597,12 @@ export class PrismaDispatchRepository
         id: orderId,
         courierId,
         status: { in: ALLOWED_FROM.courierRespond },
-        ...(accepted ? { courierAccept: { not: "ACCEPTED" } } : { courierAccept: { not: "REJECT_PENDING" } }),
+        ...(accepted
+          ? {
+              courierAccept: { not: "ACCEPTED" },
+              OR: [{ cancelRequest: null }, { cancelRequest: { not: "PENDING" } }],
+            }
+          : { courierAccept: { not: "REJECT_PENDING" } }),
       },
       accepted
         ? { courierAccept: "ACCEPTED" }

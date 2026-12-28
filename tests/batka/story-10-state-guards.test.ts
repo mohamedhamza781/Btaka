@@ -14,6 +14,7 @@ let adminRepo: import("../../server/adapters/prisma/admin-support-repository.ada
 function matches(where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([key, expected]) => {
     if (key === "OR") return (expected as Record<string, unknown>[]).some(matches);
+    if (key === "AND") return (expected as Record<string, unknown>[]).every(matches);
     const actual = row[key as keyof Row];
     if (expected && typeof expected === "object") {
       const filter = expected as { in?: unknown[]; not?: unknown };

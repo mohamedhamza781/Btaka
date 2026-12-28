@@ -470,6 +470,11 @@ adminRouter.get("/overview", validate(), async (_req, res) => {
   });
 });
 
+/** The transfer notice of a customer or store order in memory mode, so unpaid orders of both kinds are held back. */
+function memoryReceipt(orderId: string) {
+  return (b2cOrders.find((o) => o.orderId === orderId) ?? b2bOrders.find((o) => o.orderId === orderId))?.receipt;
+}
+
 adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) => {
   const { orderId, courierId, driverFee, etaMinutes } = req.body as {
     orderId: string;
@@ -483,7 +488,7 @@ adminRouter.post("/dispatch", validate(adminSchemas.dispatch), async (req, res) 
       : undefined;
   const unpaid = prismaAdminRepo
     ? await prismaAdminRepo.hasUnconfirmedPayment(orderId)
-    : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === orderId)?.receipt);
+    : paymentBlocksDispatch(memoryReceipt(orderId));
   if (unpaid) {
     rejectUnpaid(res);
     return;
@@ -563,7 +568,7 @@ adminRouter.post("/dispatch/broadcast", validate(adminSchemas.dispatchBroadcast)
       : undefined;
   const unpaid = prismaAdminRepo
     ? await prismaAdminRepo.hasUnconfirmedPayment(orderId)
-    : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === orderId)?.receipt);
+    : paymentBlocksDispatch(memoryReceipt(orderId));
   if (unpaid) {
     rejectUnpaid(res);
     return;
@@ -2328,7 +2333,7 @@ adminRouter.post("/orders/:orderId/ops-decision", validate(adminSchemas.opsDecis
     }
     const unpaid = prismaAdminRepo
       ? await prismaAdminRepo.hasUnconfirmedPayment(req.params.orderId)
-      : paymentBlocksDispatch(b2cOrders.find((o) => o.orderId === req.params.orderId)?.receipt);
+      : paymentBlocksDispatch(memoryReceipt(req.params.orderId));
     if (unpaid) {
       rejectUnpaid(res);
       return;
@@ -2559,7 +2564,10 @@ adminRouter.post("/orders/:orderId/payment-decision", validate(adminSchemas.paym
     for (const item of covered) {
       if (item.receipt?.status !== "PENDING_REVIEW") continue;
       item.receipt.status = decision;
-      if (decision === "REJECTED") item.status = "CANCELLED";
+      if (decision === "REJECTED") {
+        item.status = "CANCELLED";
+        await discountRepository.release(item.orderId);
+      }
       decided = true;
     }
   }

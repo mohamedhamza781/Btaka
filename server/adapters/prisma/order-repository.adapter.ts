@@ -5,6 +5,7 @@ import type { OrderRepository } from "../../modules/orders/ports.ts";
 import type { Address, B2COrder } from "../../shared/types.ts";
 import { presentImage } from "../cloudflare/media.ts";
 import { openRefundIfDue } from "./refunds.ts";
+import { releaseDiscountUse } from "./discount-release.ts";
 import { prisma, type Tx } from "./client.ts";
 
 /**
@@ -343,6 +344,7 @@ export class PrismaOrderRepository implements OrderRepository {
         data: { orderId, status: "CANCELLED", note: "تم إلغاء الطلب من قِبل العميل" },
       });
       await openRefundIfDue(tx, orderId);
+      await releaseDiscountUse(tx, orderId);
       return true;
     });
     if (cancelled) return { found: true as const, mode: "APPLIED_DIRECTLY" as const };
