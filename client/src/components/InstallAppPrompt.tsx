@@ -1,6 +1,5 @@
-import { useState, useSyncExternalStore } from "react";
-import { Box, Button, IconButton, Paper, Stack, Typography } from "@mui/material";
-import { Close as CloseIcon } from "@mui/icons-material";
+import { useSyncExternalStore } from "react";
+import { Box, Button, Paper, Stack, Typography } from "@mui/material";
 import {
   canPromptInstall,
   isInstalled,
@@ -9,33 +8,11 @@ import {
   subscribeToInstall,
 } from "../utils/pwa.ts";
 
-const DISMISSED_KEY = "batka_install_dismissed_at";
-const QUIET_DAYS = 7;
-
-function recentlyDismissed(): boolean {
-  try {
-    const at = Number(window.localStorage.getItem(DISMISSED_KEY) ?? 0);
-    return Date.now() - at < QUIET_DAYS * 86_400_000;
-  } catch {
-    return false;
-  }
-}
-
-/** Invites the visitor to install the app; hidden once installed or recently dismissed. */
+/** Invites the visitor to install the app; stays visible until the app is installed. */
 export function InstallAppPrompt() {
   const installable = useSyncExternalStore(subscribeToInstall, canPromptInstall);
-  const [dismissed, setDismissed] = useState(recentlyDismissed);
   const manual = !installable && isIos();
-  const open = !dismissed && !isInstalled() && (installable || manual);
-
-  function dismiss() {
-    setDismissed(true);
-    try {
-      window.localStorage.setItem(DISMISSED_KEY, String(Date.now()));
-    } catch {
-      // Without storage the prompt simply returns on the next visit.
-    }
-  }
+  const open = !isInstalled() && (installable || manual);
 
   const card = (
     <Paper elevation={4} sx={{ px: 1.25, py: 0.75, borderRadius: 99, mx: "auto" }}>
@@ -54,9 +31,6 @@ export function InstallAppPrompt() {
             تثبيت
           </Button>
         )}
-        <IconButton size="small" aria-label="لاحقاً" onClick={dismiss}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
       </Stack>
     </Paper>
   );
