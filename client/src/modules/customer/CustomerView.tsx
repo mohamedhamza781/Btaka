@@ -482,7 +482,7 @@ export function CustomerView({
   });
   const pendingBlock =
     !online || outbox.items.length > 0 ? (
-      <PendingOrders items={outbox.items} online={online} onRetry={() => void outbox.flush()} onDiscard={outbox.discard} />
+      <PendingOrders items={outbox.items} online={online} onRetry={() => void outbox.flush()} onDiscard={outbox.discard} bottomOffset={86} />
     ) : null;
 
   async function refreshOrders() {

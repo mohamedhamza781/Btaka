@@ -7,18 +7,51 @@ export function PendingOrders({
   online,
   onRetry,
   onDiscard,
+  bottomOffset = 16,
 }: {
   items: QueuedOrder[];
   online: boolean;
   onRetry: () => void;
   onDiscard: (requestId: string) => void;
+  /** Distance in px from the bottom edge; raised where a bottom navigation bar sits. */
+  bottomOffset?: number;
 }) {
   return (
     <Stack spacing={1}>
       {!online && (
-        <Alert severity="warning" sx={{ borderRadius: 2 }}>
-          لا يوجد اتصال بالإنترنت. ما تغلق التطبيق قبل ما يرجع الاتصال لحتى تنرسل طلباتك.
-        </Alert>
+        <Box
+          role="status"
+          aria-live="polite"
+          sx={{
+            position: "fixed",
+            insetInline: 0,
+            bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px))`,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+            zIndex: 1200,
+          }}
+        >
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            sx={{
+              bgcolor: "#0F172A",
+              color: "#FFFFFF",
+              borderRadius: 999,
+              px: 2.25,
+              py: 1,
+              boxShadow: "0 8px 20px rgba(15, 23, 42, 0.35)",
+              maxWidth: "calc(100% - 28px)",
+            }}
+          >
+            <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "#F59E0B", flexShrink: 0 }} />
+            <Typography variant="body2" fontWeight={600} noWrap>
+              لا يوجد اتصال بالإنترنت
+            </Typography>
+          </Stack>
+        </Box>
       )}
       {items.map((item) => (
         <Alert
