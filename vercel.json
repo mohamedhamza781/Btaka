@@ -16,7 +16,7 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "https://batka-api.onrender.com/api/$1",
+      "dest": "https://batka-api-fra.onrender.com/api/$1",
       "transforms": [
         {
           "type": "request.headers",
