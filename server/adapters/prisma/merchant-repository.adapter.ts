@@ -18,13 +18,13 @@ export class PrismaMerchantRepository
   async profile(merchantId: string) {
     const m = await prisma.merchant.findUnique({ where: { id: merchantId } });
     return m
-      ? { phone: m.phone ?? "", bankName: m.bankName ?? "", bankAccountNumber: m.bankAccountNumber ?? "", walletNumber: m.walletNumber ?? "" }
+      ? { phone: m.phone ?? "", bankName: m.bankName ?? "", bankAccountNumber: m.bankAccountNumber ?? "", walletNumber: m.walletNumber ?? "", addressArea: m.addressArea ?? "", addressDetails: m.addressDetails ?? "" }
       : null;
   }
 
   async updateProfile(
     merchantId: string,
-    patch: { phone?: string; bankName?: string; bankAccountNumber?: string; walletNumber?: string },
+    patch: { phone?: string; bankName?: string; bankAccountNumber?: string; walletNumber?: string; addressArea?: string; addressDetails?: string },
   ) {
     const { count } = await prisma.merchant.updateMany({
       where: { id: merchantId },

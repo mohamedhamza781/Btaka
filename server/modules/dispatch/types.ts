@@ -1,6 +1,6 @@
 import type { Address, OrderStatus } from "../../shared/types.ts";
 
-export type VehicleType = "BICYCLE" | "CAR" | "VAN" | "PICKUP_TRUCK";
+export type VehicleType = "BICYCLE" | "ELECTRIC_BIKE" | "CAR" | "VAN" | "PICKUP_TRUCK";
 
 export interface CourierAccount {
   courierId: string;

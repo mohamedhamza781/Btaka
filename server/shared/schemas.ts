@@ -28,7 +28,7 @@ const channel = z.enum(["customer", "merchant", "courier", "ops", "admin"]).opti
 const paymentMethod = z.enum(["BANK_CARD", "E_WALLET"]);
 const serviceType = z.enum(["STANDARD", "EXPRESS"]);
 const role = z.enum(["customer", "merchant", "courier", "admin", "ops"]);
-const vehicleType = z.enum(["BICYCLE", "CAR", "VAN", "PICKUP_TRUCK"]);
+const vehicleType = z.enum(["BICYCLE", "ELECTRIC_BIKE", "CAR", "VAN", "PICKUP_TRUCK"]);
 const permissions = z.array(z.string().regex(/^[a-z_]+:[a-z_]+$/)).max(20);
 const legacyId = text(80).nullish();
 const eta = z.number().int().min(5).max(720); // minutes
@@ -48,6 +48,10 @@ export const appSchemas = {
       name: text(120),
       email: text(120),
       password,
+      phone: text(20),
+      bankName: text(120).optional(),
+      bankAccountNumber: text(80).optional(),
+      walletNumber: text(40).optional(),
     }),
   },
   pushSubscribe: {
@@ -125,6 +129,8 @@ export const b2bSchemas = {
       bankName: text(120).optional(),
       bankAccountNumber: text(80).optional(),
       walletNumber: text(40).optional(),
+      addressArea: text(120).optional(),
+      addressDetails: text(300).optional(),
     }),
   },
   refundAccount: { params: idParams("orderId"), body: z.strictObject({ account: text(80).min(3) }) },

@@ -213,6 +213,12 @@ export function createApp() {
       const name = String(req.body.name).trim();
       const email = String(req.body.email).trim().toLowerCase();
       const raw = String(req.body.password);
+      const phone = String(req.body.phone).trim();
+      const optional = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+      if (!/^[0-9+\s-]{7,20}$/.test(phone)) {
+        res.status(400).json({ ok: false, messageAr: "يرجى إدخال رقم جوال صحيح للمتجر" });
+        return;
+      }
       if (name.length < 2 || !/^\S+@\S+\.\S+$/.test(email)) {
         res.status(400).json({ ok: false, messageAr: "يرجى إدخال اسم المتجر وبريد إلكتروني صحيح" });
         return;
@@ -242,6 +248,10 @@ export function createApp() {
           perKmRate: 1.5,
           feePayer: "MERCHANT",
           approvalStatus: "PENDING",
+          phone,
+          bankName: optional(req.body.bankName),
+          bankAccountNumber: optional(req.body.bankAccountNumber),
+          walletNumber: optional(req.body.walletNumber),
         });
       } catch {
         res.status(409).json({ ok: false, messageAr: "هذا البريد الإلكتروني مسجل مسبقاً" });

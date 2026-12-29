@@ -116,6 +116,10 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
   const [registering, setRegistering] = useState(false);
   const [storeName, setStoreName] = useState("");
   const [registered, setRegistered] = useState("");
+  const [storePhone, setStorePhone] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [walletNumber, setWalletNumber] = useState("");
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
@@ -129,6 +133,10 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
       setIdentifierError("يرجى إدخال بريد إلكتروني صحيح");
       return;
     }
+    if (!/^[0-9+\s-]{7,20}$/.test(storePhone.trim())) {
+      setIdentifierError("يرجى إدخال رقم جوال المتجر");
+      return;
+    }
     if (password.length < 8) {
       setPasswordError("كلمة المرور يجب أن تكون 8 أحرف على الأقل");
       return;
@@ -138,7 +146,15 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
       const res = await fetch("/api/auth/merchant-register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: storeName.trim(), email: identifier.trim(), password }),
+        body: JSON.stringify({
+          name: storeName.trim(),
+          email: identifier.trim(),
+          password,
+          phone: storePhone.trim(),
+          bankName: bankName.trim() || undefined,
+          bankAccountNumber: bankAccountNumber.trim() || undefined,
+          walletNumber: walletNumber.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!data.ok) {
@@ -268,6 +284,12 @@ export function LoginView({ role, onSuccess }: LoginViewProps) {
                   slotProps={{ inputLabel: { shrink: true } }}
                 />
               )}
+              {registering && (<>
+                <TextField fullWidth label="رقم جوال المتجر" value={storePhone} onChange={(e) => setStorePhone(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { dir: "ltr" } }} />
+                <TextField fullWidth label="اسم البنك (اختياري)" value={bankName} onChange={(e) => setBankName(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField fullWidth label="رقم الحساب البنكي (اختياري)" value={bankAccountNumber} onChange={(e) => setBankAccountNumber(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { dir: "ltr" } }} />
+                <TextField fullWidth label="رقم المحفظة (اختياري)" value={walletNumber} onChange={(e) => setWalletNumber(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { dir: "ltr" } }} />
+              </>)}
               <TextField
                 fullWidth
                 label={meta.usesEmail ? "البريد الإلكتروني" : "رقم الهاتف"}

@@ -217,7 +217,8 @@ interface OpsMonitorViewProps {
 
 /** Stages staff may record for a courier without a connection, in order. */
 const VEHICLE_LABELS: Record<string, string> = {
-  BICYCLE: "دراجة",
+  BICYCLE: "دراجة هوائية",
+  ELECTRIC_BIKE: "دراجة كهربائية",
   CAR: "سيارة",
   VAN: "فان",
   PICKUP_TRUCK: "بيك أب",
@@ -592,7 +593,6 @@ export function OpsMonitorView({ staff }: OpsMonitorViewProps) {
                             <Typography variant="caption" color="text.secondary" display="block">
                               النطاق: <strong>{c.zone}</strong> · المركبة:{" "}
                               <strong>{VEHICLE_LABELS[c.vehicleType] ?? c.vehicleType}</strong>
-                              {c.vehicleName ? ` · ${c.vehicleName}` : ""}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" display="block">
                               المهام الحالية: {c.activeTaskCount ?? 0} · الجوال: {c.phone}

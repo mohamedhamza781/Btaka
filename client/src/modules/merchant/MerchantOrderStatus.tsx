@@ -15,7 +15,7 @@ export function MerchantOrderStatus({ order }: { order: MerchantStageOrder }) {
   const color = TONE_COLOR[info.tone];
   const shown = Math.min(info.done + 1, info.steps.length);
   return (
-    <Box sx={{ minWidth: 230 }}>
+    <Box sx={{ minWidth: { xs: 0, md: 230 } }}>
       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ mb: 0.5 }}>
         <Typography variant="body2" fontWeight={800} sx={{ color }}>
           {info.headline}

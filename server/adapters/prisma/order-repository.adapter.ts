@@ -1,4 +1,5 @@
 import { commissionRatio } from "../../modules/finance/commission.ts";
+import { vehicleLabelAr } from "../../shared/vehicle-label.ts";
 import { ADDRESS_CHANGE_STATUSES } from "../../modules/orders/address-change.ts";
 import type { Prisma } from "@prisma/client";
 import type { OrderRepository } from "../../modules/orders/ports.ts";
@@ -130,7 +131,7 @@ export class PrismaOrderRepository implements OrderRepository {
       assignedCourierName: row.courier?.name ?? null,
       assignedCourierPhone: row.courier?.phone ?? null,
       assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
-      assignedCourierVehicle: row.courier?.vehicleName ?? null,
+      assignedCourierVehicle: row.courier ? vehicleLabelAr(row.courier.vehicleType) : null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,
@@ -212,7 +213,7 @@ export class PrismaOrderRepository implements OrderRepository {
       assignedCourierName: row.courier?.name ?? null,
       assignedCourierPhone: row.courier?.phone ?? null,
       assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
-      assignedCourierVehicle: row.courier?.vehicleName ?? null,
+      assignedCourierVehicle: row.courier ? vehicleLabelAr(row.courier.vehicleType) : null,
       receipt: row.payment
         ? {
             transactionId: row.payment.transactionId,

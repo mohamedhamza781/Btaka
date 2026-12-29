@@ -54,6 +54,7 @@ enum ElectronicPaymentMethod {
 
 enum VehicleType {
   BICYCLE
+  ELECTRIC_BIKE
   CAR
   VAN
   PICKUP_TRUCK
@@ -145,6 +146,9 @@ model Merchant {
   bankName          String?
   bankAccountNumber String?
   walletNumber      String?
+  /// The store's own address; every new order starts from it as the pickup point.
+  addressArea       String?
+  addressDetails    String?
   createdAt   DateTime           @default(now())
 }
 

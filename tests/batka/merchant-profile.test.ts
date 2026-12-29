@@ -23,10 +23,10 @@ describe("A store keeps its phone and payout numbers in its settings", () => {
         fetch(`${base}/api/b2b/profile`, { method: "PUT", headers: { ...json, Cookie: cookie }, body: JSON.stringify(body) });
       assert.equal((await put({ phone: "0599123456", extra: 1 })).status, 400);
       assert.equal((await put({ walletNumber: "x".repeat(41) })).status, 400);
-      const saved = await put({ phone: " 0599123456 ", bankName: "بنك فلسطين", bankAccountNumber: "123-456", walletNumber: "0599000111" });
+      const saved = await put({ phone: " 0599123456 ", bankName: "بنك فلسطين", bankAccountNumber: "123-456", walletNumber: "0599000111", addressArea: "الرمال", addressDetails: "شارع الوحدة" });
       assert.equal(saved.status, 200);
       const read = await (await fetch(`${base}/api/b2b/profile`, { headers: { Cookie: cookie } })).json();
-      assert.deepEqual(read.profile, { phone: "0599123456", bankName: "بنك فلسطين", bankAccountNumber: "123-456", walletNumber: "0599000111" });
+      assert.deepEqual(read.profile, { phone: "0599123456", bankName: "بنك فلسطين", bankAccountNumber: "123-456", walletNumber: "0599000111", addressArea: "الرمال", addressDetails: "شارع الوحدة" });
     } finally {
       server.close();
     }

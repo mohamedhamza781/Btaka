@@ -295,7 +295,7 @@ export function AdminView() {
   const [newCourierPhone, setNewCourierPhone] = useState("");
   const [newCourierPassword, setNewCourierPassword] = useState("");
   const [newCourierZone, setNewCourierZone] = useState("غزة");
-  const [newCourierVehicle, setNewCourierVehicle] = useState("CAR");
+  const [newCourierVehicle, setNewCourierVehicle] = useState("BICYCLE");
   const [newCourierShiftStart, setNewCourierShiftStart] = useState("08:00");
   const [newCourierShiftEnd, setNewCourierShiftEnd] = useState("16:00");
   const [shiftEdits, setShiftEdits] = useState<Record<string, { start: string; end: string }>>({});
@@ -656,6 +656,7 @@ export function AdminView() {
                         value={newCourierVehicle}
                         onChange={(e) => setNewCourierVehicle(e.target.value)}
                       >
+                        <MenuItem value="ELECTRIC_BIKE">دراجة كهربائية</MenuItem>
                         <MenuItem value="BICYCLE">دراجة</MenuItem>
                         <MenuItem value="CAR">سيارة</MenuItem>
                         <MenuItem value="VAN">فان</MenuItem>
@@ -741,7 +742,7 @@ export function AdminView() {
                           <Box>
                             <Typography fontWeight={700}>{c.name}</Typography>
                             <Typography variant="caption" color="text.secondary">
-                              {c.phone || ""} · {c.zone} · {c.vehicleType || "CAR"}{c.vehicleName ? ` · ${c.vehicleName}` : ""}
+                              {c.phone || ""} · {c.zone} · {{ BICYCLE: "دراجة هوائية", ELECTRIC_BIKE: "دراجة كهربائية", CAR: "سيارة", VAN: "فان", PICKUP_TRUCK: "بيك أب" }[c.vehicleType ?? ""] ?? c.vehicleType ?? ""}
                             </Typography>
                           </Box>
                           <Button

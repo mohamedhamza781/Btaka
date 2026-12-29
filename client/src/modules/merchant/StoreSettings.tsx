@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, MenuItem, Stack, TextField, Typography } from "@mui/material";
 
 interface StoreProfile {
   phone: string;
   bankName: string;
   bankAccountNumber: string;
   walletNumber: string;
+  addressArea: string;
+  addressDetails: string;
 }
 
-const EMPTY: StoreProfile = { phone: "", bankName: "", bankAccountNumber: "", walletNumber: "" };
+const EMPTY: StoreProfile = { phone: "", bankName: "", bankAccountNumber: "", walletNumber: "", addressArea: "", addressDetails: "" };
 
 /** The store's own settings: its phone and the bank and wallet numbers Operations pay it on. */
-export function StoreSettings() {
+export function StoreSettings({ onSaved }: { onSaved?: (profile: StoreProfile) => void } = {}) {
   const [form, setForm] = useState<StoreProfile>(EMPTY);
   const [loaded, setLoaded] = useState(false);
+  const [zones, setZones] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -35,6 +38,17 @@ export function StoreSettings() {
     };
   }, []);
 
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await (await fetch("/api/zones")).json();
+        if (data.ok) setZones((data.zones as Array<{ name: string }>).map((z) => z.name));
+      } catch {
+        // The area list stays empty offline.
+      }
+    })();
+  }, []);
+
   const set = (key: keyof StoreProfile) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
   async function save() {
@@ -48,7 +62,10 @@ export function StoreSettings() {
       });
       const data = await res.json();
       setMessage({ ok: Boolean(data.ok), text: data.messageAr ?? (data.ok ? "تم الحفظ" : "تعذر الحفظ") });
-      if (data.ok) setForm({ ...EMPTY, ...data.profile });
+      if (data.ok) {
+        setForm({ ...EMPTY, ...data.profile });
+        onSaved?.({ ...EMPTY, ...data.profile });
+      }
     } catch {
       setMessage({ ok: false, text: "تعذر الاتصال بالخادم" });
     } finally {
@@ -66,6 +83,14 @@ export function StoreSettings() {
           </Typography>
           <TextField label="رقم جوال المتجر" value={form.phone} disabled={!loaded}
             onChange={(e) => set("phone")(e.target.value)} slotProps={{ htmlInput: { maxLength: 20, dir: "ltr" } }} />
+          <TextField select label="منطقة المتجر" value={form.addressArea} disabled={!loaded}
+            onChange={(e) => set("addressArea")(e.target.value)}>
+            {[...new Set([form.addressArea, ...zones])].filter(Boolean).map((name) => (
+              <MenuItem key={name} value={name}>{name}</MenuItem>
+            ))}
+          </TextField>
+          <TextField label="تفاصيل عنوان المتجر" value={form.addressDetails} disabled={!loaded}
+            onChange={(e) => set("addressDetails")(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <TextField label="اسم البنك" value={form.bankName} disabled={!loaded}
             onChange={(e) => set("bankName")(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
           <TextField label="رقم الحساب البنكي" value={form.bankAccountNumber} disabled={!loaded}

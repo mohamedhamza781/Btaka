@@ -196,7 +196,8 @@ interface StageUpdate {
 }
 
 const VEHICLE_LABELS: Record<string, string> = {
-  BICYCLE: "دراجة توصيل",
+  BICYCLE: "دراجة هوائية",
+  ELECTRIC_BIKE: "دراجة كهربائية",
   CAR: "سيارة",
   VAN: "فان مغلق",
   PICKUP_TRUCK: "بيك أب",
@@ -1678,8 +1679,7 @@ export function CourierView({ courier: authCourier }: { courier?: StaffAuthPaylo
                   {[
                     ["الهاتف", profile?.phone || "—"],
                     ["منطقة العمل", profile?.zone || "غزة"],
-                    ["نوع المركبة", VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"],
-                    ["اسم المركبة", profile?.vehicleName || "تحددها الإدارة"],
+                    ["نوع المركبة", VEHICLE_LABELS[profile?.vehicleType || "CAR"] ?? "سيارة"],
                   ].map(([label, value]) => (
                     <Box key={label} sx={{ bgcolor: "#F1F5F9", borderRadius: 2, px: 1.5, py: 1 }}>
                       <Typography variant="caption" color="text.secondary" display="block">

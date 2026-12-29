@@ -41,6 +41,7 @@ import { useNotify } from "../../components/NotificationProvider.tsx";
 import { readReceiptFileAsDataUrl } from "../../utils/imageReceipt.ts";
 import type { StaffAuthPayload } from "../auth/LoginView.tsx";
 import { InstallAppPrompt } from "../../components/InstallAppPrompt.tsx";
+import { merchantStageInfo } from "../../utils/merchant-stages.ts";
 import { MerchantOrderStatus } from "./MerchantOrderStatus.tsx";
 import { StoreSettings } from "./StoreSettings.tsx";
 import { RefundAccountCard } from "../customer/RefundAccountCard.tsx";
@@ -95,6 +96,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"orders" | "create" | "chat" | "settings">("orders");
   const [orderSearch, setOrderSearch] = useState("");
+  const [stageFilter, setStageFilter] = useState<"ALL" | "waiting" | "progress" | "done" | "stopped">("ALL");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [parcelBrief, setParcelBrief] = useState("");
@@ -136,8 +138,23 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     }
   }
 
+  // The phone and address saved in the store settings are the defaults of every new order.
+  function applyProfile(p: { phone?: string; addressArea?: string; addressDetails?: string }) {
+    if (p.phone) setStorePhone(p.phone);
+    if (p.addressArea) setPickupArea(p.addressArea);
+    if (p.addressDetails) setPickupDetails(p.addressDetails);
+  }
+
   useEffect(() => {
     void loadOrders();
+    void (async () => {
+      try {
+        const data = await (await fetch("/api/b2b/profile")).json();
+        if (data.ok && data.profile) applyProfile(data.profile);
+      } catch {
+        // Keep the last phone used on this device.
+      }
+    })();
     void (async () => {
       try {
         const res = await fetch("/api/b2c/payment-settings");
@@ -288,13 +305,13 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
     const matchesSearch =
       o.trackingNumber.toLowerCase().includes(orderSearch.trim().toLowerCase()) ||
       o.customer.name.includes(orderSearch.trim());
-    return matchesSearch;
+    return matchesSearch && (stageFilter === "ALL" || merchantStageInfo(o).tone === stageFilter);
   });
 
   return (
     <DashboardShell
       portalTitle="لوحة المتجر"
-      pageTitle="بوابة المتاجر والمنشآت (B2B)"
+      pageTitle="بوابة المتاجر والمنشآت"
       pageSubtitle="إدارة طلبات الزبائن وفق اتفاقية المتجر"
       navItems={[
         { id: "orders", label: "طلباتي الحالية", icon: <Inventory2Icon fontSize="small" /> },
@@ -511,10 +528,24 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
               sx={{ mb: 2.5 }}
             >
               <Typography variant="h6" fontWeight={700}>
-                الطلبات الحالية (الحالة الحالية فقط)
+                الطلبات الحالية
               </Typography>
 
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                <TextField
+                  select
+                  size="small"
+                  label="تصفية"
+                  value={stageFilter}
+                  onChange={(e) => setStageFilter(e.target.value as typeof stageFilter)}
+                  sx={{ minWidth: 160 }}
+                >
+                  <MenuItem value="ALL">الكل</MenuItem>
+                  <MenuItem value="waiting">بانتظار</MenuItem>
+                  <MenuItem value="progress">قيد التنفيذ</MenuItem>
+                  <MenuItem value="done">تم التسليم</MenuItem>
+                  <MenuItem value="stopped">ملغي / مرفوض</MenuItem>
+                </TextField>
                 <TextField
                   size="small"
                   placeholder="بحث برقم التتبع أو الزبون..."
@@ -531,7 +562,7 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
               </Stack>
             </Stack>
 
-            <TableContainer>
+            <TableContainer sx={{ display: { xs: "none", md: "block" } }}>
               <Table sx={{ minWidth: 780 }}>
                 <colgroup>
                   <col style={{ width: "11%" }} />
@@ -606,18 +637,60 @@ export function MerchantView({ merchant }: { merchant?: StaffAuthPayload | null 
                   {filteredOrders.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                        لا توجد طلبات مطابقة للبحث.
+                        لا توجد طلبات مطابقة.
                       </TableCell>
                     </TableRow>
                   )}
                 </TableBody>
               </Table>
             </TableContainer>
+
+            {/* Phones and narrow screens: one card per order instead of a wide table. */}
+            <Stack spacing={1.5} sx={{ display: { xs: "flex", md: "none" } }}>
+              {filteredOrders.map((o) => (
+                <Box
+                  key={o.orderId}
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "divider",
+                    borderRadius: 2,
+                    p: 1.5,
+                    bgcolor: o.status === "DELIVERED" ? "#ECFDF5" : "background.paper",
+                  }}
+                >
+                  <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
+                    <Typography fontWeight={800} sx={{ wordBreak: "break-all" }}>{o.trackingNumber}</Typography>
+                    {o.feeAmount > 0 ? (
+                      <CurrencyText amount={o.feeAmount} />
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">الرسوم: تحدده العمليات</Typography>
+                    )}
+                  </Stack>
+                  <Box sx={{ mb: 1, "& > div": { minWidth: 0 } }}>
+                    <MerchantOrderStatus order={o} />
+                  </Box>
+                  <Typography variant="body2">الزبون: {o.customer.name}</Typography>
+                  {(o.parcelValue ?? 0) > 0 && (
+                    <Typography variant="caption" color="text.secondary" display="block">قيمة الطرد: {o.parcelValue} ₪</Typography>
+                  )}
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                    المندوب: {o.assignedCourier ? `${o.assignedCourier.name} · ${o.assignedCourier.phone}` : "—"}
+                  </Typography>
+                  <Stack spacing={1}>
+                    <PaymentNoticeCell order={o} onUpload={() => setNoticeFor({ orderId: o.orderId, trackingNumber: o.trackingNumber, feeAmount: o.status === "CANCELLED" && (o.returnCharge ?? 0) > 0 ? Number(o.returnCharge) : o.feeAmount })} />
+                    <CancelCell order={o} supportPhone={supportPhone} onCancel={() => setCancelFor({ orderId: o.orderId, trackingNumber: o.trackingNumber })} />
+                  </Stack>
+                </Box>
+              ))}
+              {filteredOrders.length === 0 && (
+                <Typography align="center" color="text.secondary" sx={{ py: 3 }}>لا توجد طلبات مطابقة.</Typography>
+              )}
+            </Stack>
           </CardContent>
         </Card>
       )}
 
-      {tab === "settings" && <StoreSettings />}
+      {tab === "settings" && <StoreSettings onSaved={applyProfile} />}
 
       {tab === "chat" && (
         <Card sx={{ maxWidth: 720, borderRadius: 2 }}>

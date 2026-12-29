@@ -1200,6 +1200,7 @@ adminRouter.post("/couriers", validate(adminSchemas.createCourier), async (req, 
   const zone = String(req.body?.zone ?? "غزة").trim();
   const vehicleType = String(req.body?.vehicleType ?? "CAR") as
     | "BICYCLE"
+    | "ELECTRIC_BIKE"
     | "CAR"
     | "VAN"
     | "PICKUP_TRUCK";

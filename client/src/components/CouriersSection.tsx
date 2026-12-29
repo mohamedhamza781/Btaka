@@ -50,7 +50,7 @@ const COMPLAINT_STATUS: Record<string, string> = {
   NEW: "جديدة", IN_PROGRESS: "قيد المعالجة", AWAITING_CUSTOMER: "بانتظار الزبون", CLOSED: "مغلقة",
 };
 
-const VEHICLES: Record<string, string> = { BICYCLE: "دراجة", CAR: "سيارة", VAN: "فان", PICKUP_TRUCK: "بيك أب" };
+const VEHICLES: Record<string, string> = { BICYCLE: "دراجة هوائية", ELECTRIC_BIKE: "دراجة كهربائية", CAR: "سيارة", VAN: "فان", PICKUP_TRUCK: "بيك أب" };
 
 /** Everything about couriers: results per period, ratings and their requests (Story 29). */
 export function CouriersSection({ balances = [] }: {
@@ -75,24 +75,6 @@ export function CouriersSection({ balances = [] }: {
       setProfileError("تعذر الاتصال بالخادم");
     }
   }
-  const [vehicleOf, setVehicleOf] = useState<CourierRow | null>(null);
-  const [vehicleText, setVehicleText] = useState("");
-
-  async function saveVehicle() {
-    if (!vehicleOf) return;
-    const res = await fetch(`/api/admin/couriers/${vehicleOf.courierId}/vehicle-name`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vehicleName: vehicleText.trim() }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setVehicleOf(null);
-      setError("");
-      await load();
-    } else setError(data.messageAr ?? "تعذر حفظ اسم المركبة");
-  }
-
   const load = useCallback(async () => {
     try {
       const data = await (await fetch(`/api/admin/courier-performance?period=${period}&date=${date}`)).json();
@@ -180,13 +162,6 @@ export function CouriersSection({ balances = [] }: {
                       <Typography variant="caption" color="text.secondary" display="block">
                         {r.phone} · {r.zone} · {VEHICLES[r.vehicleType] ?? r.vehicleType}
                       </Typography>
-                      <Typography variant="caption" color="primary" display="block" fontWeight={700}>
-                        المركبة: {r.vehicleName || "لم تُحدَّد"}{" "}
-                        <Button size="small" sx={{ minWidth: 0, p: 0, fontSize: "0.7rem" }}
-                          onClick={() => { setVehicleOf(r); setVehicleText(r.vehicleName ?? ""); }}>
-                          تعديل
-                        </Button>
-                      </Typography>
                         </Box>
                       </Stack>
                       <Typography variant="caption" color="text.secondary">دوام {r.shiftStart} – {r.shiftEnd}</Typography>
@@ -238,18 +213,6 @@ export function CouriersSection({ balances = [] }: {
 
       <CourierRequestsPanel />
 
-      <Dialog open={Boolean(vehicleOf)} onClose={() => setVehicleOf(null)} fullWidth maxWidth="xs">
-        <DialogTitle fontWeight={800}>مركبة المندوب — {vehicleOf?.name}</DialogTitle>
-        <DialogContent>
-          <TextField fullWidth autoFocus size="small" sx={{ mt: 1 }} label="اسم المركبة (مثال: كيا بيكانتو 2018)"
-            value={vehicleText} onChange={(e) => setVehicleText(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setVehicleOf(null)}>إلغاء</Button>
-          <Button variant="contained" onClick={() => void saveVehicle()}>حفظ</Button>
-        </DialogActions>
-      </Dialog>
-
       <Dialog open={Boolean(profile) || Boolean(profileError)} onClose={() => { setProfile(null); setProfileError(""); }} fullWidth maxWidth="sm">
         <DialogTitle fontWeight={800}>ملف المندوب{profile ? ` — ${profile.courier.name}` : ""}</DialogTitle>
         <DialogContent>
@@ -262,7 +225,7 @@ export function CouriersSection({ balances = [] }: {
                   <Typography fontWeight={800}>{profile.courier.name}</Typography>
                   <Typography variant="body2" color="text.secondary" dir="ltr" sx={{ textAlign: "right" }}>{profile.courier.phone}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {profile.courier.zone} · {profile.courier.vehicleName || "المركبة غير محددة"}
+                    {profile.courier.zone} · {profile.courier.vehicleName}
                   </Typography>
                 </Box>
               </Stack>

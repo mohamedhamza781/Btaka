@@ -1,4 +1,5 @@
 import { commissionRatio } from "../../modules/finance/commission.ts";
+import { vehicleLabelAr } from "../../shared/vehicle-label.ts";
 import { randomUUID } from "node:crypto";
 import { legFeeTotals, pickupLegSnapshot, savePickupLegs } from "./leg-fees.ts";
 import { periodRange } from "../../modules/dispatch/performance.ts";
@@ -1058,7 +1059,7 @@ export class PrismaAdminSupportRepository
         phone: courier.phone,
         zone: courier.zone,
         avatarUrl: presentImage(courier.avatarUrl ?? null),
-        vehicleName: courier.vehicleName ?? "",
+        vehicleName: vehicleLabelAr(courier.vehicleType),
         isActive: courier.isActive,
       },
       lifetime,
@@ -1277,7 +1278,7 @@ export class PrismaAdminSupportRepository
     name: string;
     phone: string;
     zone: string;
-    vehicleType: "BICYCLE" | "CAR" | "VAN" | "PICKUP_TRUCK";
+    vehicleType: "BICYCLE" | "ELECTRIC_BIKE" | "CAR" | "VAN" | "PICKUP_TRUCK";
     maxWeightKg: number;
     shiftStart?: string;
     shiftEnd?: string;
@@ -1361,7 +1362,7 @@ export class PrismaAdminSupportRepository
         courierId: c.id,
         name: c.name,
         phone: c.phone,
-        vehicleName: c.vehicleName ?? "",
+        vehicleName: vehicleLabelAr(c.vehicleType),
         deliveredCount: mine.length,
         earned,
         deducted,
@@ -1392,9 +1393,17 @@ export class PrismaAdminSupportRepository
     feePayer: "MERCHANT" | "CUSTOMER" | "SPLIT";
     /** Self-registered stores wait for dashboard approval. */
     approvalStatus?: "PENDING" | "APPROVED";
+    phone?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    walletNumber?: string;
   }) {
     return prisma.merchant.create({
       data: {
+        phone: input.phone,
+        bankName: input.bankName,
+        bankAccountNumber: input.bankAccountNumber,
+        walletNumber: input.walletNumber,
         approvalStatus: input.approvalStatus ?? "APPROVED",
         name: input.name,
         email: input.email.trim().toLowerCase(),
@@ -1945,7 +1954,7 @@ export class PrismaAdminSupportRepository
         assignedCourierName: row.courier?.name ?? null,
         assignedCourierPhone: row.courier?.phone ?? null,
         assignedCourierAvatar: presentImage(row.courier?.avatarUrl ?? null),
-        assignedCourierVehicle: row.courier?.vehicleName ?? null,
+        assignedCourierVehicle: row.courier ? vehicleLabelAr(row.courier.vehicleType) : null,
         driverFee: row.driverFee ?? null,
         /** What the courier who carried it from the store to the sorting point earned. */
         pickupLegFee: pickupLegByOrder.get(row.id) ?? null,

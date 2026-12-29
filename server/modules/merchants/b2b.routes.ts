@@ -366,8 +366,11 @@ b2bRouter.post("/orders/:orderId/payment-notice", validate(b2bSchemas.paymentNot
 
 // A returned store parcel that was paid: what comes back and where to send it, like a customer's refund.
 // The store's settings: its phone and the accounts it is paid on; Operations see them next to the store.
-const memoryProfiles = new Map<string, { phone: string; bankName: string; bankAccountNumber: string; walletNumber: string }>();
-const emptyProfile = { phone: "", bankName: "", bankAccountNumber: "", walletNumber: "" };
+const memoryProfiles = new Map<
+  string,
+  { phone: string; bankName: string; bankAccountNumber: string; walletNumber: string; addressArea: string; addressDetails: string }
+>();
+const emptyProfile = { phone: "", bankName: "", bankAccountNumber: "", walletNumber: "", addressArea: "", addressDetails: "" };
 
 b2bRouter.get("/profile", validate({}), async (_req, res) => {
   const merchantId = String(res.locals.userId);
@@ -387,6 +390,8 @@ b2bRouter.put("/profile", validate(b2bSchemas.profile), async (req, res) => {
     bankName: clean(req.body?.bankName),
     bankAccountNumber: clean(req.body?.bankAccountNumber),
     walletNumber: clean(req.body?.walletNumber),
+    addressArea: clean(req.body?.addressArea),
+    addressDetails: clean(req.body?.addressDetails),
   };
   if (!useDb) {
     const current = memoryProfiles.get(merchantId) ?? emptyProfile;
