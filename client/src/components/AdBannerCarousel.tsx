@@ -39,6 +39,7 @@ export function AdBannerCarousel({ onDefaultClick }: AdBannerCarouselProps) {
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(true);
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
   const trackRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const frameRef = useRef<number | null>(null);
@@ -183,31 +184,46 @@ export function AdBannerCarousel({ onDefaultClick }: AdBannerCarouselProps) {
                 onClick={() => handleBannerClick(ad.linkUrl)}
                 sx={slideSx(index)}
               >
-                {!loaded[ad.id] && (
-                  <Box
-                    sx={{
-                      position: "absolute",
-                      inset: 0,
-                      background: "linear-gradient(90deg, #E2E8F0, #F1F5F9, #E2E8F0)",
-                    }}
-                  />
+                {ad.imageData && !failed[ad.id] ? (
+                  <>
+                    {!loaded[ad.id] && (
+                      <Box
+                        sx={{
+                          position: "absolute",
+                          inset: 0,
+                          background: "linear-gradient(90deg, #E2E8F0, #F1F5F9, #E2E8F0)",
+                        }}
+                      />
+                    )}
+                    <Box
+                      component="img"
+                      src={ad.imageData}
+                      alt={ad.title}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      draggable={false}
+                      onLoad={() => setLoaded((prev) => ({ ...prev, [ad.id]: true }))}
+                      onError={() => setFailed((prev) => ({ ...prev, [ad.id]: true }))}
+                      sx={{
+                        width: "100%",
+                        height: "100%",
+                        display: "block",
+                        objectFit: "cover",
+                        objectPosition: ad.objectPos || "center",
+                      }}
+                    />
+                  </>
+                ) : (
+                  // No image, or it failed to load: show the branded card with the ad title instead of a blank slide.
+                  <Stack alignItems="center" justifyContent="center" spacing={1} sx={{ height: "100%", px: 2.5, color: "#FFFFFF", textAlign: "center" }}>
+                    <Box component="img" src="/batka-logo.png" alt="BATKA" sx={{ height: 28, display: "block" }} />
+                    {ad.title && (
+                      <Typography variant="subtitle1" fontWeight={800} sx={{ lineHeight: 1.35 }}>
+                        {ad.title}
+                      </Typography>
+                    )}
+                  </Stack>
                 )}
-                <Box
-                  component="img"
-                  src={ad.imageData}
-                  alt={ad.title}
-                  loading={index === 0 ? "eager" : "lazy"}
-                  draggable={false}
-                  onLoad={() => setLoaded((prev) => ({ ...prev, [ad.id]: true }))}
-                  sx={{
-                    width: "100%",
-                    height: "100%",
-                    display: "block",
-                    objectFit: "cover",
-                    objectPosition: ad.objectPos || "center",
-                  }}
-                />
-                {ad.title && (
+                {ad.title && ad.imageData && !failed[ad.id] && (
                   <Box
                     sx={{
                       position: "absolute",
