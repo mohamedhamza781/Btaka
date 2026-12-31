@@ -125,7 +125,8 @@ export const b2cSchemas = {
 export const b2bSchemas = {
   profile: {
     body: z.strictObject({
-      phone: phone.optional(),
+      // An empty string clears the number; anything else must look like a phone number.
+      phone: contactPhone.or(z.literal("")).optional(),
       bankName: text(120).optional(),
       bankAccountNumber: text(80).optional(),
       walletNumber: text(40).optional(),
