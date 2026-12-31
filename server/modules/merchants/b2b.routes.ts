@@ -529,5 +529,10 @@ b2bRouter.get("/chat/:messageId/attachment", validate(b2bSchemas.chatAttachment)
   const attachment = prismaMerchant
     ? await prismaMerchant.getMessageAttachment(req.params.messageId, merchantId)
     : (merchantChats.find((c) => c.id === req.params.messageId && c.merchantId === merchantId)?.attachment ?? null);
+  // Someone else's message and a message without a picture look the same to the caller: nothing to show.
+  if (!attachment) {
+    res.status(404).json({ ok: false, error: "NotFound", messageAr: "لا يوجد مرفق" });
+    return;
+  }
   res.json({ ok: true, attachment });
 });

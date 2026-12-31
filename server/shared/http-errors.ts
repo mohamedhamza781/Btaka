@@ -30,6 +30,11 @@ function wrap(arg: unknown): unknown {
 export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   const status = Number((error as { status?: number }).status);
   const name = (error as Error).name ?? "Error";
+  // An update or delete aimed at an id that does not exist is the caller's mistake, not a server fault.
+  if (name === "PrismaClientKnownRequestError" && (error as { code?: string }).code === "P2025" && !res.headersSent) {
+    res.status(404).json({ ok: false, error: "NotFound", messageAr: "السجل المطلوب غير موجود" });
+    return;
+  }
   const unavailable = /PrismaClient(Initialization|RustPanic|UnknownRequest)/.test(name);
   const code = status >= 400 && status < 500 ? status : unavailable ? 503 : 500;
   if (code >= 500) {
